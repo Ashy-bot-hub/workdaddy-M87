@@ -184,10 +184,11 @@ test('桌面悬浮窗模块 用应用窗口模式打开同一份面板并置顶'
   const found = win.findBrowserExecutable([path.join(ROOT, 'not-exists.exe'), path.join(ROOT, 'profiles.js')]);
   assert.equal(found, path.join(ROOT, 'profiles.js'));
   assert.equal(win.findBrowserExecutable([path.join(ROOT, 'not-exists.exe')]), '');
-  // 置顶脚本按独立窗口专用目录匹配进程并调用 SetWindowPos
-  const iconPath = win.resolveIconPath({});
-  assert.ok(iconPath.endsWith('WorkDaddy.ico'), '应能找到 WorkDaddy 图标');
-  assert.ok(win.resolveIconPath({ iconPath: path.join(ROOT, 'not-exists.ico') }).endsWith('WorkDaddy.ico'));
+  // 图标查找只返回真实存在的文件；干净 clone 没有内置图标时返回空串
+  const iconDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wdd-icon-')); const iconFile = path.join(iconDir, 'WorkDaddy.ico'); fs.writeFileSync(iconFile, 'ico');
+  assert.equal(win.resolveIconPath({ iconPath: iconFile }), iconFile);
+  fs.rmSync(iconDir, { recursive: true, force: true });
+  assert.equal(win.resolveIconPath({ iconPath: path.join(ROOT, 'not-exists.ico') }), win.resolveIconPath({}));
   const script = win.topmostScriptSource("C:\\tmp\\O'Brien\\WorkDaddy.ico", 47832);
   assert.ok(script.includes('SetWindowPos') && (script.includes('HWND_TOPMOST') || script.includes('[IntPtr](-1)')));
   // 按本次启动的应用地址匹配窗口 不会误改其它产品或测试实例的窗口
