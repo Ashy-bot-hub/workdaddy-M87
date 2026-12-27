@@ -16614,6 +16614,8 @@ function buildTintedThemeColors(o) {
     '--wb-border-strong': borderStrong, '--wb-border-hover': 'color-mix(in srgb,' + primary + ' ' + (dark ? 30 : 24) + '%,transparent)',
     '--wb-button-primary-bg': primary, '--wb-button-primary-fg': onPrimary,
     '--wb-button-primary-bg-hover': primaryHover,
+    // 品牌强调色随主题主色走：独立应用标题栏置顶图钉等入口都用它，不能停留在默认青色。
+    '--wb-color-text-brand-default': primary, '--wb-brand-primary': primary,
     '--wb-status-success': status.success, '--wb-status-warning': status.warning,
     '--wb-status-error': status.error, '--wb-status-info': status.info,
     '--wb-card-bg': popover, '--wb-kb-tabs-container-bg': dark ? bg2 : bg3, '--wb-kb-tabs-container-border': border,

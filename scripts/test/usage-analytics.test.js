@@ -323,13 +323,20 @@ test('新版本首启弹出统计告知 写明用途并只确认当前版本', (
   assert.match(daemon, /noticeVersion: readTelemetryNoticeVersion\(\)/);
   assert.match(daemon, /if \(req\.method === 'POST' && p === '\/api\/telemetry-notice'\)/);
   assert.match(daemon, /if \(version !== DAEMON_VERSION\)/);
-  // 面板首次启动检查版本并复用自绘确认，告知里必须写清统计用途
+  // 面板首次启动检查版本并复用自绘确认，开启时写明默认开启、用途与关闭入口
   assert.match(inject, /function showTelemetryNoticeOnce\(\)/);
   assert.match(inject, /String\(data\.noticeVersion \|\| ''\) === String\(data\.appVersion\)/);
-  assert.match(inject, /'仅用于后续功能优化优先级与开发优先级'/);
+  const noticeStart = inject.indexOf('function showTelemetryNoticeOnce()');
+  const noticeEnd = inject.indexOf('// 关于页匿名使用统计开关', noticeStart);
+  assert.ok(noticeStart > 0 && noticeEnd > noticeStart, '未找到首启统计告知函数');
+  const notice = inject.slice(noticeStart, noticeEnd);
+  assert.match(notice, /var enabled = data\.enabled !== false;/);
+  assert.match(notice, /\['已默认开启统计', '仅用于后续功能优化优先级与开发优先级', '可在关于页随时关闭'\]/);
+  assert.match(notice, /\['匿名使用统计当前已关闭', '可在关于页随时开启'\]/);
+  assert.ok(!notice.includes('不包含账号'), '首启告知不再铺陈不收集范围');
+  assert.ok(!notice.includes('关闭后立即停止上传'), '首启告知不再铺陈关闭说明');
   assert.match(inject, /okText: '确定'/);
   assert.match(inject, /hideCancel: true/);
-  assert.match(inject, /可随时到关于页关闭/);
   assert.match(inject, /dismissible: false/);
   assert.match(inject, /api\('\/api\/telemetry-notice', \{/);
 });

@@ -334,3 +334,22 @@ func TestStandaloneWindowPrefsRememberSizeAndMaximized(t *testing.T) {
 		t.Fatalf("maximize-only write on corrupt file should recover with default size: %+v ok=%v", prefs, ok)
 	}
 }
+
+func TestPanelNavigationURLCarriesTicket(t *testing.T) {
+	dir := t.TempDir()
+	base := "http://127.0.0.1:47832/panel"
+	// 票据文件还没写入时保持原地址 兼容旧版守护进程。
+	if got := panelNavigationURL(dir, base); got != base {
+		t.Fatalf("missing ticket should keep base url: %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".panel-ticket"), []byte("a1b2c3d4\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := readPanelTicket(dir); got != "a1b2c3d4" {
+		t.Fatalf("readPanelTicket = %q", got)
+	}
+	// 守护进程的 /panel 只接受启动器带来的票据 少带或带错都会落 403 提示页。
+	if got := panelNavigationURL(dir, base); got != base+"?ticket=a1b2c3d4" {
+		t.Fatalf("panelNavigationURL = %q", got)
+	}
+}

@@ -130,6 +130,12 @@ fi
 ( cd scripts/windows-native && CGO_ENABLED=0 GO111MODULE=on GOOS=windows GOARCH=amd64 "$GO_BIN" build -mod=vendor -trimpath \
   -ldflags '-s -w -H=windowsgui' -o "$NATIVE_LAUNCHER" . )
 test -s "$NATIVE_LAUNCHER"
+# 独立面板只接受启动器带来的票据：启动器二进制必须内置票据读取与查询参数逻辑。
+# 缓存目录里若残留旧产物或源码退化了票据支持，daemon 会把窗口挡在 403 提示页，这里先拦截。
+if ! grep -aq '\.panel-ticket' "$NATIVE_LAUNCHER" || ! grep -aq '?ticket=' "$NATIVE_LAUNCHER"; then
+  echo "错误：原生启动器缺少面板票据逻辑（.panel-ticket / ?ticket=）" >&2
+  exit 2
+fi
 NODE_ARCHIVE_PATH="${WORKDADDY_NODE_ARCHIVE:-$NODE_CACHE/$NODE_ARCHIVE}"
 if [ ! -f "$NODE_ARCHIVE_PATH" ]; then
   echo "==> 下载 Node.js v${NODE_VERSION} Windows x64 运行时"
