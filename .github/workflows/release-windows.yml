@@ -183,7 +183,10 @@ jobs:
               'scripts/inject.js',
               'scripts/profiles.js',
               'scripts/update-service.js',
-              'scripts/renderer-api-bridge.js',
+              'scripts/standalone-app.js',
+              'scripts/standalone-window.js',
+              'scripts/usage-analytics.js',
+              'scripts/usage-collector-ca.pem',
               'scripts/profile-id.txt',
               'scripts/runtime/node/node.exe',
               'scripts/node_modules/ws/package.json',
@@ -425,6 +428,9 @@ jobs:
             test -x "$app/Contents/Resources/scripts/runtime/node-arm64/node" || { echo "缺少 arm64 Node: $app"; exit 1; }
             test -x "$app/Contents/Resources/scripts/runtime/node-x64/node" || { echo "缺少 x64 Node: $app"; exit 1; }
             test -f "$app/Contents/Resources/scripts/daddy-ui.css" || { echo "缺少 daddy-ui.css: $app"; exit 1; }
+            test -f "$app/Contents/Resources/scripts/standalone-app.js" || { echo "缺少 standalone-app.js: $app"; exit 1; }
+            test -f "$app/Contents/Resources/scripts/standalone-window.js" || { echo "缺少 standalone-window.js: $app"; exit 1; }
+            test -s "$app/Contents/Resources/scripts/WorkDaddy.ico" || { echo "缺少窗口图标: $app"; exit 1; }
             test -s "$app/Contents/Resources/AppIcon.icns" || { echo "缺少应用图标: $app"; exit 1; }
             test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$app/Contents/Info.plist")" = "AppIcon" || { echo "Info.plist 图标名不是 AppIcon: $app"; exit 1; }
             test -f "$app/Contents/Resources/scripts/builtin/nebula/theme.json" || { echo "缺少内置主题: $app"; exit 1; }
@@ -733,7 +739,10 @@ jobs:
             'scripts/inject.js',
             'scripts/profiles.js',
             'scripts/update-service.js',
-            'scripts/renderer-api-bridge.js',
+            'scripts/standalone-app.js',
+            'scripts/standalone-window.js',
+            'scripts/usage-analytics.js',
+            'scripts/usage-collector-ca.pem',
             'scripts/runtime/node/node.exe',
             'scripts/node_modules/ws/package.json',
             'scripts/builtin/nebula/theme.json',
@@ -777,6 +786,10 @@ jobs:
             'scripts/inject.js',
             'scripts/profiles.js',
             'scripts/update-service.js',
+            'scripts/standalone-app.js',
+            'scripts/standalone-window.js',
+            'scripts/usage-analytics.js',
+            'scripts/usage-collector-ca.pem',
             'scripts/node_modules/ws/package.json',
             'scripts/builtin/nebula/theme.json',
             'scripts/profile-id.txt',
