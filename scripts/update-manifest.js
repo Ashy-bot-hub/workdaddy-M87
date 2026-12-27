@@ -131,6 +131,7 @@ function parseArgs(argv) {
     if (flag === '--version' && value !== undefined) { options.version = value; i++; }
     else if (flag === '--dir' && value !== undefined) { options.dirs.push(value); i++; }
     else if (flag === '--out' && value !== undefined) { options.outFile = value; i++; }
+    else if (flag === '--expected-count') { options.expectedCount = true; }
     else throw new Error(`未知或缺失参数: ${flag}`);
   }
   return options;
@@ -143,6 +144,14 @@ function main(argv = process.argv.slice(2)) {
   } catch (error) {
     console.error(error.message);
     return 2;
+  }
+  if (options.expectedCount) {
+    if (!options.version || !VERSION_PATTERN.test(options.version)) {
+      console.error('用法: node scripts/update-manifest.js --version <x.y.z[.w]> --expected-count');
+      return 2;
+    }
+    console.log(manifestSlots(options.version).length);
+    return 0;
   }
   if (!options.version || !options.dirs.length) {
     console.error('用法: node scripts/update-manifest.js --version <x.y.z[.w]> --dir <发布目录> [--dir <另一目录> ...] [--out <清单路径>]');

@@ -107,10 +107,11 @@ jobs:
           if (-not (Test-Path -LiteralPath scripts/windows-native/main_test.go -PathType Leaf)) {
             throw '未找到 Go 启动器测试，拒绝零测试发布'
           }
-          $env:GO111MODULE = 'off'
+          # 启动器依赖 WebView2 模块，依赖已随仓 vendor；GOPATH 模式找不到这些包。
+          $env:GO111MODULE = 'on'
           Push-Location -LiteralPath scripts/windows-native
           try {
-            go test . -count=1
+            go test -mod=vendor . -count=1
             if ($LASTEXITCODE -ne 0) { throw "Go 测试失败（退出码 $LASTEXITCODE）" }
           } finally {
             Pop-Location
@@ -899,7 +900,10 @@ jobs:
               foreach ($slot in $platform.Value.PSObject.Properties) { $entries++ }
             }
           }
-          if ($entries -ne 24) { throw "update-manifest.json 应覆盖 24 个发布资产条目，实际 $entries 个" }
+          # 期望条目数由清单生成器给出：更换启动器而不发布轻量包的版本会少 4 个 runtime 槽位。
+          $expectedEntries = [int](& node scripts/update-manifest.js --version $version --expected-count)
+          if ($LASTEXITCODE -ne 0) { throw '无法计算 update-manifest.json 期望条目数' }
+          if ($entries -ne $expectedEntries) { throw "update-manifest.json 应覆盖 $expectedEntries 个发布资产条目，实际 $entries 个" }
           Write-Host "update-manifest.json 校验通过：$entries 个发布资产条目"
 
       - name: Upload build artifacts
