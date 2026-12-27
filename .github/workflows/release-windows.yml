@@ -762,7 +762,7 @@ jobs:
             $expectedProfile = $profileEntry.Value.id
             # 用 profiles.js 的规范 fileBase 构造必需文件名，和包内实际文件逐字一致。
             $base = $profileEntry.Value.fileBase
-            $required = @("Start-$base.cmd", "Stop-$base.cmd", "$base.portable", "scripts/$base.ico") + $requiredScripts
+            $required = @("${base}Launcher.exe", "Start-$base.cmd", "Stop-$base.cmd", "$base.portable", "scripts/$base.ico") + $requiredScripts
             $archive = [System.IO.Compression.ZipFile]::OpenRead($zip.FullName)
             try {
               $names = @($archive.Entries | ForEach-Object { $_.FullName })

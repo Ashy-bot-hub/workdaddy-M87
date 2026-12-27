@@ -382,6 +382,7 @@ test('独立应用已删除悬浮工具列 版本号显示在原生标题栏', (
   assert.ok(titleHtml.includes('id="wdd-titlebar"'));
   assert.ok(titleHtml.includes('id="wdd-tb-pin"') && titleHtml.includes('id="wdd-tb-min"') && titleHtml.includes('id="wdd-tb-max"') && titleHtml.includes('id="wdd-tb-close"'));
   assert.ok(titleHtml.indexOf('id="wdd-tb-pin"') < titleHtml.indexOf('id="wdd-tb-min"'), '图钉按钮位于最小化左边');
+  assert.ok(titleHtml.includes('#wdd-titlebar .wdd-tb-pin[aria-pressed="true"]{color:var(--wb-color-text-brand-default'), '置顶图钉用品牌色令牌 随主题令牌覆盖');
   assert.ok(titleHtml.includes('wddWindowAction') && titleHtml.includes('wdd-native-titlebar'));
   assert.ok(titleHtml.includes('top:36px !important;height:calc(100vh - 36px) !important'), '自绘标题栏占顶部 36px 面板内容随之下移');
   // 标题栏拖动 双击最大化与窗口边缘缩放热区

@@ -58,4 +58,9 @@ if ($LASTEXITCODE -ne 0) { throw "Native launcher build failed with exit code $L
 if (-not (Test-Path -LiteralPath $OutputPath -PathType Leaf) -or (Get-Item -LiteralPath $OutputPath).Length -le 0) {
   throw "Native launcher output is missing: $OutputPath"
 }
+# 独立面板只接受启动器票据：编译产物必须带票据读取与查询参数逻辑，否则面板会落在 403 提示页。
+$launcherText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($OutputPath))
+if (-not $launcherText.Contains('.panel-ticket') -or -not $launcherText.Contains('?ticket=')) {
+  throw "Native launcher is missing panel ticket support: $OutputPath"
+}
 Write-Host "Created $OutputPath"

@@ -332,12 +332,12 @@ test('内置六套配色各有深浅双版本且整体保持低饱和护眼色�
   vm.createContext(sandbox);
   vm.runInContext(region + '\nfunction getTheme(id) { return BUILTIN_THEMES[normalizeThemeId(id)] || null; }\nthis.BUILTIN = BUILTIN_THEMES; this.norm = normalizeThemeId; this.isSystem = isSystemThemeId; this.isKnown = isKnownThemeId;', sandbox);
   const expected = {
-    'codex-light': [false, 93], 'codex-dark': [true, 93],
-    'gemini-light': [false, 93], 'gemini-dark': [true, 93],
-    'claude-light': [false, 93], 'claude-dark': [true, 93],
-    'deepseek-light': [false, 93], 'deepseek-dark': [true, 93],
-    'kimi-light': [false, 93], 'kimi-dark': [true, 93],
-    'minimax-light': [false, 93], 'minimax-dark': [true, 93],
+    'codex-light': [false, 95], 'codex-dark': [true, 95],
+    'gemini-light': [false, 95], 'gemini-dark': [true, 95],
+    'claude-light': [false, 95], 'claude-dark': [true, 95],
+    'deepseek-light': [false, 95], 'deepseek-dark': [true, 95],
+    'kimi-light': [false, 95], 'kimi-dark': [true, 95],
+    'minimax-light': [false, 95], 'minimax-dark': [true, 95],
   };
   assert.equal(Object.keys(sandbox.BUILTIN).length, 15, '默认/深色/OLED + 12 套配色');
   for (const [id, [dark, count]] of Object.entries(expected)) {
@@ -348,6 +348,8 @@ test('内置六套配色各有深浅双版本且整体保持低饱和护眼色�
     for (const key of ['--vscode-editor-background', '--wb-bg-primary', '--wb-color-text-primary', '--wb-button-primary-bg', '--dc-primary']) {
       assert.match(theme.colors[key], /^#|rgba|color-mix/, `${id} 缺少 ${key}`);
     }
+    assert.equal(theme.colors['--wb-color-text-brand-default'], theme.colors['--wb-button-primary-bg'], `${id} 品牌文字色必须跟随主题主色`);
+    assert.equal(theme.colors['--wb-brand-primary'], theme.colors['--wb-button-primary-bg'], `${id} 品牌强调色必须跟随主题主色`);
   }
   for (const legacy of ['codex', 'gemini', 'claude', 'deepseek', 'kimi', 'minimax', 'eye-care', 'cyber-purple']) {
     assert.equal(sandbox.BUILTIN[legacy], undefined, `${legacy} 不应再作为单版本内置主题`);

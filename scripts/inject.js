@@ -34814,32 +34814,23 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     // 新版本首次启动的统计告知：每个版本只提示一次，确认状态由守护进程写进数据目录，
-    // 覆盖安装与换窗口后都不会重复提示。两个按钮都会确认，只有明确点关闭才停用统计。
+    // 覆盖安装与换窗口后都不会重复提示。弹窗只保留统计用途一句说明。
     function showTelemetryNoticeOnce() {
       api('/api/telemetry-settings').then(function (data) {
         if (!data || !data.appVersion) return;
         if (String(data.noticeVersion || '') === String(data.appVersion)) return;
-        var enabled = data.enabled !== false;
         var acknowledge = function () {
           return api('/api/telemetry-notice', {
             method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ version: data.appVersion }),
           }).catch(function () {});
         };
+        var enabled = data.enabled !== false;
         wbsConfirm({
           title: '匿名使用统计',
           lines: enabled
-            ? [
-                '本产品默认开启匿名使用统计',
-                '只统计产品 版本 系统 语言与主题 每日活跃 页签点击与功能使用次数',
-                '仅用于后续功能优化优先级与开发优先级',
-                '不包含账号 会话 提示词 文件路径与内容',
-                '如不需要 可随时到关于页关闭 关闭后立即停止上传',
-              ]
-            : [
-                '匿名使用统计当前已关闭 可在关于页随时开启',
-                '仅用于后续功能优化优先级与开发优先级',
-              ],
+            ? ['已默认开启统计', '仅用于后续功能优化优先级与开发优先级', '可在关于页随时关闭']
+            : ['匿名使用统计当前已关闭', '可在关于页随时开启'],
           okText: '确定',
           hideCancel: true,
           dismissible: false,
