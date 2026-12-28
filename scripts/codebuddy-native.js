@@ -527,6 +527,18 @@ async function writeSessionBusChanges(changes) {
   return {changed, skipped, moved:migrationRecords.length, outcomes:migrationOutcomes};
 }
 
+// 切号后每批重建视图和空闲检查都要读取 catalog。只重试纯读取，
+// 写入丢响应时由文件迁移流程核对真实归属。
+async function readSessionItemsWithRetry(read) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await read(); }
+    catch (error) {
+      if (error.code !== 'CODEBUDDY_SESSION_EXCEPTION' || attempt >= 2) throw error;
+      await new Promise(resolve => setTimeout(resolve, 200 * (attempt + 1)));
+    }
+  }
+}
+
 function createCodeBuddyNative({profile,WebSocketCtor}) {
   let ws, service, sessionService, sessionKind, sessionConnecting, connecting, pauseListener, serial=0;
   const pending=new Map();
@@ -642,18 +654,21 @@ function createCodeBuddyNative({profile,WebSocketCtor}) {
       : fn.toString();
     const result=await send('Runtime.callFunctionOn',{objectId:kind==='sessions'?sessionService:service,functionDeclaration:declaration,arguments:args.map(value=>({value})),awaitPromise:true,returnByValue:true});
     // Never include exception descriptions: official errors can embed auth data.
-    if(result.exceptionDetails) throw new Error(kind==='sessions'?'CodeBuddy 会话操作失败，原生服务未确认成功':'CodeBuddy 认证操作失败，原生服务未确认成功');
+    if(result.exceptionDetails) {
+      if (kind === 'sessions') throw Object.assign(new Error('CodeBuddy 会话操作失败，原生服务未确认成功'), {code:'CODEBUDDY_SESSION_EXCEPTION'});
+      throw new Error('CodeBuddy 认证操作失败，原生服务未确认成功');
+    }
     return result.result?.value;
   }
   return {
     connect,close,
-    sessionItems: async () => {
+    sessionItems: () => readSessionItemsWithRetry(async () => {
       await connect();
       await ensureSession();
       return sessionKind === 'bus'
         ? call(readSessionBusItems,[],'sessions')
         : call(function(){return Array.from(this._sessions, ([id,value])=>({key:'session:'+id,value:JSON.stringify(value)}));},[],'sessions');
-    },
+    }),
     writeSessions: async changes => {
       await connect();
       await ensureSession();
@@ -675,4 +690,4 @@ function createCodeBuddyNative({profile,WebSocketCtor}) {
 }
 module.exports={createCodeBuddyNative,findAuthService,replaceNativeSession,writeNativeSessions,
   writeSessionBusChanges,reassignSessionOwners,reconcileSessionMigrations,classifyMigrationOutcomes,
-  applySessionBusUpdate};
+  applySessionBusUpdate,readSessionItemsWithRetry};

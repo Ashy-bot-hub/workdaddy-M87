@@ -3900,9 +3900,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '共享会话池': 'Shared session pool',
     '所有账号共用同一套会话和工作区 切换账号时只转移归属 不复制文件': 'All accounts share one set of sessions and workspaces. Switching accounts transfers ownership without copying files.',
     '开启共享会话池': 'Enable shared session pool',
+    '归属迁移未完成': 'Ownership transfer incomplete',
+    '会话归属尚未确认。请先在「其他设置」中选择「切回当前账号」核对，恢复旧备份会覆盖当前会话数据库。': 'Session ownership is unconfirmed. Check it using the move back option in More settings first. Restoring a backup replaces the current session database.',
+    '切号时转移归属': 'Ownership follows account switches',
+    '共享池仍有 {n} 个会话归属其他账号。可在「其他设置」中选择「切回当前账号」重试。': '{n} pooled sessions still belong to other accounts. Retry from More settings using the option to move sessions back to the current account.',
     '关闭共享会话池': 'Disable shared session pool',
     '备份并开启': 'Back up and enable',
-    '开启后 所有账号共用同一套会话和工作区 切换账号只转移会话归属 不复制文件 磁盘只保留一份': 'When enabled, all accounts share the same sessions and workspaces. Switching accounts only transfers ownership; no files are copied and only one copy stays on disk.',
+    '开启后 所有账号共用同一套会话和工作区 切换账号时转移会话归属': 'All accounts share the same sessions and workspaces. Switching accounts transfers session ownership.',
     '首次开启会先备份 workbuddy.db 和 meta.json 然后合并历史同步产生的重复副本 每组保留一份 并删除其余副本的数据库记录和消息文件 此操作不可撤销': 'The first enable backs up workbuddy.db and meta.json, merges duplicate copies created by past syncs (keeping one per group), and deletes the remaining rows and message files. This cannot be undone.',
     '分支副本会保留为独立会话 {brand} 云端可能看到会话在不同账号间转移 属预期行为 如果云端同步异常 可用备份恢复': 'Branch copies remain as independent sessions. The {brand} cloud may see sessions move between accounts; this is expected. If cloud sync breaks, restore from the backup.',
     '开启后 自动同步所有会话和会话复制操作将停用': 'Automatic full sync and session copy operations are disabled while the pool is on.',
@@ -26481,7 +26485,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         '<span class="wbs-sess-summary-tag wbs-sess-summary-size" title="所选账号全部会话的大小 不受时间和大小筛选影响">总大小 <strong>' + sessionCopySizeText(sessionsState.totalBytes) + '</strong></span>' +
         (isSharedPoolEnabledUI()
           ? '<span class="wbs-sess-summary-tag wbs-sess-summary-pool">共享池已开启</span>' +
-            '<span class="wbs-sess-summary-tag wbs-sess-summary-pool">只保留单份存储</span>'
+            '<span class="wbs-sess-summary-tag wbs-sess-summary-pool">' +
+            (sessionsState.sharedPool.recoveryRequired || (sessionsState.ownership && sessionsState.ownership.otherTotal > 0)
+              ? '归属迁移未完成' : '切号时转移归属') + '</span>'
           : '') +
         (sessionsState.batchMode
           ? '<span class="wbs-sess-summary-selected" id="wbs-sess-batch-count" role="status">' + esc(sessSelectedLabel(selectedNow)) + '</span>'
@@ -30583,11 +30589,22 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       var pool = sessionsState.sharedPool || {};
       var backup = pool.backup || {};
       var required = pool.recoveryRequired === true;
-      el.hidden = !required;
-      if (!required) return;
+      var ownership = sessionsState.ownership;
+      var partial = pool.enabled && ownership && ownership.currentUid && ownership.otherTotal > 0 && !ownership.mismatch;
+      el.hidden = !required && !partial;
+      if (el.hidden) return;
       var textEl = el.querySelector('#wbs-sess-pool-notice-text');
       var button = el.querySelector('#wbs-sess-pool-notice-restore');
       var repair = el.querySelector('#wbs-sess-pool-notice-repair');
+      var reconcile = required && pool.enabled && pool.migration && pool.migration.recoveryRequired && !pool.journal;
+      if (!required || reconcile) {
+        if (button) button.hidden = true;
+        if (repair) repair.hidden = true;
+        if (textEl) textEl.textContent = reconcile
+          ? sessTr('会话归属尚未确认。请先在「其他设置」中选择「切回当前账号」核对，恢复旧备份会覆盖当前会话数据库。')
+          : sessTr('共享池仍有 {n} 个会话归属其他账号。可在「其他设置」中选择「切回当前账号」重试。').replace('{n}', String(ownership.otherTotal));
+        return;
+      }
       var hasBackup = backup.exists === true;
       var busy = !!sessionsState.sharedPoolBusy || !!sessionsState.restoreBackupBusy;
       var journal = pool.journal || {};
@@ -31262,11 +31279,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       confirmSessRisk({
         title: '开启共享会话池',
         lines: [
-          '开启后 所有账号共用同一套会话和工作区 切换账号只转移会话归属 不复制文件 磁盘只保留一份',
+          '开启后 所有账号共用同一套会话和工作区 切换账号时转移会话归属',
           '开启前会备份 ' + poolDbName + ' 和 meta.json 并始终只保留最新一份备份 重复开启会覆盖旧备份' +
             (hasDedupe
               ? '随后合并历史同步产生的重复副本 每组保留一份 并删除其余副本的数据库记录和消息文件 如出现异常 可用恢复备份还原'
-              : '随后把现有会话的归属迁到当前账号 会话正文随归属一起移动到该账号目录 如出现异常 可用恢复备份还原'),
+              : '随后把现有会话的归属迁到当前账号。旧版同名目录会单独保留在 .codedaddy-pool-conflicts 下，不会合并或覆盖。'),
           '现有逐条连接会全部断开 改为所有会话和工作区都连接全部账号',
           hasDedupe
             ? '同一项目路径下由多个账号产生的重复工作区也会自动合并 保留一条并重新关联会话'

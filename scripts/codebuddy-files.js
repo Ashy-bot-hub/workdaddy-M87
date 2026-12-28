@@ -2,6 +2,29 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { renameWithRetry, retryWindowsFileOperation, WINDOWS_TRANSIENT_CODES } = require('./atomic-file-write.js');
+
+// Windows 上刚关闭的日志或索引可能仍被占用。保留同一份已写好的临时文件，
+// 最多等待 2 秒，绝不删除旧日志来强行替换，也不重放会话写入。
+const migrationRetry = {maxAttempts:81, delayMs:25};
+function writeMigrationFile(file, content, durable = false) {
+  const temp = file + '.' + crypto.randomUUID() + '.tmp';
+  const fd = fs.openSync(temp, 'wx', 0o600);
+  try {
+    try {
+      fs.writeFileSync(fd, content);
+      if (durable) fs.fsyncSync(fd);
+    } finally { fs.closeSync(fd); }
+    renameWithRetry(temp, file, migrationRetry);
+  } catch (error) {
+    try { retryWindowsFileOperation(() => fs.unlinkSync(temp)); } catch (_) {}
+    if (process.platform === 'win32' && WINDOWS_TRANSIENT_CODES.has(error.code)) {
+      error.message = '无法更新' + (durable ? '会话迁移日志' : '工作区索引') +
+        '（' + error.code + '）。请稍后在会话页选择「其他设置 → 切回当前账号」重试。';
+    }
+    throw error;
+  }
+}
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const identityKeys = new Set(['conversationId','sessionId','conversation_id','session_id','ownerConversationId']);
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(value);
@@ -32,9 +55,13 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
   function parseIndex(text) {
     try { return JSON.parse(text); } catch (_) { throw Error('CodeBuddy 会话索引格式不兼容'); }
   }
-  function register(row) {
+  function normalizedRow(row) {
     if (row) row = {...row, user_id: resolveAccountUid(row.user_id)};
     if (!row || !validId(row.id) || !validId(row.user_id) || typeof row.cwd !== 'string' || !path.isAbsolute(row.cwd)) throw Error('CodeBuddy 会话归属或工作区无效');
+    return row;
+  }
+  function register(row) {
+    row = normalizedRow(row);
     rows.set(row.id, row);
   }
   function basesFor(row) {
@@ -564,7 +591,7 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
       let index={conversations:[],current:''};
       if(fs.existsSync(indexFile)) index=parseIndex(fs.readFileSync(indexFile,'utf8'));
       if(!Array.isArray(index.conversations))throw Error('工作区会话索引格式不兼容');
-      if(index.conversations.some(c=>c.id===id))return async()=>{};
+      if(index.conversations.some(c=>c.id===id))return Object.assign(async()=>{}, {existing:true});
       let original=metadata;
       if(!original && sourceId && rows.has(sourceId)) {
         const sourceIndex=safe(path.posix.dirname(bases(sourceId)[0][1])+'/index.json');
@@ -573,13 +600,12 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
       const now=new Date().toISOString();
       created={...original,id,type:original?.type || 'craft',name:row.custom_title || row.title || original?.name || '',createdAt:original?.createdAt || now,lastMessageAt:original?.lastMessageAt || now,originalId:id};
       index.conversations.push(created);
-      const temp=indexFile+'.codedaddy-'+crypto.randomUUID();
-      try{fs.writeFileSync(temp,JSON.stringify(index),{flag:'wx',mode:0o600});fs.renameSync(temp,indexFile);}finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}
+      writeMigrationFile(indexFile, JSON.stringify(index));
     }finally{releaseIndexLock(lock);}
     return async()=>{
       await takeIndexLock(lock);
       try{const index=parseIndex(fs.readFileSync(indexFile,'utf8'));const i=index.conversations.findIndex(c=>c.id===id && JSON.stringify(c)===JSON.stringify(created));
-        if(i>=0){index.conversations.splice(i,1);const temp=indexFile+'.codedaddy-'+crypto.randomUUID();fs.writeFileSync(temp,JSON.stringify(index),{flag:'wx',mode:0o600});fs.renameSync(temp,indexFile);}
+        if(i>=0){index.conversations.splice(i,1);writeMigrationFile(indexFile, JSON.stringify(index));}
       }finally{releaseIndexLock(lock);}
     };
   }
@@ -588,13 +614,13 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
     if(!Array.isArray(index.conversations))throw Error('工作区会话索引格式不兼容');
     index.conversations=index.conversations.filter(c=>c.id!==id);
     if(index.current===id)index.current='';
-    const after=JSON.stringify(index);const temp=indexFile+'.codedaddy-'+crypto.randomUUID();
-    fs.writeFileSync(temp,after,{flag:'wx',mode:0o600});fs.renameSync(temp,indexFile);
+    const after=JSON.stringify(index);
+    writeMigrationFile(indexFile, after);
     return {before,after};
   }
   function restoreIndexEntry(indexFile,before,after) {
     if(fs.readFileSync(indexFile,'utf8')!==after)throw Error('会话索引已变化，恢复未确认');
-    const temp=indexFile+'.codedaddy-'+crypto.randomUUID();fs.writeFileSync(temp,before,{flag:'wx',mode:0o600});fs.renameSync(temp,indexFile);
+    writeMigrationFile(indexFile, before);
   }
   async function removeIndex(id) {
     const indexFile=safe(path.posix.dirname(bases(id)[0][1])+'/index.json');
@@ -619,19 +645,11 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
   function saveJournal(journal) {
     if (!journal) return;
     journal.updatedAt = Date.now();
-    const temporary = journalPath + '.' + crypto.randomUUID() + '.tmp';
     fs.mkdirSync(path.dirname(journalPath), {recursive:true, mode:0o700});
-    let fd;
-    try {
-      fd = fs.openSync(temporary, 'wx', 0o600);
-      fs.writeFileSync(fd, JSON.stringify(journal));
-      fs.fsyncSync(fd);
-      fs.closeSync(fd); fd = undefined;
-      fs.renameSync(temporary, journalPath);
-    } finally {
-      if (fd !== undefined) fs.closeSync(fd);
-      if (fs.existsSync(temporary)) fs.unlinkSync(temporary);
-    }
+    writeMigrationFile(journalPath, JSON.stringify(journal), true);
+  }
+  function clearMigrationJournal() {
+    retryWindowsFileOperation(() => fs.unlinkSync(journalPath), migrationRetry);
   }
   function readJournal() {
     if (!fs.existsSync(journalPath)) return null;
@@ -651,6 +669,22 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
     const recoveryRequired = journal.records.some(record=>!record.outcome || record.outcome==='unknown');
     return {recoveryRequired, outcomes, journalPath,
       reason:recoveryRequired ? 'catalog 提交结果未知，等待核对' : '迁移恢复未完成'};
+  }
+  // 同一个 ID 在两个账号下都可能有历史文件。以 catalog 原归属为准，目标端
+  // 的旧目录单独保留。日志先于两次 rename 写入，崩溃后按实际路径判断进度。
+  function undoDirectoryMove(move) {
+    const source=safe(move.source), target=safe(move.target);
+    const displaced=move.displaced && safe(move.displaced);
+    if (displaced && !fs.existsSync(displaced)) {
+      if (fs.existsSync(source) && fs.existsSync(target)) return; // 尚未开始或已完整回滚
+      throw Error('目标账号原目录缺失');
+    }
+    if (fs.existsSync(target)) {
+      if (fs.existsSync(source)) throw Error('迁移目录状态冲突');
+      fs.mkdirSync(path.dirname(source), {recursive:true, mode:0o700});
+      renameWithRetry(target, source, migrationRetry);
+    } else if (!fs.existsSync(source)) throw Error('迁移目录缺失');
+    if (displaced) renameWithRetry(displaced, target, migrationRetry);
   }
   async function recoverMigrations(reconcile) {
     const journal = readJournal();
@@ -674,7 +708,10 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
       if (status === 'unknown') continue;
       if (status === 'committed') {
         for (const move of record.moves) {
-          if (move.moved && !fs.existsSync(safe(move.target))) throw recoveryError('已提交会话正文缺失', journal);
+          if (move.moved && (!fs.existsSync(safe(move.target)) ||
+              (move.displaced && !fs.existsSync(safe(move.displaced))))) {
+            throw recoveryError('已提交会话正文或保留目录缺失', journal);
+          }
         }
         if (!record.targetPublished) {
           register(record.after);
@@ -688,14 +725,8 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
         }
         for (const move of [...record.moves].reverse()) {
           if (!move.moved) continue;
-          const source=safe(move.source),target=safe(move.target);
-          if (fs.existsSync(target)) {
-            if (fs.existsSync(source)) throw recoveryError('迁移目录状态冲突', journal);
-            fs.mkdirSync(path.dirname(source), {recursive:true, mode:0o700});
-            fs.renameSync(target, source);
-          } else if (fs.existsSync(source)) {
-            move.moved = false;
-          } else throw recoveryError('迁移目录缺失', journal);
+          try { undoDirectoryMove(move); }
+          catch (error) { throw recoveryError(error.message, journal); }
           move.moved = false;
         }
         if (record.sourceIndexExisted) {
@@ -706,7 +737,7 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
       recovered++;
     }
     if (journal.records.every(record => record.outcome && record.outcome !== 'unknown')) {
-      fs.unlinkSync(journalPath);
+      clearMigrationJournal();
     } else saveJournal(journal);
     return {recovered, outcomes};
   }
@@ -720,6 +751,7 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
       metadata:null, sourceIndexExisted:false, targetPublished:false, moves:[], outcome:null,
     }))} : null;
     const byId = new Map(journal ? journal.records.map(record=>[record.id,record]) : []);
+    let archive = '';
     let writeStarted = false;
     // recoverMigrations 已经完成回滚/发布时，外层不能再执行一次 undo，
     // 否则第二次 rename 会因目录已恢复而失败，被误报成「迁移回滚未确认」。
@@ -735,23 +767,60 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
         const sourceIndex=safe(path.posix.dirname(sourceBases[0][1])+'/index.json');
         let metadata;
         if(fs.existsSync(sourceIndex))metadata=parseIndex(fs.readFileSync(sourceIndex,'utf8')).conversations?.find(c=>c.id===change.id);
-        if (record) { record.metadata = metadata || null; record.sourceIndexExisted = !!metadata; saveJournal(journal); }
-        const restoreIndex=await removeIndex(change.id);undo.push(restoreIndex);
-        register(after);undo.push(()=>register(before));const targets=bases(change.id);
+        record.metadata = metadata || null;
+        record.sourceIndexExisted = !!metadata;
+        // 同一条会话的历史、任务、检查点和文件树一起记入日志。每个目录
+        // 单独替换整份日志会显著增加 Windows 上遭遇文件占用的机会。
+        const next = normalizedRow(after);
+        const targets = basesFor(next);
         for(let i=0;i<sourceBases.length;i++) {
           const source=safe(sourceBases[i][1]),target=safe(targets[i][1]);
           if(!fs.existsSync(source))continue;
-          if(fs.existsSync(target))throw Error('目标账号已有同名会话文件，未覆盖');
-          fs.mkdirSync(path.dirname(target),{recursive:true,mode:0o700});
-          fs.renameSync(source,target);undo.push(()=>fs.renameSync(target,source));
-          if (record) { record.moves.push({source:path.relative(root,source).split(path.sep).join('/'),
-            target:path.relative(root,target).split(path.sep).join('/'),moved:true}); saveJournal(journal); }
+          const move = {source:sourceBases[i][1], target:targets[i][1], moved:true};
+          if(fs.existsSync(target)) {
+            if (!options.preserveConflicts || source === target ||
+                (process.platform === 'win32' && source.toLowerCase() === target.toLowerCase()) ||
+                !fs.lstatSync(source).isDirectory() || !fs.lstatSync(target).isDirectory()) {
+              throw Error('目标账号已有同名会话文件，未覆盖');
+            }
+            if (!archive) archive = '.codedaddy-pool-conflicts/' + crypto.randomUUID();
+            move.displaced = archive + '/' + move.target;
+            const saved = safe(move.displaced);
+            fs.mkdirSync(path.dirname(saved), {recursive:true,mode:0o700});
+            if (fs.existsSync(saved)) throw Error('会话保留目录已存在');
+          }
+          record.moves.push(move);
         }
-        undo.push(await publish(change.id,null,metadata));
-        if (record) { record.targetPublished = true; saveJournal(journal); }
+        saveJournal(journal);
+        const restoreIndex=await removeIndex(change.id);undo.push(restoreIndex);
+        rows.set(change.id,next);undo.push(()=>register(before));
+        for (const move of record.moves) {
+          const source = safe(move.source), target = safe(move.target);
+          fs.mkdirSync(path.dirname(target),{recursive:true,mode:0o700});
+          if (fs.existsSync(target) !== !!move.displaced) throw Error('会话目标目录已变化，请重试');
+          undo.push(() => undoDirectoryMove(move));
+          if (move.displaced) renameWithRetry(target, safe(move.displaced), migrationRetry);
+          renameWithRetry(source,target, migrationRetry);
+        }
+        const unpublish = await publish(change.id,null,metadata);
+        undo.push(unpublish);
+        record.targetPublished = !unpublish.existing;
+        saveJournal(journal);
       }
       let result;
-      try { writeStarted = true; result = await write(); }
+      try {
+        writeStarted = true;
+        result = await write();
+        // store 也会检查计数，但等它发现问题时文件日志已被清理。纯迁移
+        // 在清日志前先核对，空响应或缺行与写响应丢失走同一条恢复路径。
+        if (journal && moving.length === changes.length && !result?.migrationError) {
+          const handled = Number(result?.changed || 0) + Number(result?.skipped || 0) + Number(result?.moved || 0);
+          const confirmed = result?.outcomes && new Map(result.outcomes.map(item=>[String(item.id),item.status]));
+          if (handled !== moving.length || (confirmed && moving.some(change=>confirmed.get(String(change.id)) !== 'committed'))) {
+            throw Error('会话归属写入未完整确认');
+          }
+        }
+      }
       catch (error) {
         if (!journal) throw error;
         let outcomes;
@@ -759,10 +828,18 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
           if (typeof options.reconcile !== 'function') throw new Error('无归属核对入口');
           outcomes = await options.reconcile(journal.records);
         } catch (_) { throw recoveryError('catalog 写入结果未知', journal); }
-        const uncertain = !outcomes || outcomes.length !== journal.records.length || outcomes.some(item=>!['committed','not_committed'].includes(item.status));
+        const confirmed = new Map((outcomes || []).map(item => [String(item.id), item.status]));
+        const uncertain = !outcomes || outcomes.length !== journal.records.length ||
+          journal.records.some(record => !['committed','not_committed'].includes(confirmed.get(String(record.id))));
         if (uncertain) throw recoveryError('catalog 写入结果未知', journal);
-        error.migrationOutcomes = outcomes;
-        throw error;
+        if (moving.length === changes.length && outcomes.every(item=>item.status==='committed')) {
+          result = {moved:outcomes.length, outcomes};
+        } else if (outcomes.some(item=>item.status==='committed')) {
+          result = {migrationError:true, error:error.message, outcomes};
+        } else {
+          error.migrationOutcomes = outcomes;
+          throw error;
+        }
       }
       if (result && result.migrationError) {
         for (const record of journal ? journal.records : []) {
@@ -777,7 +854,11 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
         settled = true;
         throw Object.assign(new Error(result.error || 'CodeBuddy 未确认会话归属迁移'), {code:'CODEBUDDY_MIGRATION_FAILED', outcomes:result.outcomes});
       }
-      if (journal) fs.unlinkSync(journalPath);
+      if (journal) clearMigrationJournal();
+      // 归属已提交，日志输出失败不能触发文件回滚。
+      if (archive && options.onArchive) {
+        try { options.onArchive(archive); } catch (_) {}
+      }
       return result;
     } catch(error) {
       if (error.code === 'CODEBUDDY_MIGRATION_RECOVERY_REQUIRED') throw error;
@@ -789,7 +870,7 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
       let failed=false;
       for(const restore of undo.reverse()) {try {await restore();}catch(_){failed=true;}}
       if (failed) throw recoveryError('迁移回滚未确认', journal);
-      if (journal && fs.existsSync(journalPath)) fs.unlinkSync(journalPath);
+      if (journal && fs.existsSync(journalPath)) clearMigrationJournal();
       throw error;
     }
   }

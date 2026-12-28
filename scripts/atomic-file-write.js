@@ -92,6 +92,11 @@ const RENAME_RETRY_DELAY_MS = 10;
 
 function renameWithRetry(from, to, options = {}) {
   const fileSystem = options.fs || fs;
+  return retryWindowsFileOperation(() => fileSystem.renameSync(from, to), options);
+}
+
+// 只包裹单次文件系统调用。多步迁移或数据库写入不能整体重试。
+function retryWindowsFileOperation(operation, options = {}) {
   const platform = options.platform || process.platform;
   const sleep = options.sleep || defaultSleep;
   const maxAttempts = options.maxAttempts ||
@@ -101,8 +106,7 @@ function renameWithRetry(from, to, options = {}) {
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
-      fileSystem.renameSync(from, to);
-      return;
+      return operation();
     } catch (error) {
       lastError = error;
       const retryable = platform === 'win32' && WINDOWS_TRANSIENT_CODES.has(error && error.code);
@@ -174,4 +178,4 @@ function copyEntry(source, target, fileSystem, created) {
   try { fileSystem.utimesSync(target, stat.atime, stat.mtime); } catch (_) {}
 }
 
-module.exports = { replaceFileWithRetry, renameWithRetry, copyTreeSync, WINDOWS_TRANSIENT_CODES };
+module.exports = { replaceFileWithRetry, renameWithRetry, retryWindowsFileOperation, copyTreeSync, WINDOWS_TRANSIENT_CODES };
