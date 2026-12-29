@@ -1,4 +1,5 @@
 'use strict';
+const {currentMigration} = require('./codebuddy-migration.js');
 const path = require('node:path');
 const fs = require('node:fs');
 const {isCodeBuddyBinary} = require('./profiles');
@@ -242,6 +243,7 @@ async function readSessionBusItems() {
       pinnedAt: row.pinned_at == null ? undefined : Number(row.pinned_at),
       pinned: row.pinned == null ? 0 : Number(row.pinned) ? 1 : 0,
       isPlayground: row.is_playground ? 1 : 0,
+      isBackgroundAutomation: row.is_background_automation == null ? undefined : Number(row.is_background_automation),
       revision: row.revision == null ? undefined : Number(row.revision),
       type: row.type || undefined,
       customTitle: row.custom_title == null ? undefined : row.custom_title,
@@ -534,7 +536,10 @@ async function readSessionItemsWithRetry(read) {
     try { return await read(); }
     catch (error) {
       if (error.code !== 'CODEBUDDY_SESSION_EXCEPTION' || attempt >= 2) throw error;
-      await new Promise(resolve => setTimeout(resolve, 200 * (attempt + 1)));
+      const delay = 200 * (attempt + 1);
+      const migration = currentMigration();
+      if (migration) await migration.wait('native', delay, error);
+      else await new Promise(resolve => setTimeout(resolve, delay));
     }
   }
 }
