@@ -397,7 +397,7 @@ const BUILD_RUNTIME_FILES = [
   'theme-patches.js', 'theme-text-shadow.js', 'wallpaper-rotation.js',
   'theme-vars.js', 'credit-segments.js',
   'credit-resource-queries.js', 'credit-request-usage.js', 'credit-history-sync.js',
-  'credit-usage-store.js', 'token-stats.js', 'growth-active.js',
+  'credit-usage-store.js', 'token-stats.js', 'usage-insights.js', 'usage-export-pack.js', 'model-icons.js', 'growth-active.js',
   'session-owner-ledger.js',
   'growth-daily.js', 'atomic-file-write.js', 'client-launch-settings.js',
   'codebuddy-launch-workspace.js',
