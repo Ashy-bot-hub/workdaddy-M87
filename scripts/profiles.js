@@ -381,7 +381,7 @@ const BUILD_RUNTIME_FILES = [
   'session-search.js', 'transcript-file-index.js', 'account-identity.js', 'session-copy-error.js',
   'persona.js', 'markdown-preview.js',
   'codebuddy-native.js', 'codebuddy-native-recovery.js', 'codebuddy-session-store.js',
-  'codebuddy-files.js', 'codebuddy-rate-limit-log.js', 'toast-runtime.js', 'toast-options.js', 'primary-account.js',
+  'codebuddy-files.js', 'codebuddy-migration.js', 'codebuddy-rate-limit-log.js', 'toast-runtime.js', 'toast-options.js', 'primary-account.js',
   'account-credit-cache.js', 'completion-report.js', 'automation-runtime.js',
   'automation-model.js', 'automation-packages.js', 'automation-compatibility.js',
   'automation-transfer.js', 'automation-discovery.js', 'automation-likes.js',

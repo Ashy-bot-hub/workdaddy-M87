@@ -92,6 +92,7 @@ const { inspectPersona, copyPersona, readPersonaSettings, listPersonaSources, co
 let sessionSync = require('./session-sync.js');
 const { createSessionPinSync } = require('./session-pin-sync');
 const {createCodeBuddyFiles} = require('./codebuddy-files.js');
+const {currentMigration, withMigration} = require('./codebuddy-migration.js');
 const { createAccountCreditCache } = require('./account-credit-cache.js');
 const { spawn, spawnSync, execFile } = require('child_process');
 const { createWallpaperRotation, pickWallpaperDirectory } = require('./wallpaper-rotation');
@@ -7624,7 +7625,8 @@ async function assertSessionSyncIdle(sessionIds = [], options = {}) {
     let remaining = Math.min(pollMs, Math.max(0, timeoutMs - (Date.now() - startedAt)));
     while (remaining > 0) {
       const step = Math.min(200, remaining);
-      await new Promise((resolve) => setTimeout(resolve, step));
+      if (options.migration) await options.migration.wait('session', step);
+      else await new Promise((resolve) => setTimeout(resolve, step));
       if (isCancelled && isCancelled()) throw new Error('任务已停止');
       remaining -= step;
     }
@@ -10453,15 +10455,17 @@ const CODEBUDDY_SESSIONS = PROFILE.kind === 'codebuddy' ? createCodeBuddySession
     return hideCodeBuddyDraftSessions(items, parsed);
   },
   writeChanges: async changes => {
-    await assertSessionSyncIdle(changes.map(change=>change.id));
+    await assertSessionSyncIdle(changes.map(change=>change.id), {migration:currentMigration()});
     return codeBuddyFiles.commit(changes, () => codeBuddyNative.writeSessions(changes), {
+      preserveConflicts: sharedSessionPoolEnabled(),
+      onArchive: dir => log('[shared-pool] 目标端同名目录已保留在 ' + path.join(PROFILE.historyRoot, dir)),
       // 原生服务在写入后掉线时，靠真实归属核对提交结果；否则一条已提交的
       // 迁移会被误判为未知，journal 永久阻塞后续切回账号。
       reconcile: async records => {
         const outcomes = await codeBuddyNative.reconcileMigrations(records.map(record => ({
           id: record.id,
-          userId: record.after && record.after.userId,
-          fromUserId: record.before && record.before.userId,
+          userId: record.after ? record.after.userId : record.userId,
+          fromUserId: record.before ? record.before.userId : record.fromUserId,
         })));
         log('[shared-pool] 归属核对: ' + JSON.stringify((outcomes || []).map(item => ({
           id: String(item.id || '').slice(0, 8),
@@ -13664,6 +13668,9 @@ async function sharedPoolOwnershipSummary() {
   }
 }
 
+// 归属迁移由 runOwnershipMigrationExclusive 串行执行。进度接口只读内存，
+// 不排在正在等待文件的 store.run 后面，也不泄露路径、账号或会话内容。
+let activePoolMigration = null;
 function sharedPoolPublicStatus() {
   const settings = readSharedSessionPool(DATA_DIR);
   // 能力开关而不是客户端类型：CodeDaddy 与 WorkDaddy 共用同一套会话池语义，
@@ -13676,12 +13683,13 @@ function sharedPoolPublicStatus() {
   // catalog 提交结果是否确认，必须同样暴露给面板，否则用户只会看到一条泛化告警。
   let codeBuddyMigration = { recoveryRequired: false, outcomes: [], reason: '' };
   try {
-    if (codeBuddyFiles) codeBuddyMigration = codeBuddyFiles.inspectMigration();
+    if (codeBuddyFiles && !activePoolMigration) codeBuddyMigration = codeBuddyFiles.inspectMigration();
   } catch (_) {}
   const codeBuddyRecoveryRequired = supported && PROFILE.kind === 'codebuddy'
     && codeBuddyMigration.recoveryRequired === true;
   return Object.assign({}, settings, {
     supported,
+    migrating: !!activePoolMigration,
     recoveryRequired: supported && (inspection.recoveryRequired === true || codeBuddyRecoveryRequired),
     recoveryReason: inspection.reason
       || (codeBuddyRecoveryRequired ? (codeBuddyMigration.reason || '会话迁移结果未确认 等待恢复') : ''),
@@ -14016,7 +14024,7 @@ function migrationCommitOutcomes(error) {
 // <uid>/CodeBuddyIDE/<uid>/history/<workspaceHash>/<conversationId>/ 存放。
 // 改 user_id 的同时必须搬移目录，否则新账号看得到行却读不到正文。
 // CODEBUDDY_SESSIONS.run 会把 SQL diff 交给 codeBuddyFiles.commit：
-// 先 rename 各账号目录、再改 catalog，任一步失败整批回滚。
+// 先保留目标端同名目录并搬移旧版正文，再改 catalog，按实际提交结果回滚。
 async function migrateCodeBuddyPoolOwnership(target, reason = 'shared-pool') {
   // 已核对完成但尚未删除的 journal 也会让后续 commit 拒绝执行；这里先按
   // 已记录的结果结算并清掉，保证「切回当前账号」不会被一条陈旧记录卡住。
@@ -14065,6 +14073,8 @@ async function migrateCodeBuddyPoolOwnership(target, reason = 'shared-pool') {
       log(`[${reason}] 检索索引归属同步失败 不影响本次迁移 : ${String(error && error.message || error).slice(0, 160)}`);
     }
   };
+  const migration = currentMigration();
+  migration?.setProgress(0, ids.length);
   if (!ids.length) {
     await syncOwnership(alreadyTargetIds);
     return { sessions: 0, spaces: 0, events: 0, spaceDedupe: null };
@@ -14130,7 +14140,16 @@ async function migrateCodeBuddyPoolOwnership(target, reason = 'shared-pool') {
       clearPendingOwnershipAccounting(pendingFile);
       moved += chunk.length;
       movedRows.push(...chunkRows);
+      migration?.setProgress(moved, ids.length);
+      // 让进度轮询有机会在两批之间返回。
+      if (migration && moved < ids.length) await new Promise(resolve => setImmediate(resolve));
     }
+    // 每批都会重新加载宿主视图。批次之间归属可能变化，不能仅凭计划条数报成功。
+    const after = await sqliteQuery(
+      'SELECT id, user_id FROM sessions WHERE deleted_at IS NULL AND COALESCE(is_background_automation, 0) = 0;'
+    );
+    const remaining = after.filter(row => row.id && row.user_id && row.user_id !== target).length;
+    if (remaining) throw new Error('共享池仍有 ' + remaining + ' 个会话归属其他账号，请在会话页切回当前账号');
   } finally {
     if (moved) log(`[${reason}] 会话归属迁移 -> ${target.slice(0, 8)} sessions=${moved}`);
     // lineage 与检索索引必须跟着已提交的批换归属，即使后续批失败或账本失败；
@@ -14161,8 +14180,24 @@ async function migrateSharedPoolOwnershipExclusive(targetUid, reason = 'shared-p
   const target = assertSessionAccountIdentity(targetUid);
   // 先把上次崩溃留下的待记账意图结算掉，再开始本次迁移：新旧意图混在一起时
   // 无法判断哪一段该由谁补记。
+  if (PROFILE.kind === 'codebuddy') {
+    return withMigration(async migration => {
+      activePoolMigration = migration;
+      try {
+        if (reason === 'shared-pool-reclaim' && codeBuddyFiles.inspectMigration().recoveryRequired) {
+          await codeBuddyFiles.recoverMigrations(records => codeBuddyNative.reconcileMigrations(records));
+          if (codeBuddyFiles.inspectMigration().recoveryRequired) {
+            throw Object.assign(new Error('上次迁移结果仍无法确认 请稍后重试'), {code:'CODEBUDDY_MIGRATION_RECOVERY_REQUIRED'});
+          }
+        }
+        await settlePendingOwnershipAccounting(reason);
+        return await migrateCodeBuddyPoolOwnership(target, reason);
+      } finally {
+        activePoolMigration = null;
+      }
+    });
+  }
   await settlePendingOwnershipAccounting(reason);
-  if (PROFILE.kind === 'codebuddy') return migrateCodeBuddyPoolOwnership(target, reason);
   const before = await sqliteQuery('SELECT id, user_id FROM sessions;');
   const ids = before.map((row) => String(row.id || '')).filter(isValidSessionId);
   const sessionMoves = before.filter((row) => String(row.user_id || '') !== target).length;
@@ -14271,7 +14306,7 @@ async function enableCodeBuddySharedPool(options = {}) {
     let warning = '';
     let recoveryRequired = false;
     try {
-      migrated = await migrateCodeBuddyPoolOwnership(uid, 'shared-pool-enable');
+      migrated = await migrateSharedPoolOwnership(uid, 'shared-pool-enable');
     } catch (error) {
       recoveryRequired = error && error.code === 'CODEBUDDY_MIGRATION_RECOVERY_REQUIRED';
       warning = recoveryRequired
@@ -14279,7 +14314,7 @@ async function enableCodeBuddySharedPool(options = {}) {
         : '归属迁移失败 将在下次账号切换时自动重试 ' + error.message;
       log('[shared-pool] ' + warning);
     }
-    log('[shared-pool] 已开启 CodeDaddy 会话按账号目录迁移 磁盘只保留一份');
+    log('[shared-pool] 已开启 CodeDaddy 共享池 ' + (warning ? '归属迁移未完成' : '归属已对齐'));
     return { settings, alreadyEnabled: false, deduped, migrated, backupDir: backup.dir, warning, recoveryRequired };
   } finally {
     if (release) { try { release(); } catch (_) {} }
@@ -14719,6 +14754,7 @@ const SHARED_POOL_OPERATION_LABELS = {
 };
 
 function sharedPoolBusyError() {
+  if (activePoolMigration) return Object.assign(new Error('会话归属正在迁移 请稍后重试'), {status:409, code:'SHARED_POOL_BUSY'});
   if (!sharedPoolOperationInFlight && !sharedPoolRestoreInProgress && !sharedPoolRowRepairInFlight) return null;
   const key = sharedPoolOperationInFlight || (sharedPoolRestoreInProgress ? 'restore' : 'repair');
   const running = SHARED_POOL_OPERATION_LABELS[key] || key;
@@ -22335,18 +22371,28 @@ function handleApi(req, res) {
     if (url.searchParams.get('refreshSpaces') === '1') spaceIndexCache.at = 0;
     const rangeMs = sessionRangeMs(range);
     const clauses = ["deleted_at IS NULL", "COALESCE(is_background_automation, 0) = 0"];
-    const params = [];
+    // 与列表共用同一份 CodeBuddy 内存视图，避免静默轮询重复读取整个宿主目录。
+    // 子查询不带用户选择的账号、时间或大小筛选。
+    const poolOwner = sharedPool.enabled && PROFILE.kind === 'codebuddy'
+      ? String((currentAccount() || {}).uid || '').trim() : '';
+    const ownerCount = poolOwner
+      ? ", (SELECT COUNT(*) FROM sessions WHERE " + clauses.join(' AND ') + " AND user_id <> '' AND NOT (user_id = ?)) AS pool_other_count"
+      : '';
+    const params = poolOwner ? [poolOwner] : [];
     if (uid) { clauses.push('user_id = ?'); params.push(uid); }
     // 时间筛选和排序按最近活动/修改时间；旧记录缺字段时回退到创建时间。
     // 官方空间（spaces）是分组标题的唯一来源：老库没有 space_id 列时仍按 cwd 兜底。
     return Promise.all([sessionHasSpaceColumn(), readOfficialSpaceIndex(), sessionHasColumn('session_settings')]).then(([hasSpaceColumn, spaceIndex, hasSettingsColumn]) => sqliteQuery(
       "SELECT id, cwd, user_id, title, custom_title, status, created_at, updated_at, last_activity_at, is_playground, project_id" +
+      ownerCount +
       (hasSpaceColumn ? ", space_id" : "") +
       (hasSettingsColumn ? ", session_settings" : "") +
       " FROM sessions WHERE " + clauses.join(' AND ') + " ORDER BY COALESCE(last_activity_at, updated_at, created_at) DESC, created_at DESC;",
       params
     )
       .then(async (rows) => {
+        const otherTotal = poolOwner && rows.length ? Number(rows[0].pool_other_count) : 0;
+        if (poolOwner) for (const row of rows) delete row.pool_other_count;
         // 分组元数据只用于展示：空间被删除或会话还没有 space_id 时保留 cwd 兜底。
         rows.forEach((row) => {
           const space = resolveSessionSpace(row, spaceIndex);
@@ -22437,10 +22483,9 @@ function handleApi(req, res) {
               return { allSessions: rules.allSessions, sessions: new Set(rules.sessionIds), workspaces: new Set(rules.workspaces.map(workspaceKeyOf)), lineages: rules.allLineages, branches: new Set(rules.branchSessionIds || []) };
             })())
           : null;
-        // 只有当前列表为空时才统计归属，避免每次会话刷新都做一次全表分组。
-        const ownership = sharedPool.enabled && sessions.length === 0
-          ? await sharedPoolOwnershipSummary()
-          : null;
+        const ownership = poolOwner && rows.length
+          ? { currentUid: poolOwner, otherTotal, mismatch: false }
+          : sharedPool.enabled && sessions.length === 0 ? await sharedPoolOwnershipSummary() : null;
         return json(res, 200, {
           ok: true,
           sessions,
@@ -22984,6 +23029,9 @@ function handleApi(req, res) {
       return json(res, 400, { ok: false, error: '当前客户端不支持共享会话池' });
     }
     if (req.method === 'GET') {
+      if (url.searchParams.get('progress') === '1') {
+        return json(res, 200, {ok:true, progress:activePoolMigration?.snapshot() || null});
+      }
       return sharedPoolOwnershipSummary().then((ownership) => json(res, 200, {
         ok: true,
         supported: true,
@@ -23089,39 +23137,16 @@ function handleApi(req, res) {
           if (body && body.action === 'reclaim') {
             const busy = sharedPoolBusyError();
             if (busy) return json(res, 409, { ok: false, error: busy.message });
-            if (sharedPoolPublicStatus().recoveryRequired) {
-              // CodeDaddy 旧版本可能留下「catalog 提交结果未知」的 journal。
-              // 用户主动点击「切回当前账号」时先向原生服务核对真实结果：
-              // 已提交则补发布，未提交则回滚，核对完成后继续迁移。
-              // 无法核对时仍然失败关闭，引导使用「恢复备份」。
-              if (PROFILE.kind === 'codebuddy' && codeBuddyFiles) {
-                try {
-                  await codeBuddyFiles.recoverMigrations(records => codeBuddyNative.reconcileMigrations(records));
-                } catch (error) {
-                  return json(res, 409, {
-                    ok: false,
-                    recoveryRequired: true,
-                    error: '上次迁移结果无法确认 请先在会话页使用恢复备份 ' + (error.message || error),
-                  });
-                }
-                if (sharedPoolPublicStatus().recoveryRequired) {
-                  const pending = codeBuddyFiles.inspectMigration();
-                  log('[shared-pool] 迁移核对未确认: ' + JSON.stringify(pending.outcomes || []));
-                  return json(res, 409, {
-                    ok: false,
-                    recoveryRequired: true,
-                    error: '上次迁移结果仍无法确认 请先在会话页使用恢复备份',
-                  });
-                }
-                log('[shared-pool] 已核对并完成上次未确认的 CodeDaddy 会话迁移');
-              } else {
-                return json(res, 409, { ok: false, error: '上次共享池操作未完成 请先在会话页使用恢复备份完成恢复' });
-              }
+            // CodeDaddy 的核对和重迁共用迁移锁与等待预算。
+            if (inspectJournal(DATA_DIR).recoveryRequired) {
+              return json(res, 409, { ok:false, error:'上次共享池操作未完成 请先完成恢复' });
             }
             const account = currentAccount() || {};
             if (!account.uid) return json(res, 400, { ok: false, error: '当前没有可用的登录账号' });
             const releaseOperation = acquireSharedPoolOperation('reclaim');
+            let releaseSwitch;
             try {
+              releaseSwitch = await assertAccountSwitchIdle();
               const migrated = await migrateSharedPoolOwnership(account.uid, 'shared-pool-reclaim');
               log(`[shared-pool] 已按用户请求把会话归属切回当前账号 ${String(account.uid).slice(0, 8)}`);
               return json(res, 200, {
@@ -23134,13 +23159,16 @@ function handleApi(req, res) {
               // CodeDaddy 的原生会话服务依赖客户端调试连接；断开时不能谎称
               // 「没有会话」，要明确提示先恢复客户端连接。
               const unavailable = /调试请求失败|原生服务|未连接|调试端口|CDP/.test(error.message || '');
-              return json(res, unavailable ? 409 : 500, {
+              const recoveryRequired = error.code === 'CODEBUDDY_MIGRATION_RECOVERY_REQUIRED';
+              return json(res, unavailable || recoveryRequired ? 409 : 500, {
                 ok: false,
+                recoveryRequired,
                 error: unavailable
                   ? '客户端调试连接不可用 请稍后重试'
                   : (error.message || '归属切换失败'),
               });
             } finally {
+              if (releaseSwitch) releaseSwitch();
               releaseOperation();
             }
           }
@@ -24661,12 +24689,20 @@ function handleApi(req, res) {
 
   if (req.method === 'GET' && p === '/api/open-dir') {
     try {
+      let directory = DATA_DIR;
+      if (url.searchParams.get('kind') === 'pool-conflicts') {
+        if (activePoolMigration || codeBuddyFiles?.inspectMigration().recoveryRequired) {
+          return json(res, 409, {ok:false, error:'请先完成会话迁移'});
+        }
+        directory = codeBuddyFiles?.conflictArchivePath();
+        if (!directory) return json(res,404,{ok:false,error:'暂无会话冲突归档'});
+      }
       if (IS_WIN) {
-        require('child_process').execFile('explorer.exe', [DATA_DIR]);
+        require('child_process').execFile('explorer.exe', [directory]);
       } else if (IS_LINUX) {
-        require('child_process').execFile('xdg-open', [DATA_DIR]);
+        require('child_process').execFile('xdg-open', [directory]);
       } else {
-        require('child_process').execFile('/usr/bin/open', [DATA_DIR]);
+        require('child_process').execFile('/usr/bin/open', [directory]);
       }
       return json(res, 200, { ok: true });
     } catch (e) {

@@ -3900,9 +3900,23 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '共享会话池': 'Shared session pool',
     '所有账号共用同一套会话和工作区 切换账号时只转移归属 不复制文件': 'All accounts share one set of sessions and workspaces. Switching accounts transfers ownership without copying files.',
     '开启共享会话池': 'Enable shared session pool',
+    '随后把现有会话的归属迁到当前账号 旧版同名目录会单独保留在 .codedaddy-pool-conflicts 下 不会合并或覆盖': 'Existing sessions will move to the signed-in account. Conflicting legacy folders are preserved separately under .codedaddy-pool-conflicts.',
+    '查看会话冲突归档': 'View archived session conflicts',
+    '暂无会话冲突归档': 'No archived session conflicts',
+    '正在迁移共享会话': 'Moving pooled sessions',
+    '已迁移 {done} / {total} 个会话': 'Moved {done} / {total} sessions',
+    '正在核对会话归属': 'Checking session ownership',
+    '文件正在占用 正在自动重试': 'File in use  Retrying',
+    '正在等待会话空闲': 'Waiting for sessions to finish',
+    '正在重试读取会话': 'Retrying the session read',
+    '累计等待 {seconds} / 30 秒': 'Total wait {seconds} / 30 s',
+    '归属迁移未完成': 'Ownership transfer incomplete',
+    '会话归属尚未确认 请先在 其他设置 中选择 切回当前账号 核对 恢复旧备份会覆盖当前会话数据库': 'Session ownership is unconfirmed. Check it using the move back option in More settings first. Restoring a backup replaces the current session database.',
+    '切号时转移归属': 'Ownership follows account switches',
+    '共享池仍有 {n} 个会话归属其他账号 可在 其他设置 中选择 切回当前账号 重试': '{n} pooled sessions still belong to other accounts. Retry from More settings using the option to move sessions back to the current account.',
     '关闭共享会话池': 'Disable shared session pool',
     '备份并开启': 'Back up and enable',
-    '开启后 所有账号共用同一套会话和工作区 切换账号只转移会话归属 不复制文件 磁盘只保留一份': 'When enabled, all accounts share the same sessions and workspaces. Switching accounts only transfers ownership; no files are copied and only one copy stays on disk.',
+    '开启后 所有账号共用同一套会话和工作区 切换账号时转移会话归属': 'All accounts share the same sessions and workspaces. Switching accounts transfers session ownership.',
     '首次开启会先备份 workbuddy.db 和 meta.json 然后合并历史同步产生的重复副本 每组保留一份 并删除其余副本的数据库记录和消息文件 此操作不可撤销': 'The first enable backs up workbuddy.db and meta.json, merges duplicate copies created by past syncs (keeping one per group), and deletes the remaining rows and message files. This cannot be undone.',
     '分支副本会保留为独立会话 {brand} 云端可能看到会话在不同账号间转移 属预期行为 如果云端同步异常 可用备份恢复': 'Branch copies remain as independent sessions. The {brand} cloud may see sessions move between accounts; this is expected. If cloud sync breaks, restore from the backup.',
     '开启后 自动同步所有会话和会话复制操作将停用': 'Automatic full sync and session copy operations are disabled while the pool is on.',
@@ -4768,7 +4782,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '删除选中及所有账号的同源副本': 'Delete selected and the same session in every account',
     '暂无可用备份': 'No backup available',
     '取消自动同步': 'Cancel auto-sync',
-    '上次迁移未完成 请到其他设置里点恢复备份完成恢复': 'The previous migration did not finish. Open Other settings and click Restore backup to complete it.',
     // —— 全局折叠与连接图（整句收录）——
     '折叠全部': 'Collapse all',
     '展开全部': 'Expand all',
@@ -25367,6 +25380,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         '<button class="wbs-sess-bbtn" type="button" id="wbs-sess-other" aria-haspopup="menu" aria-expanded="false">其他设置</button>' +
         '<div class="wbs-sess-morelist" id="wbs-sess-other-menu" role="menu" aria-labelledby="wbs-sess-other" hidden>' +
         '<button class="wbs-sess-moreopt" type="button" role="menuitem" id="wbs-sess-restore-backup" hidden title="用最近一次共享池备份恢复会话数据">恢复备份</button>' +
+        (CAPS.poolDbName === 'codebuddy.db' ? '<button class="wbs-sess-moreopt" type="button" role="menuitem" id="wbs-sess-archives">查看会话冲突归档</button>' : '') +
         '<button class="wbs-sess-moreopt" type="button" role="menuitem" id="wbs-sess-reclaim-owner" hidden title="把归属其他账号的会话切回当前登录账号 不复制文件">切回当前账号</button>' +
         '<button class="wbs-sess-moreopt" type="button" role="menuitem" id="wbs-sess-import" title="从加密文件导入会话">导入</button>' +
         '<button class="wbs-sess-moreopt" type="button" role="menuitem" id="wbs-sess-duplicates" title="检查重复同步副本">重复副本</button>' +
@@ -25893,7 +25907,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       toast('正在切换到会话所属账号', false, root);
       // 定时任务会在哪个账号重跑，由「定时任务列表」的新增提示负责，切号本身不拦截。
-      api('/api/switch', {
+      requestWithPoolProgress('/api/switch', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ uid: owner, reload: true }),
       }).catch(function (error) {
@@ -25987,12 +26001,70 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     // 共享池开启后，如果会话仍挂在旧账号（例如在 WorkBuddy/CodeBuddy 原生界面
     // 切过账号），当前账号会看到空列表。这里提供一次显式修复：把归属切回当前账号。
+    // 账号页和会话页共用一张浮动进度卡，轮询无需读取会话库。
+    var migrationRequests = 0;
+    var migrationGeneration = 0;
+    var migrationCard = null;
+    function renderPoolProgress(progress) {
+      if (!progress) {
+        if (migrationCard) migrationCard.remove();
+        migrationCard = null;
+        return;
+      }
+      if (!migrationCard) {
+        migrationCard = el('div', 'wbs-pool-progress');
+        migrationCard.setAttribute('role', 'status');
+        migrationCard.innerHTML = '<strong></strong><progress></progress><div></div>';
+        root.appendChild(migrationCard);
+      }
+      var bar = migrationCard.querySelector('progress');
+      var label = sessTr('正在迁移共享会话');
+      if (progress.total) {
+        bar.max = progress.total;
+        bar.value = progress.completed;
+        label = sessTr('已迁移 {done} / {total} 个会话')
+          .replace('{done}', String(progress.completed)).replace('{total}', String(progress.total));
+      } else {
+        bar.removeAttribute('value');
+      }
+      bar.setAttribute('aria-label', label);
+      migrationCard.querySelector('strong').textContent = label;
+      var message = progress.total && progress.completed === progress.total ? sessTr('正在核对会话归属') : '';
+      if (progress.waitingFor) {
+        var wait = progress.waitingFor === 'native' ? '正在重试读取会话'
+          : progress.waitingFor === 'session' ? '正在等待会话空闲' : '文件正在占用 正在自动重试';
+        message = sessTr(wait) + '  ' + sessTr('累计等待 {seconds} / 30 秒')
+          .replace('{seconds}', String(Math.floor(progress.waitedMs / 1000)));
+      }
+      migrationCard.querySelector('div').textContent = message;
+    }
+    function requestWithPoolProgress(path, options) {
+      if (CAPS.poolDbName !== 'codebuddy.db') return api(path, options);
+      var generation = migrationGeneration;
+      migrationRequests++;
+      function poll() {
+        if (generation !== migrationGeneration) return;
+        api('/api/sessions/shared-pool?progress=1').then(function (result) {
+          if (alive && generation === migrationGeneration) renderPoolProgress(result.progress);
+        }).catch(function () {}).finally(function () {
+          if (alive && generation === migrationGeneration) setBuildTimeout(poll, 400);
+        });
+      }
+      if (migrationRequests === 1) setBuildTimeout(poll, 250);
+      return api(path, options).finally(function () {
+        migrationRequests--;
+        if (migrationRequests) return;
+        migrationGeneration++;
+        renderPoolProgress(null);
+      });
+    }
+
     function reclaimSharedPoolOwnership() {
       if (sessionsState.sharedPoolBusy) return;
       sessionsState.sharedPoolBusy = true;
       var listEl = sessionsPane && sessionsPane.querySelector('#wbs-sess-list');
       if (listEl) listEl.innerHTML = '<div class="wbs-empty">正在把会话归属切回当前账号</div>';
-      api('/api/sessions/shared-pool', {
+      requestWithPoolProgress('/api/sessions/shared-pool', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ action: 'reclaim' }),
@@ -26002,13 +26074,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         toast('已把 ' + (migrated.sessions || 0) + ' 个会话切回当前账号', false, root);
         return loadSessions({});
       }).catch(function (error) {
-        // 409 里的结构化字段就是用户下一步该做什么：recoveryRequired 要先恢复备份。
-        // 只显示一条通用失败会让用户反复点「重试」，永远走不出迁移未完成的状态。
+        // 原生服务重新连接后可以先按真实归属核对日志。
         var payload = error && error.payload && typeof error.payload === 'object' ? error.payload : {};
         var recoveryRequired = payload.recoveryRequired === true;
         var message = (error && error.message) || String(error);
         var hint = recoveryRequired
-          ? '上次迁移未完成 请到其他设置里点恢复备份完成恢复'
+          ? sessTr('会话归属尚未确认 请先在 其他设置 中选择 切回当前账号 核对 恢复旧备份会覆盖当前会话数据库')
           : '';
         toast('切回当前账号失败 ' + message, true, root);
         if (listEl) {
@@ -26481,7 +26552,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         '<span class="wbs-sess-summary-tag wbs-sess-summary-size" title="所选账号全部会话的大小 不受时间和大小筛选影响">总大小 <strong>' + sessionCopySizeText(sessionsState.totalBytes) + '</strong></span>' +
         (isSharedPoolEnabledUI()
           ? '<span class="wbs-sess-summary-tag wbs-sess-summary-pool">共享池已开启</span>' +
-            '<span class="wbs-sess-summary-tag wbs-sess-summary-pool">只保留单份存储</span>'
+            '<span class="wbs-sess-summary-tag wbs-sess-summary-pool">' +
+            (sessionsState.sharedPool.migrating ? '正在迁移共享会话' :
+              sessionsState.sharedPool.recoveryRequired || (sessionsState.ownership && sessionsState.ownership.otherTotal > 0)
+              ? '归属迁移未完成' : '切号时转移归属') + '</span>'
           : '') +
         (sessionsState.batchMode
           ? '<span class="wbs-sess-summary-selected" id="wbs-sess-batch-count" role="status">' + esc(sessSelectedLabel(selectedNow)) + '</span>'
@@ -26496,7 +26570,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       pool = pool || {};
       var backup = pool.backup || {};
       var interrupted = pool.restoreInterrupted || {};
-      return [!!pool.enabled, !!pool.recoveryRequired, backup.exists === true, backup.createdAt || '',
+      return [!!pool.enabled, !!pool.migrating, !!pool.recoveryRequired, backup.exists === true, backup.createdAt || '',
         String(interrupted.message || '')];
     }
     function updateAutoCopyAllButton() {
@@ -30583,11 +30657,22 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       var pool = sessionsState.sharedPool || {};
       var backup = pool.backup || {};
       var required = pool.recoveryRequired === true;
-      el.hidden = !required;
-      if (!required) return;
+      var ownership = sessionsState.ownership;
+      var partial = pool.enabled && ownership && ownership.currentUid && ownership.otherTotal > 0 && !ownership.mismatch;
+      el.hidden = pool.migrating || (!required && !partial);
+      if (el.hidden) return;
       var textEl = el.querySelector('#wbs-sess-pool-notice-text');
       var button = el.querySelector('#wbs-sess-pool-notice-restore');
       var repair = el.querySelector('#wbs-sess-pool-notice-repair');
+      var reconcile = required && pool.enabled && pool.migration && pool.migration.recoveryRequired && !pool.journal;
+      if (!required || reconcile) {
+        if (button) button.hidden = true;
+        if (repair) repair.hidden = true;
+        if (textEl) textEl.textContent = reconcile
+          ? sessTr('会话归属尚未确认 请先在 其他设置 中选择 切回当前账号 核对 恢复旧备份会覆盖当前会话数据库')
+          : sessTr('共享池仍有 {n} 个会话归属其他账号 可在 其他设置 中选择 切回当前账号 重试').replace('{n}', String(ownership.otherTotal));
+        return;
+      }
       var hasBackup = backup.exists === true;
       var busy = !!sessionsState.sharedPoolBusy || !!sessionsState.restoreBackupBusy;
       var journal = pool.journal || {};
@@ -31176,7 +31261,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (cancelBtn) cancelBtn.focus();
       }
       // 返回 promise：同步方式三档要在开池结束后刷新档位与目标账号。
-      return api('/api/sessions/shared-pool', {
+      return requestWithPoolProgress('/api/sessions/shared-pool', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -31262,11 +31347,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       confirmSessRisk({
         title: '开启共享会话池',
         lines: [
-          '开启后 所有账号共用同一套会话和工作区 切换账号只转移会话归属 不复制文件 磁盘只保留一份',
+          '开启后 所有账号共用同一套会话和工作区 切换账号时转移会话归属',
           '开启前会备份 ' + poolDbName + ' 和 meta.json 并始终只保留最新一份备份 重复开启会覆盖旧备份' +
             (hasDedupe
               ? '随后合并历史同步产生的重复副本 每组保留一份 并删除其余副本的数据库记录和消息文件 如出现异常 可用恢复备份还原'
-              : '随后把现有会话的归属迁到当前账号 会话正文随归属一起移动到该账号目录 如出现异常 可用恢复备份还原'),
+              : '随后把现有会话的归属迁到当前账号 旧版同名目录会单独保留在 .codedaddy-pool-conflicts 下 不会合并或覆盖'),
           '现有逐条连接会全部断开 改为所有会话和工作区都连接全部账号',
           hasDedupe
             ? '同一项目路径下由多个账号产生的重复工作区也会自动合并 保留一条并重新关联会话'
@@ -32057,6 +32142,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           confirmRestoreBackup();
         });
       }
+      var archiveBtn = sessionsPane.querySelector('#wbs-sess-archives');
+      if (archiveBtn) archiveBtn.addEventListener('click', function () {
+        api('/api/open-dir?kind=pool-conflicts').catch(function (error) { toast(error.message, true, root); });
+      });
       var reclaimOwnerBtn = sessionsPane.querySelector('#wbs-sess-reclaim-owner');
       if (reclaimOwnerBtn) {
         reclaimOwnerBtn.addEventListener('click', function () {
@@ -42545,7 +42634,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
               try { sessionStorage.setItem(SEARCH_OPEN_KEY, JSON.stringify({ id: pendingPoolSession, at: Date.now() })); } catch (_) {}
             }
           }
-          api('/api/switch', {
+          requestWithPoolProgress('/api/switch', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -45335,6 +45424,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '.wbs-sess-sync-error[hidden]{display:none!important}',
     '.wbs-sess-sync-error .wbs-sess-bbtn{width:auto;justify-content:center}',
     // 共享池未完成的提示行：占满一行、紧贴档位，恢复入口就在这句话右边。
+    '.wbs-pool-progress{position:fixed;z-index:2147483647;bottom:24px;left:50%;transform:translateX(-50%);width:min(360px,calc(100vw - 48px));box-sizing:border-box;padding:14px 18px;pointer-events:none;font-size:13px;line-height:1.6;color:var(--wb-color-text-primary,#222);background:var(--wb-bg-popover,#fff);border:1px solid var(--wb-border-default,#ddd);border-radius:12px;box-shadow:0 6px 24px #0002}',
+    '.wbs-pool-progress progress{display:block;width:100%;height:8px;margin:6px 0;accent-color:var(--wb-accent-blue,#3478db)}',
     '.wbs-sess-pool-notice{display:flex;align-items:center;gap:8px;padding:6px 12px 0;font-size:12px;line-height:1.5;color:var(--wb-color-text-secondary,#666)}',
     '.wbs-sess-pool-notice[hidden]{display:none!important}',
     '.wbs-sess-pool-notice-text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}',
