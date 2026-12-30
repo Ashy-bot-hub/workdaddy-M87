@@ -103,7 +103,7 @@ const { readClientLaunchSettings, setClientLaunchSettings, getClientLaunchArgs }
 const { getWorkBuddyLaunchEnv } = require('./workbuddy-launch-env.js');
 const { requestClientTempCleanup, runPendingClientTempCleanup } = require('./client-temp.js');
 const { createStorageUsageService } = require('./storage-usage.js');
-const { recordCloudSession, listCloudSessions, deleteCloudSession } = require('./cloud-session-ledger.js');
+const { recordCloudSession, listCloudSessions, deleteCloudSession, markCloudSessionCleanupFailure } = require('./cloud-session-ledger.js');
 const PROBE_CLIENT_RUNNING = process.argv.includes('--probe-client-running');
 const daemonExitIntent = require('./daemon-exit.js');
 const {
@@ -9130,7 +9130,7 @@ async function automationHttpRequest(request, account) {
   };
   return uid ? withAccountAuthRetry(uid, token, perform) : perform('');
 }
-function automationPublicRun(run) { return { id: run.id, taskId: run.taskId, status: run.status, phase: run.phase || 'executing', sync: run.sync || null, stopRequested: !!run.stopRequested, startedAt: run.startedAt, finishedAt: run.finishedAt || 0, error: run.error || '', failureStage: run.failureStage || '', failureReason: run.failureReason || '', blockingOps: run.blockingOps || [], skipped: run.status === 'skipped', progress: run.progress || null, summary: run.summary || null, logs: run.logs, result: run.result || null }; }
+function automationPublicRun(run) { return { id: run.id, taskId: run.taskId, status: run.status, phase: run.phase || 'executing', sync: run.sync || null, stopRequested: !!run.stopRequested, startedAt: run.startedAt, finishedAt: run.finishedAt || 0, error: run.error || '', failureStage: run.failureStage || '', failureReason: run.failureReason || '', blockingOps: run.blockingOps || [], skipped: run.status === 'skipped', progress: run.progress || null, summary: run.summary || null, cloudCleanup: run.cloudCleanup || null, logs: run.logs, result: run.result || null }; }
 
 // 自动化「查询账号状态」：只读账号备份凭据与官方接口，不切换当前账号、不依赖宿主页面。
 async function automationAccountStatus(account, fields) {
@@ -9347,37 +9347,64 @@ async function deleteRoutineCloudConversation(uid, conversationId) {
 }
 
 /**
- * 运行结束后自动清理本次运行新建的云端会话：云端发送只用于保活跃度，
- * 会话留在云端没有意义。删除成功才移除账本条目，失败保留条目由账本自动裁剪。
+ * 清理云端会话账本里的待删除条目：本次运行新建的立即处理，
+ * 其它遗留条目按退避时间重试，成功后移除账本，失败记录次数与最后错误。
  */
-async function cleanupRoutineCloudSessionsForRun(runId) {
+let routineCloudCleanupChain = Promise.resolve();
+function cleanupRoutineCloudSessionsForRun(runId) {
+  const task = routineCloudCleanupChain.then(() => runRoutineCloudCleanup(runId));
+  routineCloudCleanupChain = task.catch(() => {});
+  return task;
+}
+function routineCloudCleanupPendingCount() {
+  try {
+    return listCloudSessions(DATA_DIR).filter((entry) => entry && entry.conversationId && entry.accountUid).length;
+  } catch (_) { return 0; }
+}
+async function runRoutineCloudCleanup(runId) {
   const id = String(runId || '').trim();
-  if (!id) return { cleaned: 0, failed: 0 };
+  const now = Date.now();
   let entries = [];
   try {
-    entries = listCloudSessions(DATA_DIR).filter((entry) => entry && entry.runId === id && entry.conversationId && entry.accountUid);
+    entries = listCloudSessions(DATA_DIR).filter((entry) => entry && entry.conversationId && entry.accountUid);
   } catch (_) {
-    return { cleaned: 0, failed: 0 };
+    return { cleaned: 0, failed: 0, pending: 0 };
   }
+  const markFailure = (entry, error) => {
+    try {
+      if (typeof markCloudSessionCleanupFailure === 'function') {
+        markCloudSessionCleanupFailure(DATA_DIR, entry.id, error, { now });
+      }
+    } catch (_) {}
+  };
+  const targets = entries.filter((entry) => {
+    if (id && entry.runId === id) return true;
+    const nextRetryAt = Number(entry.cleanupNextRetryAt);
+    return !Number.isFinite(nextRetryAt) || nextRetryAt <= now;
+  });
   let cleaned = 0;
   let failed = 0;
-  for (const entry of entries) {
+  for (const entry of targets) {
     try {
       await deleteRoutineCloudConversation(entry.accountUid, entry.conversationId);
       const removed = deleteCloudSession(DATA_DIR, entry.id);
       if (removed && removed.error) {
         failed += 1;
+        markFailure(entry, removed.error);
         log(`[routine-send] 云端会话已删除但账本移除失败 账号 ${String(entry.accountUid).slice(0, 8)} 会话=${String(entry.conversationId).slice(0, 120)}: ${String(removed.error).slice(0, 160)}`);
         continue;
       }
       cleaned += 1;
     } catch (error) {
       failed += 1;
-      log(`[routine-send] 自动清理云端会话失败 账号 ${String(entry.accountUid).slice(0, 8)} 会话=${String(entry.conversationId).slice(0, 120)}: ${String(error && error.message || error).slice(0, 160)}`);
+      const attempt = (Number(entry.cleanupAttempts) || 0) + 1;
+      markFailure(entry, error);
+      log(`[routine-send] 自动清理云端会话失败 第${attempt}次 账号 ${String(entry.accountUid).slice(0, 8)} 会话=${String(entry.conversationId).slice(0, 120)}: ${String(error && error.message || error).slice(0, 160)}`);
     }
   }
-  if (cleaned || failed) log(`[routine-send] 运行结束清理云端会话 已删除=${cleaned} 失败=${failed}`);
-  return { cleaned, failed };
+  const pending = routineCloudCleanupPendingCount();
+  if (cleaned || failed) log(`[routine-send] 云端会话清理 已删除=${cleaned} 失败=${failed} 待清理=${pending}`);
+  return { cleaned, failed, pending };
 }
 
 
@@ -10222,13 +10249,18 @@ function startAutomationRun(task, event = null) {
       // Include cached/skipped results and refresh once after the whole run so an
       // earlier account snapshot cannot leave the open panel with stale badges.
       if (task.id === 'daily-account-checkin') notifyAccountsUpdated();
-      // 云端发送只用于保活跃度：运行结束（无论成功失败）删除本次新建的云端会话，
-      // 失败保留账本条目，后续由账本自动裁剪。
+      // 云端发送只用于保活跃度：运行结束（无论成功失败）清理本次新建的云端会话，
+      // 同时补偿历史失败条目；清理失败保留账本条目并按退避重试。
       try {
         if (typeof cleanupRoutineCloudSessionsForRun === 'function') {
           const cloudCleanup = await cleanupRoutineCloudSessionsForRun(id);
-          if (cloudCleanup.cleaned) appendRunLog('session:cloud-cleaned:' + cloudCleanup.cleaned);
-          if (cloudCleanup.failed) appendRunLog('session:cloud-cleanup-failed:' + cloudCleanup.failed);
+          const cloudCleaned = Number(cloudCleanup && cloudCleanup.cleaned) || 0;
+          const cloudFailed = Number(cloudCleanup && cloudCleanup.failed) || 0;
+          const cloudPending = Number(cloudCleanup && cloudCleanup.pending) || 0;
+          if (cloudCleaned) appendRunLog('session:cloud-cleaned:' + cloudCleaned);
+          if (cloudFailed) appendRunLog('session:cloud-cleanup-failed:' + cloudFailed);
+          if (cloudPending) appendRunLog('session:cloud-cleanup-pending:' + cloudPending);
+          run.cloudCleanup = { cleaned: cloudCleaned, failed: cloudFailed, pending: cloudPending };
         }
       } catch (error) {
         log('[routine-send] 运行结束清理云端会话失败: ' + error.message);
@@ -21270,7 +21302,8 @@ function automationStateSignature(tasks, runs, markers, accountContext) {
       typeof isStandaloneHy3KeepAliveTask === 'function' ? isStandaloneHy3KeepAliveTask(task) : false]),
     runs.map((run) => [run.id, run.taskId, run.status, run.phase, run.startedAt, run.finishedAt, run.error, run.failureStage, run.failureReason, run.stopRequested, run.logs ? run.logs.length : 0,
       run.progress ? [run.progress.current, run.progress.total, run.progress.account, run.progress.label, run.progress.success, run.progress.skipped, run.progress.failed, run.progress.failures, run.progress.skips] : null,
-      run.summary ? [run.summary.success, run.summary.traveling, run.summary.skipped, run.summary.failed, run.summary.conversationIds] : null]),
+      run.summary ? [run.summary.success, run.summary.traveling, run.summary.skipped, run.summary.failed, run.summary.conversationIds] : null,
+      run.cloudCleanup ? [run.cloudCleanup.cleaned, run.cloudCleanup.failed, run.cloudCleanup.pending] : null]),
     markers || {},
     accountContext || null,
   ]);
@@ -29451,6 +29484,15 @@ function wakeAutomationScheduler() {
 }
 runAutomationSchedules();
 scanAutomationAgentInbox();
+// 云端会话账本补偿：启动 60 秒后重试上次清理失败的待删条目，之后每 6 小时一次。
+const routineCloudCleanupStartup = setTimeout(() => {
+  cleanupRoutineCloudSessionsForRun('').catch((error) => log('[routine-send] 启动补偿清理云端会话失败: ' + error.message));
+}, 60 * 1000);
+routineCloudCleanupStartup.unref && routineCloudCleanupStartup.unref();
+const routineCloudCleanupTimer = setInterval(() => {
+  cleanupRoutineCloudSessionsForRun('').catch((error) => log('[routine-send] 定期补偿清理云端会话失败: ' + error.message));
+}, 6 * 3600 * 1000);
+routineCloudCleanupTimer.unref && routineCloudCleanupTimer.unref();
 // 自动更新：启动时检查一次（延迟 8s 等网络就绪），之后每 1 小时一次。
 // 启动检查走缓存（checkUpdate(false)）：daemon 被 watchdog 频繁重启时不会重复打 GitHub；
 // 超过 1 小时或用户手动点「检查更新」才会真正请求上游。

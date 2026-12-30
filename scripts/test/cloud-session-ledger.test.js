@@ -10,9 +10,12 @@ const {
   recordCloudSession,
   listCloudSessions,
   deleteCloudSession,
+  markCloudSessionCleanupFailure,
   pruneCloudSessions,
   DEFAULT_MAX_ENTRIES,
   DEFAULT_MAX_AGE_DAYS,
+  RETRY_BASE_MS,
+  RETRY_MAX_MS,
 } = require('../cloud-session-ledger.js');
 
 function tempDir() {
@@ -148,6 +151,37 @@ test('删除写盘失败返回 error 而不是伪装成功', () => {
   } finally { cleanup(dir); }
 });
 
+test('清理失败写入次数 最后错误与退避时间且不丢原字段', () => {
+  const dir = tempDir();
+  try {
+    const createdAt = Date.now() - 60000;
+    recordCloudSession(dir, entry({ createdAt }));
+    const now = Date.now();
+    const first = markCloudSessionCleanupFailure(dir, 'uid-a:conv-1', new Error('HTTP 429 rate limit'), { now });
+    assert.equal(first.cleanupAttempts, 1);
+    assert.equal(first.cleanupLastAttemptAt, now);
+    assert.equal(first.cleanupNextRetryAt, now + RETRY_BASE_MS);
+    assert.equal(first.cleanupLastError, 'HTTP 429 rate limit');
+    assert.equal(first.createdAt, createdAt, '重试元数据不改创建时间');
+    const second = markCloudSessionCleanupFailure(dir, 'uid-a:conv-1', new Error('Bearer secret-token token=abc'), { now: now + 1000 });
+    assert.equal(second.cleanupAttempts, 2);
+    assert.equal(second.cleanupNextRetryAt, now + 1000 + RETRY_BASE_MS * 2, '失败次数增加退避翻倍');
+    assert.doesNotMatch(second.cleanupLastError, /secret-token|token=abc/, '最后错误脱敏凭据');
+    const saved = listCloudSessions(dir)[0];
+    assert.equal(saved.cleanupAttempts, 2);
+    assert.equal(saved.accountUid, 'uid-a');
+    assert.equal(saved.conversationId, 'conv-1');
+    assert.equal(markCloudSessionCleanupFailure(dir, 'missing', new Error('x')), null);
+    assert.equal(markCloudSessionCleanupFailure(dir, '', new Error('x')), null);
+    // 追加新记录时保留旧条目的重试元数据，退避上限封顶。
+    recordCloudSession(dir, entry({ conversationId: 'c2' }));
+    assert.equal(listCloudSessions(dir).find((item) => item.id === 'uid-a:conv-1').cleanupAttempts, 2);
+    for (let i = 0; i < 20; i += 1) markCloudSessionCleanupFailure(dir, 'uid-a:conv-1', new Error('still failing'), { now });
+    const capped = listCloudSessions(dir).find((item) => item.id === 'uid-a:conv-1');
+    assert.equal(capped.cleanupNextRetryAt - now, RETRY_MAX_MS, '退避时间封顶');
+  } finally { cleanup(dir); }
+});
+
 test('pruneCloudSessions 同时按天数与条数裁剪，返回 removed', () => {
   const dir = tempDir();
   try {
@@ -164,6 +198,15 @@ test('pruneCloudSessions 同时按天数与条数裁剪，返回 removed', () =>
     assert.deepEqual(pruneCloudSessions(dir, { maxEntries: 1, now }), { removed: 1 });
     assert.deepEqual(listCloudSessions(dir).map((r) => r.id), ['uid-a:recent-2']);
     assert.deepEqual(pruneCloudSessions(dir, { maxEntries: 1, now }), { removed: 0 });
+    // 清理失败过的条目即使超过 90 天也保留给退避重试，不静默裁掉。
+    recordCloudSession(dir, entry({ conversationId: 'failed-old' }));
+    markCloudSessionCleanupFailure(dir, 'uid-a:failed-old', new Error('delete failed'), { now });
+    const ledgerFile = cloudSessionLedgerFile(dir);
+    const ledger = JSON.parse(fs.readFileSync(ledgerFile, 'utf8'));
+    ledger.entries.find((r) => r.id === 'uid-a:failed-old').createdAt = now - 120 * day;
+    fs.writeFileSync(ledgerFile, JSON.stringify(ledger), 'utf8');
+    assert.deepEqual(pruneCloudSessions(dir, { now }), { removed: 0 });
+    assert.ok(listCloudSessions(dir).some((r) => r.id === 'uid-a:failed-old'));
   } finally { cleanup(dir); }
 });
 

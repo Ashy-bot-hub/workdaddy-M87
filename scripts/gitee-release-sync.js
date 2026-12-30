@@ -351,8 +351,10 @@ async function createRelease(options) {
   });
 }
 
-// PATCH 是整体更新：tag_name、name、target_commitish 缺一个就 400，
-// 所以每次都把三项一起带上，避免出现只有说明被改掉、标签丢了的半更新。
+// PATCH 是整体更新：tag_name、name、body 缺一个就 400，所以每次都一起带上。
+// Gitee 的 PATCH 定义不含 target_commitish（目标提交只在创建时指定），
+// 对镜像带过来的发行版再传它容易 400，因此这里不发；确需纠正目标提交时
+// 由 runSync 走「只删发行版、保留 git 标签、按同一标签重建」的兜底。
 async function updateRelease(options) {
   return giteeRequest({
     api: options.api,
@@ -364,7 +366,6 @@ async function updateRelease(options) {
       tag_name: options.tag,
       name: options.name,
       body: options.body,
-      target_commitish: options.target,
       prerelease: options.prerelease ? 'true' : 'false',
     },
     context: '更新 Gitee 发行版',
@@ -591,9 +592,10 @@ async function runSync(options) {
     return { tag, version, repo: repo.fullName, created: false, uploaded: [], replaced: [], skipped: files.map((f) => f.name), pruned: [], bytes, dryRun: true };
   }
 
+  const createArgs = { ...base, tag, name, body, target: options.target, prerelease: !!options.prerelease };
   if (releaseId == null) {
     const createdRelease = await withRetry(
-      () => createRelease({ ...base, tag, name, body, target: options.target, prerelease: !!options.prerelease }),
+      () => createRelease(createArgs),
       '创建发行版',
       log
     );
@@ -602,12 +604,26 @@ async function runSync(options) {
     created = true;
     log('[gitee] 已创建发行版 ' + tag + ' id=' + releaseId);
   } else {
-    await withRetry(
-      () => updateRelease({ ...base, tag, name, body, target: options.target, prerelease: !!options.prerelease, releaseId }),
-      '更新发行版',
-      log
-    );
-    log('[gitee] 已更新发行版 ' + tag + ' id=' + releaseId);
+    try {
+      await withRetry(
+        () => updateRelease({ ...createArgs, releaseId }),
+        '更新发行版',
+        log
+      );
+      log('[gitee] 已更新发行版 ' + tag + ' id=' + releaseId);
+    } catch (error) {
+      // Gitee 镜像/强制同步带过来的同名标签可能残留一条 target_commitish 与发布提交
+      // 不一致的发行版，PATCH 会直接 400。只删这条发行版再按同一标签重建，
+      // 绝不删 git 标签——否则会连坐删掉标签及其附件历史。
+      if (options.recreateOnUpdateFailure === false) throw error;
+      log('[gitee] 更新发行版失败，改为只重建发行版并保留 git 标签 ' + tag + '：' + describeError(error));
+      await deleteRelease({ ...base, releaseId, tag });
+      const recreated = await withRetry(() => createRelease(createArgs), '重建发行版', log);
+      if (!recreated || recreated.id == null) throw new Error('Gitee 重建发行版未返回 id');
+      releaseId = recreated.id;
+      created = true;
+      log('[gitee] 已按标签重建发行版 ' + tag + ' id=' + releaseId);
+    }
   }
 
   const pruned = [];

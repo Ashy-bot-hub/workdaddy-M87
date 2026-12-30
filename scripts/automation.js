@@ -646,16 +646,12 @@ function installBuiltinTask(dataDir, file, profile) {
     return { status: 'installed', revision: revision || 1 };
   }
 
-  // An existing unmarked ID may be user-owned. Only an exact copy of a known
-  // historical preset (imported from the public task repository or shipped by
-  // an older release) or a preset that explicitly opts into adopting its
-  // legacy public copies (adoptUnmarked) is upgraded; anything else is marked
-  // managed:false so a later automatic replacement can never overwrite it.
+  // An existing unmarked ID is user-owned: never adopt or overwrite it
+  // automatically, even when its ID or content matches a shipped preset.
+  // Mark it managed:false so a later automatic replacement can never touch it.
   if (!previous) {
-    if (task.adoptUnmarked !== true && !knownHistoricalHashes.includes(installedHash)) {
-      writeMarker({ managed: false });
-      return { status: 'skipped', revision };
-    }
+    writeMarker({ managed: false });
+    return { status: 'skipped', revision };
   }
   if (!revision || previous && typeof previous === 'object' && previous.managed === false) return { status: 'skipped', revision };
 

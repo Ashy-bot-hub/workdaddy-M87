@@ -11,11 +11,14 @@
 //
 // 脚本依次完成：
 //   1. 读取 GitHub Release 元数据，核对 16 个 Windows/macOS 资产齐全（Linux deb 不上 Gitee）；
-//   2. 优先复用本机 release/windows、release/macos 下与 GitHub 资产摘要一致的文件，
+//   2. 先把 GitHub 的最新分支与标签强制镜像到 Gitee（默认开启，--no-force-refs 可退回
+//      仅补缺失引用的安全模式；Gitee 官方 OpenAPI 没有强制同步接口，这里用 git 覆盖推送），
+//      可选 --remote-mirror-pull 先触发一次 Pull 镜像 webhook；
+//   3. 优先复用本机 release/windows、release/macos 下与 GitHub 资产摘要一致的文件，
 //      缺失或摘要不一致时从 GitHub Release 下载到 release/.cache/gitee-publish/<tag>/；
-//   3. 按实际上传文件重新生成 SHA256SUMS.txt（Gitee 附件没有 digest，必须随包上传）；
-//   4. 把分支与标签推到 Gitee（标签指向不同提交时直接失败，绝不强制覆盖）；
-//   5. 调用 gitee-release-sync.js 建发行版、上传附件并做匿名回读校验。
+//   4. 按实际上传文件重新生成 SHA256SUMS.txt（Gitee 附件没有 digest，必须随包上传）；
+//   5. 调用 gitee-release-sync.js 建/覆盖发行版、重传同名附件并做匿名回读校验。
+//      始终以最新标签对应的发行版为准，不因 Gitee 已有该标签而跳过，也无需手工删标签。
 //
 // 令牌：优先读环境变量 GITEE_TOKEN；未设置时读 release/.cache/gitee-token.txt
 // （该文件不进 Git）。令牌属主通过 Gitee API 查询，不写死用户名。
@@ -67,7 +70,11 @@ const USAGE = [
   '  --dry-run              只打印本地复用与待下载清单，不校验令牌也不上传',
   '  --from-github          不读本地 release 目录，全部从 GitHub Release 下载',
   '  --asset-dir <目录>     指定本地产物目录（可重复）；与 GitHub 摘要不一致时仍按本地文件上传',
-  '  --replace-existing     同名附件删掉重传（同版本重建后使用）',
+  '  --replace-existing     同名附件删掉重传（默认开启，覆盖发布最新标签）',
+  '  --no-replace-existing  同名附件体积一致时跳过上传',
+  '  --force-refs           先把 GitHub 分支与标签强制同步到 Gitee（默认开启）',
+  '  --no-force-refs        只补 Gitee 缺失的引用，已有不同提交时拒绝覆盖',
+  '  --remote-mirror-pull   先尝试触发 Gitee Pull 镜像 webhook（异步且限流 5 分钟）',
   '  --skip-refs            不推送分支与标签到 Gitee',
   '  --no-verify            跳过匿名回读校验',
   '  --keep <n>             保留最近 n 个发行版，默认 1',
@@ -92,7 +99,9 @@ function parseArgs(argv, env = process.env) {
     target: '',
     token: env.GITEE_TOKEN || '',
     api: DEFAULT_API,
-    replaceExisting: false,
+    replaceExisting: true,
+    forceRefs: true,
+    remoteMirrorPull: false,
     skipRefs: false,
     verify: true,
     dryRun: false,
@@ -118,6 +127,10 @@ function parseArgs(argv, env = process.env) {
     else if (flag === '--target') options.target = next();
     else if (flag === '--api') options.api = next();
     else if (flag === '--replace-existing' || flag === '--force') options.replaceExisting = true;
+    else if (flag === '--no-replace-existing') options.replaceExisting = false;
+    else if (flag === '--force-refs') options.forceRefs = true;
+    else if (flag === '--no-force-refs') options.forceRefs = false;
+    else if (flag === '--remote-mirror-pull') options.remoteMirrorPull = true;
     else if (flag === '--skip-refs') options.skipRefs = true;
     else if (flag === '--no-verify') options.verify = false;
     else if (flag === '--dry-run') options.dryRun = true;
@@ -168,6 +181,23 @@ async function fetchGithubRelease({ repo = GITHUB_REPO, tag, fetchImpl = fetch, 
   if (!response.ok || !json) {
     const message = json && json.message ? ': ' + json.message : '';
     throw new Error('读取 GitHub Release ' + tag + ' 失败，HTTP ' + response.status + message);
+  }
+  return json;
+}
+
+// 读取 GitHub 最新正式发行版，用来防止把旧标签发到 Gitee 却把新标签同步过去。
+async function fetchLatestGithubRelease({ repo = GITHUB_REPO, fetchImpl = fetch, env = process.env }) {
+  const url = 'https://api.github.com/repos/' + repo + '/releases/latest';
+  const response = await fetchImpl(url, {
+    headers: githubHeaders(env),
+    signal: AbortSignal.timeout(30000),
+  });
+  const text = await response.text();
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch (_) { json = null; }
+  if (!response.ok || !json) {
+    const message = json && json.message ? ': ' + json.message : '';
+    throw new Error('读取 GitHub 最新发行版失败，HTTP ' + response.status + message);
   }
   return json;
 }
@@ -937,6 +967,86 @@ function mirrorRefsToGitee({ repoUrl, login, token, cwd = ROOT, log = console.lo
   return { pushed: refspecs.length, skippedTags, skippedBranches };
 }
 
+// Gitee 官方 OpenAPI v5 没有「强制同步」端点；帮助中心只公开了 Pull 镜像的 webhook
+// 触发地址。它等价于网页上点「更新」，但仅对配置了 Pull 镜像的仓库有效、异步执行、
+// 最短间隔 5 分钟。这里作为可选加速入口，失败不阻断后面的 git 强制镜像。
+async function triggerGiteeRemoteMirrorPull({ api = DEFAULT_API, token, repo, fetchImpl = fetch, log = () => {} }) {
+  const url = String(api).replace(/\/+$/, '') + '/repos/' + repo + '/remote_mirror/pull?access_token=' + encodeURIComponent(token);
+  const response = await fetchImpl(url, {
+    method: 'POST',
+    headers: { 'User-Agent': 'workdaddy-gitee-publish' },
+    signal: AbortSignal.timeout(30000),
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    let message = text;
+    try {
+      const json = text ? JSON.parse(text) : null;
+      message = json && (json.message || json.error) ? (json.message || json.error) : text;
+    } catch (_) {}
+    const error = new Error('Gitee Pull 镜像触发失败，HTTP ' + response.status + (message ? ': ' + String(message).slice(0, 200) : ''));
+    error.status = response.status;
+    throw error;
+  }
+  if (log) log('[gitee] 已触发 Pull 镜像更新（异步，最短间隔 5 分钟）');
+  try { return text ? JSON.parse(text) : { ok: true }; } catch (_) { return { ok: true }; }
+}
+
+// 按 GitHub 当前引用强制镜像到 Gitee：这正是网页「强制同步」的 git 层等价操作，
+// 不受 Pull 镜像 5 分钟限流，也不依赖镜像配置。
+// 与 mirrorRefsToGitee 的区别：同名分支/标签指向不同提交时以 GitHub 为准覆盖推送，
+// 而不是跳过或报「拒绝覆盖」，因此同步后无需手工删除 Gitee 的最新标签。
+// 只覆盖 GitHub 上存在的引用，不删除 Gitee 独有的引用。
+function forceMirrorGithubToGitee({ githubUrl, repoUrl, login, token, cwd = ROOT, log = console.log, env = process.env, runGitImpl = runGit } = {}) {
+  const gitEnv = { ...env, GIT_TERMINAL_PROMPT: '0' };
+  const auth = Buffer.from(login + ':' + token, 'utf8').toString('base64');
+  const gitAuth = ['-c', 'http.extraheader=Authorization: Basic ' + auth];
+
+  // 先把 GitHub 的最新分支与标签拉进本地跟踪引用；不碰本地工作分支。
+  runGitImpl(['fetch', '--force', '--no-tags', githubUrl, '+refs/heads/*:refs/remotes/origin/*'], { cwd, env: gitEnv });
+  runGitImpl(['fetch', '--force', githubUrl, '+refs/tags/*:refs/tags/*'], { cwd, env: gitEnv });
+
+  const githubRefs = parseRemoteTagMap(runGitImpl(['ls-remote', '--heads', '--tags', githubUrl], { cwd, env: gitEnv }));
+  const giteeRefs = parseRemoteTagMap(runGitImpl(gitAuth.concat(['ls-remote', '--heads', '--tags', repoUrl]), { cwd, env: gitEnv }));
+  const refspecs = [];
+  const updatedTags = [];
+  const updatedBranches = [];
+  let skipped = 0;
+  for (const [ref, oid] of githubRefs) {
+    let localRef = '';
+    let targetRef = '';
+    if (ref.startsWith('refs/heads/')) {
+      const branch = ref.slice('refs/heads/'.length);
+      localRef = 'refs/remotes/origin/' + branch;
+      targetRef = ref;
+    } else if (ref.startsWith('refs/tags/')) {
+      localRef = ref;
+      targetRef = ref;
+    } else {
+      continue;
+    }
+    if (giteeRefs.get(targetRef) === oid) {
+      skipped += 1;
+      continue;
+    }
+    const localOid = runGitImpl(['rev-parse', '--verify', localRef + (ref.startsWith('refs/tags/') ? '^{}' : '')], { cwd, env: gitEnv });
+    if (localOid !== oid) {
+      throw new Error('本地 ' + localRef + ' 与 GitHub 不一致（' + localOid + ' != ' + oid + '），拒绝强制同步');
+    }
+    refspecs.push('+' + localRef + ':' + targetRef);
+    if (ref.startsWith('refs/tags/')) updatedTags.push(ref.slice('refs/tags/'.length));
+    else updatedBranches.push(ref.slice('refs/heads/'.length));
+  }
+  if (refspecs.length) {
+    runGitImpl(gitAuth.concat(['push', repoUrl], refspecs), { cwd, env: gitEnv });
+  }
+  if (log) {
+    log('[gitee] GitHub → Gitee 强制引用同步：更新 ' + refspecs.length + ' 个（标签 ' +
+      updatedTags.length + '、分支 ' + updatedBranches.length + '），跳过 ' + skipped + ' 个一致引用');
+  }
+  return { pushed: refspecs.length, skipped, updatedTags, updatedBranches };
+}
+
 function resolveTargetCommit(tag, { cwd = ROOT, log = console.log } = {}) {
   const ref = 'refs/tags/' + tag + '^{commit}';
   try {
@@ -1009,6 +1119,21 @@ async function main(argv = process.argv.slice(2), deps = {}) {
       fetchImpl,
       env: deps.env || process.env,
     });
+    try {
+      const latest = await fetchLatestGithubRelease({
+        repo: options.githubRepo,
+        fetchImpl,
+        env: deps.env || process.env,
+      });
+      const latestVersion = String((latest && latest.tag_name) || '').trim().replace(/^v/i, '');
+      if (VERSION_PATTERN.test(latestVersion) && compareVersions(latestVersion, version) > 0) {
+        throw new Error('GitHub 最新发行版是 v' + latestVersion + '，高于本次发布的 ' + tag +
+          '；请先更新本地版本再发布，避免 Gitee 同步出比发行版更新的标签');
+      }
+    } catch (error) {
+      if (error && /GitHub 最新发行版是/.test(error.message)) throw error;
+      log('[gitee] 无法核对 GitHub 最新发行版，按指定标签继续: ' + describeError(error));
+    }
     const platformList = parsePlatforms(options.platforms);
     const assetDirs = options.assetDirs.length
       ? options.assetDirs.map((dir) => path.resolve(dir))
@@ -1079,18 +1204,31 @@ async function main(argv = process.argv.slice(2), deps = {}) {
     if (!options.dryRun) {
       const login = await fetchGiteeLogin({ api: options.api, token, fetchImpl });
       log('[gitee] 令牌校验通过，仓库 ' + repo.fullName + '，属主 ' + login);
-      if (!target) target = resolveTargetCommit(tag, { log });
+      const giteeUrl = 'https://gitee.com/' + repo.fullName + '.git';
+      if (options.remoteMirrorPull) {
+        try {
+          await triggerGiteeRemoteMirrorPull({ api: options.api, token, repo: repo.fullName, fetchImpl, log });
+        } catch (error) {
+          log('[gitee] Pull 镜像接口不可用，继续用 git 强制镜像：' + redact(describeError(error), token));
+        }
+      }
       if (!options.skipRefs) {
-        const synced = mirrorRefsToGitee({
-          repoUrl: 'https://gitee.com/' + repo.fullName + '.git',
-          login,
-          token,
-          log,
-        });
-        log('[gitee] 引用同步完成：推送 ' + synced.pushed + ' 个引用，跳过 ' + synced.skippedTags.length + ' 个已有 tag、' + synced.skippedBranches.length + ' 个已同步或领先的分支');
+        if (options.forceRefs) {
+          forceMirrorGithubToGitee({
+            githubUrl: 'https://github.com/' + options.githubRepo + '.git',
+            repoUrl: giteeUrl,
+            login,
+            token,
+            log,
+          });
+        } else {
+          const synced = mirrorRefsToGitee({ repoUrl: giteeUrl, login, token, log });
+          log('[gitee] 引用同步完成：推送 ' + synced.pushed + ' 个引用，跳过 ' + synced.skippedTags.length + ' 个已有 tag、' + synced.skippedBranches.length + ' 个已同步或领先的分支');
+        }
       } else {
         log('[gitee] 已跳过分支与标签同步（--skip-refs）');
       }
+      if (!target) target = resolveTargetCommit(tag, { log });
     }
 
     const resolved = await resolvePublishAssets({
@@ -1169,6 +1307,7 @@ module.exports = {
   readDaemonVersion,
   resolveToken,
   fetchGithubRelease,
+  fetchLatestGithubRelease,
   planGiteeAssets,
   releaseDeltaNames,
   resolveGithubDeltaFrom,
@@ -1187,6 +1326,8 @@ module.exports = {
   parseRemoteTagMap,
   buildMirrorRefspecs,
   mirrorRefsToGitee,
+  triggerGiteeRemoteMirrorPull,
+  forceMirrorGithubToGitee,
   resolveTargetCommit,
   fetchGiteeLogin,
   readLocalReleaseNotes,

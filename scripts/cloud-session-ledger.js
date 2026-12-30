@@ -13,6 +13,9 @@ const DEFAULT_MAX_ENTRIES = 500;
 const DEFAULT_MAX_AGE_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_FIELD_LENGTH = 512;
+const MAX_ERROR_LENGTH = 200;
+const RETRY_BASE_MS = 60 * 1000;
+const RETRY_MAX_MS = 6 * 60 * 60 * 1000;
 const ALLOWED_FIELDS = [
   'accountUid', 'conversationId', 'sessionId', 'model', 'stopReason', 'taskId', 'runId',
 ];
@@ -26,6 +29,29 @@ function cleanText(value) {
   if (typeof value !== 'string' && typeof value !== 'number') return '';
   const text = String(value).replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
   return text.length > MAX_FIELD_LENGTH ? text.slice(0, MAX_FIELD_LENGTH) : text;
+}
+
+function cleanErrorText(value) {
+  const raw = value && typeof value === 'object' && value.message
+    ? String(value.message)
+    : String(value == null ? '' : value);
+  const text = raw.replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/Bearer\s+[A-Za-z0-9._~+/-]+/gi, 'Bearer 已隐藏')
+    .replace(/(authorization|cookie|token|secret|password|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, '$1 已隐藏')
+    .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '凭据已隐藏')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > MAX_ERROR_LENGTH ? text.slice(0, MAX_ERROR_LENGTH) : text;
+}
+
+function cleanTimestamp(value) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric > 0 ? Math.floor(numeric) : 0;
+}
+
+function retryDelayMs(attempts) {
+  const exponent = Math.max(0, Math.min(Number(attempts) - 1 || 0, 10));
+  return Math.min(RETRY_MAX_MS, RETRY_BASE_MS * Math.pow(2, exponent));
 }
 
 function parseCreatedAt(value, fallback) {
@@ -50,6 +76,10 @@ function normalizeRecord(entry, fallbackCreatedAt) {
     record.id = record.accountUid && key ? `${record.accountUid}:${key}` : key;
   }
   record.createdAt = parseCreatedAt(source.createdAt, fallbackCreatedAt);
+  record.cleanupAttempts = cleanTimestamp(source.cleanupAttempts);
+  record.cleanupLastAttemptAt = cleanTimestamp(source.cleanupLastAttemptAt);
+  record.cleanupNextRetryAt = cleanTimestamp(source.cleanupNextRetryAt);
+  record.cleanupLastError = cleanErrorText(source.cleanupLastError);
   return record;
 }
 
@@ -96,7 +126,8 @@ function pruneOptions(options = {}) {
 function pruneEntries(entries, options = {}) {
   const { maxEntries, maxAgeDays, now } = pruneOptions(options);
   const cutoff = now - maxAgeDays * DAY_MS;
-  const fresh = entries.filter((item) => item && Number(item.createdAt) >= cutoff);
+  // 清理失败过的条目必须留给退避重试，不能仅因超龄被静默裁掉；总量上限仍生效。
+  const fresh = entries.filter((item) => item && (Number(item.cleanupAttempts) > 0 || Number(item.createdAt) >= cutoff));
   fresh.sort((left, right) => Number(right.createdAt) - Number(left.createdAt) || String(left.id).localeCompare(String(right.id)));
   return fresh.slice(0, maxEntries);
 }
@@ -153,6 +184,33 @@ function deleteCloudSession(dataDir, id) {
   }
 }
 
+/** 记录一次云端会话清理失败并安排退避重试；只改账本元数据，不抛异常打断运行。 */
+function markCloudSessionCleanupFailure(dataDir, id, error, options = {}) {
+  const target = cleanText(id);
+  if (!target) return null;
+  try {
+    const entries = readEntries(dataDir);
+    const index = entries.findIndex((item) => item.id === target);
+    if (index < 0) return null;
+    const now = cleanTimestamp(options.now) || Date.now();
+    const previous = entries[index];
+    const attempts = (Number(previous.cleanupAttempts) || 0) + 1;
+    const record = {
+      ...previous,
+      cleanupAttempts: attempts,
+      cleanupLastAttemptAt: now,
+      cleanupNextRetryAt: now + retryDelayMs(attempts),
+      cleanupLastError: cleanErrorText(error),
+    };
+    entries[index] = record;
+    writeEntries(dataDir, entries);
+    return record;
+  } catch (failure) {
+    logFailure('markCloudSessionCleanupFailure', failure);
+    return null;
+  }
+}
+
 function pruneCloudSessions(dataDir, options = {}) {
   try {
     const entries = readEntries(dataDir);
@@ -171,7 +229,10 @@ module.exports = {
   recordCloudSession,
   listCloudSessions,
   deleteCloudSession,
+  markCloudSessionCleanupFailure,
   pruneCloudSessions,
   DEFAULT_MAX_ENTRIES,
   DEFAULT_MAX_AGE_DAYS,
+  RETRY_BASE_MS,
+  RETRY_MAX_MS,
 };

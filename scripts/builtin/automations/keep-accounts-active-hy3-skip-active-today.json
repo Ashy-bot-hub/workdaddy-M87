@@ -2,7 +2,6 @@
   "schemaVersion": 3,
   "id": "keep-accounts-active-hy3-skip-active-today",
   "revision": 9,
-  "adoptUnmarked": true,
   "upgradeFromContentHashes": [
     "498e7296faf798e3a47553296b1b3ae3a62f9e74f2cbed46f6c9c7aae58829ba",
     "ca947d18659ce82ff96ff2ac53ede01f27f18602490a61d240d91eb6291a1577"

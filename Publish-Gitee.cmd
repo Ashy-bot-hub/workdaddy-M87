@@ -1,5 +1,6 @@
 @echo off
-rem One-click local release: build 4 Windows products, then sync Gitee release.
+rem One-click local release: build 4 Windows products, force-sync GitHub refs to Gitee,
+rem then overwrite the Gitee release for the latest tag.
 rem macOS dmgs are downloaded from GitHub Release (cannot be built on Windows).
 rem Wait for the CI GitHub Release first; version defaults to daemon.js DAEMON_VERSION.
 rem Keep this file ASCII-only: cmd parses .cmd with the OEM code page and UTF-8 text breaks it.

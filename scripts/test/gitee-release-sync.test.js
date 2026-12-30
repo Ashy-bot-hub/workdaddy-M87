@@ -2,6 +2,7 @@
 
 // Gitee 发行版同步：下载口径、资产筛选、配额、清理与只读判定。
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
@@ -15,6 +16,10 @@ const {
   appendMirrorNotice, runSync, verifyAnonymous, parseArgs,
 } = require('../gitee-release-sync.js');
 const { validateAssetUrl, releaseVersion, compareVersions } = require('../update-service.js');
+const {
+  forceMirrorGithubToGitee, triggerGiteeRemoteMirrorPull,
+  parseArgs: parsePublishArgs, main: publishMain,
+} = require('../gitee-publish-local.js');
 
 const root = path.join(__dirname, '..', '..');
 const readSource = (...segments) => fs.readFileSync(path.join(root, ...segments), 'utf8')
@@ -133,7 +138,10 @@ function fakeFetch(state) {
       const id = Number(apiPath.split('/').pop()); (state.deletedReleases = state.deletedReleases || []).push(id);
       state.releases = (state.releases || []).filter((item) => item.id !== id); return respond(204);
     }
-    if (method === 'PATCH') return respond(200, state.release);
+    if (method === 'PATCH') {
+      if (state.patchFails) return respond(400, { message: 'target_commitish mismatch' });
+      return respond(200, state.release);
+    }
     return respond(404, { message: 'unexpected ' + method + ' ' + apiPath });
   };
   return { fetchImpl, calls };
@@ -187,6 +195,32 @@ test('同名附件体积变化删了重传，缺失附件补传', async (t) => {
   const dmg = writeAssets(dir, ['workdaddy-5.2.0.10.dmg'], 24).concat(writeAssets(dir, [CHECKSUM_ASSET], 16));
   const addOn = await runSync(syncOptions(dmg, fetchImpl, { platforms: 'windows,macos' }));
   assert.deepEqual(addOn.uploaded, ['workdaddy-5.2.0.10.dmg']);
+});
+test('强制覆盖时同名同体积附件也删掉重传', async (t) => {
+  const dir = temporaryDir(t);
+  const files = writeAssets(dir, ['workdaddy-Setup-5.2.0.10.exe', CHECKSUM_ASSET], 16);
+  const current = { id: 100, tag_name: TAG, assets: [{ id: 11, name: 'workdaddy-Setup-5.2.0.10.exe', size: 16 }, { id: 12, name: CHECKSUM_ASSET, size: 16 }] };
+  const state = { repo: DEFAULT_REPO, tag: TAG, release: current, releases: [current] };
+  const summary = await runSync(syncOptions(files, fakeFetch(state).fetchImpl, { replaceExisting: true }));
+  assert.deepEqual(summary.replaced, ['workdaddy-Setup-5.2.0.10.exe', CHECKSUM_ASSET]);
+  assert.deepEqual(summary.uploaded, ['workdaddy-Setup-5.2.0.10.exe', CHECKSUM_ASSET]);
+  assert.deepEqual(state.deleted, [11, 12]);
+});
+test('发行版 PATCH 失败时只删发行版保留 git 标签并重建', async (t) => {
+  const dir = temporaryDir(t);
+  const files = writeAssets(dir, ['workdaddy-Setup-5.2.0.10.exe', CHECKSUM_ASSET]);
+  const current = { id: 100, tag_name: TAG, assets: [] };
+  const state = { repo: DEFAULT_REPO, tag: TAG, release: current, releases: [current], patchFails: true };
+  const { fetchImpl, calls } = fakeFetch(state);
+  const summary = await runSync(syncOptions(files, fetchImpl));
+  assert.equal(summary.created, true);
+  assert.deepEqual(state.deletedReleases, [100]);
+  assert.ok(calls.some((c) => c.method === 'POST' && c.path === '/releases'), '按同一标签重建发行版');
+  assert.equal(summary.uploaded.length, 2);
+  await assert.rejects(
+    runSync(syncOptions(files, fakeFetch({ repo: DEFAULT_REPO, tag: TAG, release: current, releases: [current], patchFails: true }).fetchImpl, { recreateOnUpdateFailure: false })),
+    /更新 Gitee 发行版 失败/
+  );
 });
 test('缺少校验文件时拒绝同步', async (t) => {
   const dir = temporaryDir(t);
@@ -261,4 +295,74 @@ test('只读判定：缺附件、体积变化、齐全、无发行版与强制�
   assert.equal(forced.reason, 'force');
   const stale = await checkSyncNeeded({ ...base, expectedFile: completeFile, fetchImpl: remote([{ name: 'workdaddy-Setup-5.2.0.10.exe', size: 90 }, expected[3]]) });
   assert.equal(stale.reason, 'assets-missing-or-stale'); assert.equal(stale.needed, true);
+});
+
+// 以下覆盖本地一键发布链路的 GitHub → Gitee 强制引用同步与覆盖发布。
+test('GitHub → Gitee 强制引用同步覆盖分叉分支与已有标签，无需手工删标签', (t) => {
+  const dir = temporaryDir(t);
+  const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const github = path.join(dir, 'github.git');
+  const gitee = path.join(dir, 'gitee.git');
+  const local = path.join(dir, 'local');
+  const other = path.join(dir, 'other');
+  fs.mkdirSync(local); fs.mkdirSync(other);
+  git(dir, ['init', '-q', '--bare', github]); git(dir, ['init', '-q', '--bare', gitee]);
+  const initWork = (cwd) => {
+    git(cwd, ['init', '-q']); git(cwd, ['config', 'user.email', 'test@example.test']); git(cwd, ['config', 'user.name', 'Test']);
+  };
+  const commit = (cwd, name) => {
+    fs.writeFileSync(path.join(cwd, 'file.txt'), name); git(cwd, ['add', 'file.txt']);
+    git(cwd, ['commit', '-q', '-m', name]); return git(cwd, ['rev-parse', 'HEAD']);
+  };
+  initWork(local);
+  const base = commit(local, 'base');
+  git(local, ['tag', 'v1', base]);
+  git(local, ['push', '-q', github, 'HEAD:refs/heads/master', 'refs/tags/v1']);
+  git(local, ['push', '-q', gitee, 'HEAD:refs/heads/master', 'refs/tags/v1']);
+  git(other, ['clone', '-q', gitee, '.']);
+  git(other, ['config', 'user.email', 'test@example.test']); git(other, ['config', 'user.name', 'Test']);
+  const giteeAhead = commit(other, 'gitee-ahead');
+  git(other, ['tag', '-f', 'v1', giteeAhead]);
+  git(other, ['push', '-q', 'origin', 'HEAD:refs/heads/master', '+refs/tags/v1:refs/tags/v1', 'HEAD:refs/tags/gitee-only']);
+  const githubHead = commit(local, 'github-new');
+  git(local, ['tag', 'v2', githubHead]);
+  git(local, ['push', '-q', github, 'HEAD:refs/heads/master', 'refs/tags/v2']);
+  const opts = { githubUrl: github, repoUrl: gitee, login: 'x', token: 'y', cwd: local, log: () => {}, env: {} };
+  const synced = forceMirrorGithubToGitee(opts);
+  assert.deepEqual(synced.updatedBranches, ['master']);
+  assert.deepEqual(new Set(synced.updatedTags), new Set(['v1', 'v2']));
+  assert.equal(git(gitee, ['rev-parse', 'refs/heads/master']), githubHead, '分叉分支被 GitHub 覆盖');
+  assert.equal(git(gitee, ['rev-parse', 'refs/tags/v1^{}']), base, '指向错误提交的已有标签被纠正');
+  assert.equal(git(gitee, ['rev-parse', 'refs/tags/v2^{}']), githubHead, 'GitHub 新标签已同步');
+  assert.equal(git(gitee, ['rev-parse', 'refs/tags/gitee-only^{}']), giteeAhead, 'Gitee 独有标签保留');
+  assert.equal(forceMirrorGithubToGitee(opts).pushed, 0, '一致时无需重复推送');
+});
+test('Pull 镜像 webhook 触发与默认覆盖开关', async () => {
+  const calls = [];
+  const ok = await triggerGiteeRemoteMirrorPull({
+    api: 'https://gitee.test/api/v5', token: 'tok', repo: 'owner/repo',
+    fetchImpl: async (url, init) => { calls.push({ url: String(url), method: init.method }); return new Response('', { status: 200 }); },
+  });
+  assert.equal(calls[0].method, 'POST');
+  assert.match(calls[0].url, /^https:\/\/gitee\.test\/api\/v5\/repos\/owner\/repo\/remote_mirror\/pull\?access_token=tok$/);
+  assert.equal(ok.ok, true);
+  await assert.rejects(
+    triggerGiteeRemoteMirrorPull({ api: 'https://gitee.test/api/v5', token: 'tok', repo: 'owner/repo', fetchImpl: async () => new Response(JSON.stringify({ message: 'not found' }), { status: 404 }) }),
+    /Gitee Pull 镜像触发失败，HTTP 404: not found/
+  );
+  const defaults = parsePublishArgs([], {});
+  assert.deepEqual([defaults.forceRefs, defaults.replaceExisting, defaults.remoteMirrorPull], [true, true, false]);
+  const custom = parsePublishArgs(['--no-force-refs', '--no-replace-existing', '--remote-mirror-pull'], {});
+  assert.deepEqual([custom.forceRefs, custom.replaceExisting, custom.remoteMirrorPull], [false, false, true]);
+});
+test('GitHub 最新发行版高于目标标签时拒绝发布', async () => {
+  const errors = [];
+  const code = await publishMain(['--version', VERSION, '--dry-run'], {
+    log: () => {}, errorLog: (line) => errors.push(line), env: {},
+    fetchImpl: async (url) => new Response(JSON.stringify(String(url).endsWith('/releases/latest') ? { tag_name: 'v5.2.0.11' } : {
+      draft: false, prerelease: false, body: 'notes', assets: ALL_ASSETS.map((name) => ({ name, size: 100 })),
+    }), { status: 200 }),
+  });
+  assert.equal(code, 2);
+  assert.match(errors.join('\n'), /GitHub 最新发行版是 v5\.2\.0\.11/);
 });

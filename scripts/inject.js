@@ -4208,6 +4208,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '正在等待回复': 'Waiting for reply',
     '正在请求官方接口': 'Calling official API',
     '正在操作页面': 'Operating the page',
+    '云端会话待清理 {n} 个 下次运行自动重试': 'Cloud conversations pending cleanup: {n}. Retried automatically on the next run',
     '正在输入内容': 'Entering text',
     '正在查找页面元素': 'Finding page element',
     '正在读取页面内容': 'Reading page content',
@@ -26507,6 +26508,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
               '<div class="wbs-auto-fix-guide" role="note">' + esc(wbsTranslateString('修复方法 在编辑里把宿主会话创建与会话等待换成云端发送步骤 关闭账号切换', WBS_LANGUAGE)) + '</div>' +
               '<div class="wbs-auto-fix-guide" role="note">' + esc(wbsTranslateString('可以在编辑里手动修改 也可以点升级为云端发送由你自己决定是否替换', WBS_LANGUAGE)) + '</div>'
             : '';
+          var cloudPending = run && !running && run.cloudCleanup ? Number(run.cloudCleanup.pending) || 0 : 0;
+          var cloudCleanupHtml = cloudPending > 0
+            ? '<div class="wbs-auto-fail-line wbs-auto-cloud-pending"><span class="wbs-auto-fail-chip">' + esc(wbsTranslateString('云端会话待清理 ' + cloudPending + ' 个 下次运行自动重试', WBS_LANGUAGE)) + '</span></div>'
+            : '';
           var upgradeBtn = WDD_STANDALONE && task.hy3KeepAlive
             ? '<button type="button" class="wbs-auto-textbtn wbs-auto-hy3-upgrade" data-auto-hy3-upgrade="' + escAttr(task.id) + '" title="' + escAttr('升级为云端发送') + '">' + esc(wbsTranslateString('升级为云端发送', WBS_LANGUAGE)) + '</button>'
             : '';
@@ -26515,7 +26520,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             '<label class="wbs-switch wbs-auto-enabled" title="' + (task.manualRunnable ? '手动任务无需自动触发' : '启用自动触发') + '"' + (task.manualRunnable || task.compatible === false ? ' hidden' : '') + '><input type="checkbox" data-auto-enabled="' + escAttr(task.id) + '" aria-label="启用自动触发"' + (task.enabled ? ' checked' : '') + '><span class="wbs-switch-slider"></span></label></div>' +
             (task.description ? '<div class="wbs-auto-description"' + (wbsBuiltinAutomationText(task, 'description') ? '' : ' data-wbs-i18n-skip="1"') + ' title="' + escAttr(task.description) + '">' + esc(task.description) + '</div>' : '') +
             '<div class="wbs-auto-row-foot"><div class="wbs-auto-details"><div class="wbs-auto-triggers" aria-label="触发方式">' + triggerBadgesHtml(task) + '</div><div class="wbs-auto-state-line"><span class="wbs-auto-state ' + stateClass + '">' + esc(taskStatusLabel(task, run, stopping)) + '</span>' +
-            lastRunHtml + streakLine + '</div>' + progressHtml + statsHtml + failLine + blockedLine + '</div><div class="wbs-auto-actions">' + upgradeBtn + action +
+            lastRunHtml + streakLine + '</div>' + progressHtml + statsHtml + failLine + blockedLine + cloudCleanupHtml + '</div><div class="wbs-auto-actions">' + upgradeBtn + action +
             '<button type="button" class="wbs-auto-icon" data-auto-logs="' + escAttr(task.id) + '" title="运行日志" aria-label="运行日志">' + AUTO_LOG_SVG + '</button><button type="button" class="wbs-auto-icon" data-auto-edit="' + escAttr(task.id) + '" title="编辑" aria-label="编辑">' + MODEL_EDIT_SVG + '</button><button type="button" class="wbs-auto-icon" data-auto-copy="' + escAttr(task.id) + '" title="复制" aria-label="复制">' + MODEL_COPY_SVG + '</button><button type="button" class="wbs-auto-icon danger" data-auto-delete="' + escAttr(task.id) + '" title="删除" aria-label="删除">' + TRASH_SVG + '</button></div></div>';
           list.appendChild(row);
         });
@@ -26533,7 +26538,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           (runs || []).map(function (run) {
             return [run.id, run.taskId, run.status, run.phase, run.startedAt, run.finishedAt, run.error, run.failureStage, run.failureReason, run.stopRequested,
               run.progress ? [run.progress.current, run.progress.total, run.progress.account, run.progress.label, run.progress.success, run.progress.skipped, run.progress.failed, run.progress.failures, run.progress.skips] : null,
-              run.summary ? [run.summary.success, run.summary.traveling, run.summary.skipped, run.summary.failed, run.summary.conversationIds] : null];
+              run.summary ? [run.summary.success, run.summary.traveling, run.summary.skipped, run.summary.failed, run.summary.conversationIds] : null,
+              run.cloudCleanup ? [run.cloudCleanup.cleaned, run.cloudCleanup.failed, run.cloudCleanup.pending] : null];
           }),
           accountContext ? [accountContext.unknown, accountContext.scoped, accountContext.reason, accountContext.degraded] : null,
         ]);

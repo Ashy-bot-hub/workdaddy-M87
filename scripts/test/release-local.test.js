@@ -71,6 +71,10 @@ test('buildWindowsCommand 与 publishArgs 透传版本和发布开关', () => {
   assert.ok(args.includes('--dry-run') && args.includes('--replace-existing') && !args.includes('--skip-refs'));
   const remote = publishArgs({ root: ROOT, version: '5.2.0.14', options: { ...parseArgs(['--version', '5.2.0.14', '--from-github'], {}), fromGithub: true } });
   assert.ok(remote.includes('--from-github') && !remote.includes('--asset-dir'));
+  const defaults = publishArgs({ root: ROOT, version: '5.2.0.14', options: parseArgs([], {}) });
+  assert.ok(defaults.includes('--force-refs') && defaults.includes('--replace-existing') && !defaults.includes('--remote-mirror-pull'));
+  const disabled = publishArgs({ root: ROOT, version: '5.2.0.14', options: parseArgs(['--no-force-refs', '--no-replace-existing', '--remote-mirror-pull'], {}) });
+  assert.ok(disabled.includes('--no-force-refs') && disabled.includes('--no-replace-existing') && disabled.includes('--remote-mirror-pull'));
 });
 
 test('main 先构建再发布；跳过构建、失败与版本非法分支正确', async () => {
