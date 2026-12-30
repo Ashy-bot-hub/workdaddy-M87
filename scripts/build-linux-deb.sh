@@ -126,6 +126,21 @@ elif [ -f scripts/WorkDaddy-1.2.23.ico ]; then
 fi
 cp scripts/assets/workdaddy-icon-foreground.png \
   "$COMMON/usr/share/icons/hicolor/1024x1024/apps/workdaddy.png"
+# 独立应用原生窗口壳（GTK3 + WebKit2GTK 双窗口悬浮机器人）：仅在构建机架构与目标一致且装有开发包时编译，
+# 其余情况跳过，启动器找不到 workdaddy-shell 会自动回退到 Chromium 应用窗口。
+if [ "$CAN_RUN_BUNDLED" = 1 ] && [ -f scripts/native-shell/build.sh ]; then
+  WDD_SHELL_GOARCH="$DEB_ARCH" bash scripts/native-shell/build.sh "$COMMON_SCRIPTS/workdaddy-shell" || true
+fi
+# 原生壳动态链接 GTK3 与 WebKit2GTK：只有真正编译出二进制时才声明对应运行时依赖。
+SHELL_RUNTIME_DEPS=""
+if [ -f "$COMMON_SCRIPTS/workdaddy-shell" ]; then
+  SHELL_RUNTIME_DEPS=", libgtk-3-0"
+  if pkg-config --exists webkit2gtk-4.1 2>/dev/null; then
+    SHELL_RUNTIME_DEPS="$SHELL_RUNTIME_DEPS, libwebkit2gtk-4.1-0"
+  elif pkg-config --exists webkit2gtk-4.0 2>/dev/null; then
+    SHELL_RUNTIME_DEPS="$SHELL_RUNTIME_DEPS, libwebkit2gtk-4.0-0"
+  fi
+fi
 chmod 755 "$COMMON_SCRIPTS/"*-linux.sh
 
 BUILD_NODE="$COMMON_SCRIPTS/runtime/node/node"
@@ -221,7 +236,7 @@ Section: utils
 Priority: optional
 Architecture: $DEB_ARCH
 Maintainer: WorkDaddy Maintainers <M87shaonv@users.noreply.github.com>
-Depends: libc6 (>= 2.28), libstdc++6, bash, curl, ca-certificates, procps, util-linux, xdg-utils, zenity
+Depends: libc6 (>= 2.28), libstdc++6, bash, curl, ca-certificates, procps, util-linux, xdg-utils, zenity${SHELL_RUNTIME_DEPS}
 ${control_extra}Description: $display_name standalone desktop panel for WorkBuddy
  Standalone desktop window for the separately installed $display_name client.
 EOF

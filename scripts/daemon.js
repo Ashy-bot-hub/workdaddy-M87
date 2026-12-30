@@ -585,6 +585,22 @@ async function cleanupOrphanWorkspaceSessions(reason) {
     return null;
   }
 }
+// 平台分支开关。上游历史代码把「非 Windows」一律当 macOS，Linux 适配时拆成
+// IS_MAC / IS_LINUX 两个显式常量，避免 Linux 走进 /Applications、osascript 等分支。
+const IS_WIN = process.platform === 'win32';
+const IS_MAC = process.platform === 'darwin';
+const IS_LINUX = process.platform === 'linux';
+// Windows 安装目录（install.ps1 铺、launcher 用、更新替换目标），对应 macOS 的 /Applications/WorkDaddy.app
+const WORKDADDY_DIR_WIN = process.env.WBSWITCH_APP_DIR || path.resolve(__dirname, '..');
+// 便携标记文件名跟随产品（CodeDaddy.portable / CodeDaddyCN.portable / WorkDaddyAI.portable）。
+// 旧包只有 WorkDaddy.portable，保留兼容，避免升级后的旧目录被判成安装版。
+const PORTABLE_MARKER_NAMES = [...new Set([(PROFILE.fileBase || 'WorkDaddy') + '.portable', 'WorkDaddy.portable'])];
+const IS_PORTABLE_WIN = IS_WIN && PORTABLE_MARKER_NAMES.some((name) => {
+  try { return fs.existsSync(path.join(WORKDADDY_DIR_WIN, name)); } catch (_) { return false; }
+});
+// 仅 Windows 非便携安装版启用安装回滚点统计与清理；活跃回滚点对齐 apply-update.ps1 的 $AppDir.old。
+const SETUP_BACKUP_APP_DIR_WIN = IS_WIN && !IS_PORTABLE_WIN ? WORKDADDY_DIR_WIN : '';
+const SETUP_BACKUP_ACTIVE_DIR_WIN = SETUP_BACKUP_APP_DIR_WIN ? SETUP_BACKUP_APP_DIR_WIN + '.old' : '';
 const storageUsage = createStorageUsageService({
   dataDir: DATA_DIR,
   profile: PROFILE,
@@ -1125,24 +1141,11 @@ const automationLikes = createAutomationLikesClient({
   getActorId: persistentInstallationId,
 });
 const HOST = '127.0.0.1';
-// 平台分支开关。上游历史代码把「非 Windows」一律当 macOS，Linux 适配时拆成
-// IS_MAC / IS_LINUX 两个显式常量，避免 Linux 走进 /Applications、osascript 等分支。
-const IS_WIN = process.platform === 'win32';
-const IS_MAC = process.platform === 'darwin';
-const IS_LINUX = process.platform === 'linux';
-// Windows 安装目录（install.ps1 铺、launcher 用、更新替换目标），对应 macOS 的 /Applications/WorkDaddy.app
 const WORKDADDY_INSTALL_NAME = PROFILE.appName || (PROFILE.id === 'workbuddy-ai' ? 'WorkDaddy AI' : 'WorkDaddy');
 const sessionExportJobs = createSessionExportJobs({
   prepare: prepareSessionExport,
   directory: () => path.join(process.env.WBSWITCH_LAUNCH_HOME || os.homedir(), 'Downloads', WORKDADDY_INSTALL_NAME),
   brand: WORKDADDY_INSTALL_NAME,
-});
-const WORKDADDY_DIR_WIN = process.env.WBSWITCH_APP_DIR || path.resolve(__dirname, '..');
-// 便携标记文件名跟随产品（CodeDaddy.portable / CodeDaddyCN.portable / WorkDaddyAI.portable）。
-// 旧包只有 WorkDaddy.portable，保留兼容，避免升级后的旧目录被判成安装版。
-const PORTABLE_MARKER_NAMES = [...new Set([(PROFILE.fileBase || 'WorkDaddy') + '.portable', 'WorkDaddy.portable'])];
-const IS_PORTABLE_WIN = IS_WIN && PORTABLE_MARKER_NAMES.some((name) => {
-  try { return fs.existsSync(path.join(WORKDADDY_DIR_WIN, name)); } catch (_) { return false; }
 });
 const UI_PORT_BASE = parseInt(process.env.WBSWITCH_PORT || String(profileUiPortCandidates(PROFILE.id)[0]), 10);
 const ALLOW_UI_PORT_FALLBACK = !process.env.WBSWITCH_PORT;

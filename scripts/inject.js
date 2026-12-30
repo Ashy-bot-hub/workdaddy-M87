@@ -2536,7 +2536,10 @@ function createFabAppearance(options) {
     // 独立应用的机器人画在启动器的悬浮小窗里 外观切换同步给启动器
     // （共用外观还没从启动器读回来之前不回写 否则会把启动器保存的外观冲成默认值）。
     if (ready && typeof WDD_STANDALONE !== 'undefined' && WDD_STANDALONE && window.wddSetRobotStyle) {
-      try { window.wddSetRobotStyle(current); } catch (_) {}
+      try {
+        var synced = window.wddSetRobotStyle(current);
+        if (synced && typeof synced.catch === 'function') synced.catch(function () {});
+      } catch (_) {}
     }
   }
   var ready = !options.sharedStyle;
@@ -39164,9 +39167,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           // 独立应用的自动贴边由启动器实现：松手吸附宿主窗口边缘 闲置收成窄条 开关状态由启动器保存
           window.wddWindowAction('state').then(function (r) {
             if (r && typeof r.autoDock === 'boolean') dockSwitch.checked = r.autoDock;
-            if (r && (r.style === 'black' || r.style === 'white') && typeof window.wddSetRobotStyle === 'function') window.wddSetRobotStyle(r.style);
+            if (r && (r.style === 'black' || r.style === 'white') && typeof window.wddSetRobotStyle === 'function') {
+              var synced = window.wddSetRobotStyle(r.style);
+              if (synced && typeof synced.catch === 'function') synced.catch(function () {});
+            }
           }).catch(function () {});
-          dockSwitch.addEventListener('change', function () { window.wddSetRobotAutoDock(this.checked); });
+          dockSwitch.addEventListener('change', function () {
+            var dockResult = window.wddSetRobotAutoDock(this.checked);
+            if (dockResult && typeof dockResult.catch === 'function') dockResult.catch(function () {});
+          });
         } else {
           dockSwitch.checked = fabQuietMode.isEnabled();
           dockSwitch.addEventListener('change', function () { fabQuietMode.setEnabled(this.checked); });
