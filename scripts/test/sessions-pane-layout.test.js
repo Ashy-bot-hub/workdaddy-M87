@@ -303,66 +303,12 @@ test('同步档位切换与目标账号应用都走二次确认', () => {
   assert.match(disconnect, /confirmSessRisk\(\{/);
 });
 
-function cloudSandbox() {
-  const state = { list: [{ id: 'official-1' }], batchMode: false, selected: {} };
-  const listEl = fakeNode('wbs-sess-list');
-  const segBtns = ['local', 'cloud'].map((view) => Object.assign(fakeElement(view), {
-    attrs: { 'data-cloud-view': view }, classList: fakeNode(view).classList,
-  }));
-  const seg = Object.assign(fakeNode('wbs-sess-cloud-seg'), { querySelectorAll: () => segBtns });
-  const calls = [], confirms = [], paneClasses = {};
-  const sandbox = {
-    sessionsPane: {
-      querySelector: (sel) => (sel === '#wbs-sess-list' ? listEl : sel === '#wbs-sess-cloud-seg' ? seg : null),
-      classList: { toggle: (name, on) => { paneClasses[name] = !!on; } },
-    },
-    sessionsState: state, alive: true, WBS_LANGUAGE: 'zh', root: {},
-    esc: (v) => String(v == null ? '' : v), escAttr: (v) => String(v == null ? '' : v), sessTr: (v) => v,
-    toast: () => {}, confirmSessRisk: (opts) => confirms.push(opts),
-    renderSessions: () => calls.push({ url: 'renderSessions' }),
-    loadSessions: () => calls.push({ url: 'loadSessions' }),
-    api: (url, opts) => { calls.push({ url, opts }); return Promise.resolve({ ok: true, sessions: [{ id: 'ledger-1', accountUid: '18299998537', conversationId: 'conv-abc1234567890', model: 'hy3-keepalive', createdAt: 1767000000000 }] }); },
-  };
-  vm.createContext(sandbox);
-  vm.runInContext(sliceSource('    var cloudSessionsState =', '    function isTaskSessionRecordUI(', 'cloud state') +
-    sliceSource('    // ===== 云端会话分区', '    function searchRangeFrom()', 'cloud functions'), sandbox, { filename: 'inject-cloudSessions.js' });
-  return { sandbox, state, listEl, segBtns, calls, confirms, paneClasses };
-}
-
-test('云端会话档独立读取账本元数据 不污染官方会话列表与链路', async () => {
+test('会话页不向用户展示会话来源与云端会话入口', () => {
   const bar = sliceSource('class="wbs-sess-filters"', 'id="wbs-sess-linkbar"', 'filters');
-  assert.match(bar, /id="wbs-sess-cloud-seg"[^>]*>[\s\S]*data-cloud-view="local"[\s\S]*data-cloud-view="cloud"/);
   for (const id of ['wbs-sess-account-select', 'wbs-sess-range-select', 'wbs-sess-size-select']) assert.match(bar, new RegExp('id="' + id + '"'));
-  assert.match(sliceSource('    function loadSessions(options) {', '    function searchRangeFrom()', 'loadSessions'), /typeof cloudSessionsState !== 'undefined' && cloudSessionsState\.view === 'cloud'/);
-  assert.match(sliceSource('    function renderSessions() {', '    function sameSyncTargets(', 'renderSessions'), /typeof cloudSessionsState !== 'undefined' && cloudSessionsState\.view === 'cloud'/);
-  assert.match(sliceSource('      if (!sessListClick)', '      listEl.onclick = sessListClick;', 'sessListClick'), /typeof cloudSessionsState !== 'undefined' && cloudSessionsState\.view === 'cloud'/);
-  assert.match(sliceSource('      // 云端会话档：', '      // 时间改下拉：', 'cloud wire'), /data-cloud-copy|data-cloud-del/);
-
-  const { sandbox, state, listEl, segBtns, calls, confirms, paneClasses } = cloudSandbox();
-  sandbox.setCloudSessionsView('cloud');
-  assert.equal(paneClasses['wbs-sess-cloud-active'], true);
-  assert.deepEqual([segBtns[0].attrs['aria-pressed'], segBtns[1].attrs['aria-pressed']], ['false', 'true']);
-  await new Promise((r) => setImmediate(r));
-  assert.deepEqual(calls.map((c) => c.url), ['/api/cloud-sessions']);
-  assert.deepEqual(state.list, [{ id: 'official-1' }], '官方列表不能被云端响应覆盖');
-  assert.match(listEl.innerHTML, /182\*\*\*\*8537/);
-  assert.match(listEl.innerHTML, /hy3-keepalive/);
-  assert.match(listEl.innerHTML, /data-cloud-copy="conv-abc1234567890"/);
-  assert.match(listEl.innerHTML, /data-cloud-del="ledger-1"/);
-  assert.match(listEl.innerHTML, /删除云端会话/);
-  assert.doesNotMatch(listEl.innerHTML, /data-sess-part="row-delete"|wbs-sess-check/);
-  sandbox.cloudSessionsState.list = [];
-  sandbox.renderCloudSessions();
-  assert.match(listEl.innerHTML, /自动化保活/);
-  sandbox.removeCloudSessionEntry('ledger-1');
-  assert.equal(confirms.length, 1);
-  assert.equal(confirms[0].title, '删除云端会话');
-  assert.match(confirms[0].lines[0], /会同时删除云端会话 删除后无法恢复/);
-  confirms[0].submit();
-  await new Promise((r) => setImmediate(r));
-  assert.deepEqual(calls.map((c) => c.url), ['/api/cloud-sessions', '/api/cloud-sessions']);
-  assert.equal(calls[1].opts.method, 'POST');
-  assert.equal(calls[1].opts.body, JSON.stringify({ id: 'ledger-1' }));
-  sandbox.setCloudSessionsView('local');
-  assert.deepEqual(calls.slice(2).map((c) => c.url), ['renderSessions', 'loadSessions']);
+  for (const token of ['会话来源', 'wbs-sess-cloud', 'data-cloud-view', '云端会话读取失败', '/api/cloud-sessions']) {
+    assert.ok(!injectSource.includes(token), `会话页不再展示 ${token}`);
+  }
+  const css = fs.readFileSync(path.join(__dirname, '..', 'daddy-ui.css'), 'utf8');
+  assert.ok(!css.includes('wbs-sess-cloud'), '会话页不再保留云端会话分区样式');
 });

@@ -244,7 +244,7 @@ function cloudCleanupSandbox() {
   return { sandbox, calls, getEntries: () => entries };
 }
 
-test('运行结束自动清理本次新建的云端会话 失败保留账本条目待手动清理', async () => {
+test('运行结束自动清理本次新建的云端会话 失败保留账本条目', async () => {
   const h = cloudCleanupSandbox();
   const result = await h.sandbox.cleanupRoutineCloudSessionsForRun('run-1');
   assert.deepEqual(JSON.parse(JSON.stringify(result)), { cleaned: 1, failed: 1 });
@@ -252,55 +252,9 @@ test('运行结束自动清理本次新建的云端会话 失败保留账本条�
     ['https://www.workbuddy.cn', 'conv-1', 'tk'],
     ['https://www.workbuddy.cn', 'conv-2', 'tk'],
   ], '只清理本次运行创建的云端会话');
-  assert.deepEqual(h.calls.removed, ['u1:conv-1'], '删除成功才移除账本 失败保留待重试');
+  assert.deepEqual(h.calls.removed, ['u1:conv-1'], '删除成功才移除账本 失败保留');
   assert.deepEqual(h.getEntries().map((e) => e.id), ['u2:conv-2', 'u3:conv-3']);
   assert.ok(h.calls.logs.some((line) => /自动清理云端会话失败/.test(line)) && h.calls.logs.some((line) => /已删除=1 失败=1/.test(line)));
   assert.deepEqual(JSON.parse(JSON.stringify(await h.sandbox.cleanupRoutineCloudSessionsForRun(''))), { cleaned: 0, failed: 0 });
   await assert.rejects(() => h.sandbox.deleteRoutineCloudConversation('u1', ''), /云端会话 ID 无效/);
-});
-
-function cloudDeleteApiSandbox(overrides = {}) {
-  const start = daemonSource.indexOf('  // 云端会话账本：GET 只读本地元数据');
-  const end = daemonSource.indexOf('  // 自定义头像 → 程序图标', start);
-  assert.ok(start > 0 && end > start, '云端会话接口处理器必须可定位');
-  const responses = [];
-  const calls = { cloudDelete: [], ledgerDelete: [] };
-  const entries = overrides.entries || [{ id: 'u1:conv-1', accountUid: 'u1', conversationId: 'conv-1' }];
-  const sandbox = {
-    DATA_DIR: '/data',
-    json: (res, code, obj) => { responses.push({ code, obj }); res.code = code; res.body = obj; },
-    log: () => {}, redactDiagnosticText: (value) => value,
-    listCloudSessions: () => entries.slice(),
-    deleteCloudSession: (dir, id) => { calls.ledgerDelete.push(id); return { removed: true }; },
-    deleteRoutineCloudConversation: async (uid, conversationId) => {
-      calls.cloudDelete.push([uid, conversationId]);
-      if (overrides.fail) throw new Error(overrides.fail);
-      return { ok: true };
-    },
-  };
-  vm.createContext(sandbox);
-  vm.runInContext('this.handle = function (req, res, p, readBody) {' + daemonSource.slice(start, end) + '\n};', sandbox);
-  return {
-    calls,
-    run: (body) => { const res = {}; return sandbox.handle({ method: 'POST' }, res, '/api/cloud-sessions', async () => body).then(() => responses[responses.length - 1] || { code: res.code, obj: res.body }); },
-  };
-}
-
-test('删除云端会话先删云端再移除账本 云端失败保留条目并提示重新登录', async () => {
-  const ok = cloudDeleteApiSandbox();
-  const removed = await ok.run({ id: 'u1:conv-1' });
-  assert.equal(removed.code, 200);
-  assert.deepEqual(JSON.parse(JSON.stringify(removed.obj)), { ok: true, removed: true, cloudDeleted: true });
-  assert.deepEqual(ok.calls.cloudDelete, [['u1', 'conv-1']], '先按官方接口删除云端会话');
-  assert.deepEqual(ok.calls.ledgerDelete, ['u1:conv-1'], '云端删除成功后才移除本地账本');
-
-  const expired = cloudDeleteApiSandbox({ fail: '登录身份过期' });
-  const failed = await expired.run({ id: 'u1:conv-1' });
-  assert.equal(failed.code, 502);
-  assert.match(failed.obj.error, /重新登录/);
-  assert.equal(expired.calls.ledgerDelete.length, 0, '云端删除失败不能移除账本条目');
-
-  const missing = cloudDeleteApiSandbox({ entries: [] });
-  assert.equal((await missing.run({ id: 'u1:conv-1' })).code, 404);
-  assert.equal((await missing.run({ id: 'bad id' })).code, 400);
 });

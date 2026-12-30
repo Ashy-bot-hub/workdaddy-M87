@@ -4198,13 +4198,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '成功运行 {n} 个账号': 'Ran {n} account(s) successfully',
     '失败原因': 'Failure reason',
     '云端会话 ID': 'Cloud conversation IDs', '复制会话 ID': 'Copy conversation IDs', '会话 ID 已复制': 'Conversation IDs copied', '云端会话已创建': 'Cloud conversation created',
-    '会话来源': 'Session source', '本地会话': 'Local sessions', '云端会话': 'Cloud sessions',
-    '云端会话读取失败': 'Failed to load cloud sessions',
-    '还没有云端会话 云端会话由自动化保活等任务在云端新建': 'No cloud sessions yet. Cloud sessions are created in the cloud by automations such as keep-alive',
-    '删除云端会话': 'Delete cloud session',
-    '会同时删除云端会话 删除后无法恢复': 'Deletes the cloud conversation as well. This cannot be undone',
-    '已删除云端会话': 'Cloud conversation deleted',
-    '删除云端会话失败': 'Failed to delete cloud conversation',
     '正在准备执行': 'Preparing',
     '正在检查账号': 'Checking account',
     '正在查询账号状态': 'Checking account status',
@@ -27273,8 +27266,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       modalReturnFocus: null,
       searchQuery: '', searchResults: [], searchState: '', searchMode: '', searchIndexed: 0, searchSessions: 0, searchHitTotal: 0, searchTimer: null, searchSerial: 0, searching: false, searchTracked: false
     };
-    // 云端会话元数据独立状态：不写 sessionsState.list，也不进入官方会话任何链路。
-    var cloudSessionsState = { view: 'local', list: [], loading: false, serial: 0, loaded: false };
     function isTaskSessionRecordUI(s) {
       // 任务（未选择项目/一次性）会话：以官方 is_playground=1 为准。
       // 普通工作区也用 WorkBuddy\\YYYY-MM-DD-HH-MM-SS 命名，仅凭 cwd 无法区分。
@@ -28542,11 +28533,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         '<option value="10485760" data-min-bytes="10485760">10 MB 以上</option>' +
         '<option value="104857600" data-min-bytes="104857600">100 MB 以上</option>' +
         '</select></div>' +
-        '<div class="wbs-sess-filter-row wbs-sess-cloud-filter"><span class="wbs-sess-flabel">会话来源</span>' +
-        '<div class="wbs-sess-seg wbs-sess-cloud-seg" id="wbs-sess-cloud-seg" role="group" aria-label="会话来源">' +
-        '<button class="wbs-sess-seg-btn active" type="button" data-cloud-view="local" aria-pressed="true">本地会话</button>' +
-        '<button class="wbs-sess-seg-btn" type="button" data-cloud-view="cloud" aria-pressed="false">云端会话</button>' +
-        '</div></div>' +
         '</div>' +
         // 同步方式从弹窗改成一行常驻工具栏；三档是切换按钮，不用下拉：
         // 只有三个互斥档位，展开下拉反而多一次点击、也看不出当前档。
@@ -28859,7 +28845,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (typeof refreshSessionsSilently === 'function') refreshSessionsSilently({ force: true });
     }
     function loadSessions(options) {
-      if (!sessionsPane || (typeof cloudSessionsState !== 'undefined' && cloudSessionsState.view === 'cloud')) return;
+      if (!sessionsPane) return;
       var listEl = sessionsPane.querySelector('#wbs-sess-list');
       if (!listEl) return;
       var silent = !!(options && options.silent);
@@ -28978,110 +28964,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       });
     }
 
-    // ===== 云端会话分区：独立读取账本元数据，与官方 sessions 链路完全隔离 =====
-    function cloudSessMaskAccount(value) {
-      var s = String(value == null ? '' : value).trim();
-      if (!s || /\*/.test(s)) return s;
-      if (/^\d{7,}$/.test(s)) return s.slice(0, 3) + '****' + s.slice(-4);
-      return s.length > 10 ? s.slice(0, 6) : s;
-    }
-    function cloudSessMaskId(value) {
-      var s = String(value == null ? '' : value).trim();
-      if (!s || /\*/.test(s) || s.length <= 12) return s;
-      return s.slice(0, 8) + '****' + s.slice(-4);
-    }
-    function cloudSessTime(value) {
-      var ts = Number(value);
-      if (!ts || !isFinite(ts)) return '';
-      return new Date(ts).toLocaleString(WBS_LANGUAGE === 'en' ? 'en-US' : 'zh-CN');
-    }
-    function renderCloudSessions() {
-      var listEl = sessionsPane && sessionsPane.querySelector('#wbs-sess-list');
-      if (!listEl) return;
-      var items = cloudSessionsState.list;
-      if (!items.length) {
-        listEl.innerHTML = '<div class="wbs-empty">' + esc(sessTr('还没有云端会话 云端会话由自动化保活等任务在云端新建')) + '</div>';
-        return;
-      }
-      listEl.innerHTML = '<div class="wbs-sess-cloud-list">' + items.map(function (item) {
-        item = item || {};
-        var id = String(item.conversationId || item.sessionId || item.id || '');
-        var rowId = String(item.id || '');
-        return '<div class="wbs-sess-cloud-row" data-cloud-id="' + escAttr(rowId) + '">' +
-          '<div class="wbs-sess-cloud-main">' +
-          '<div class="wbs-sess-cloud-meta">' +
-          '<span class="wbs-sess-cloud-account">' + esc(cloudSessMaskAccount(item.accountUid)) + '</span>' +
-          (item.model ? '<span class="wbs-sess-cloud-model">' + esc(item.model) + '</span>' : '') +
-          '<span class="wbs-sess-cloud-time">' + esc(cloudSessTime(item.createdAt)) + '</span>' +
-          '</div>' +
-          '<div class="wbs-sess-cloud-id" title="' + escAttr(id) + '">' + esc(sessTr('云端会话 ID')) + ' ' + esc(cloudSessMaskId(id)) + '</div>' +
-          '</div>' +
-          '<div class="wbs-sess-cloud-actions">' +
-          '<button class="wbs-sess-bbtn" type="button" data-cloud-copy="' + escAttr(id) + '">' + esc(sessTr('复制会话 ID')) + '</button>' +
-          '<button class="wbs-sess-bbtn wbs-sess-cloud-del" type="button" data-cloud-del="' + escAttr(rowId) + '">' + esc(sessTr('删除云端会话')) + '</button>' +
-          '</div></div>';
-      }).join('') + '</div>';
-    }
-    function loadCloudSessions() {
-      if (!sessionsPane) return;
-      var listEl = sessionsPane.querySelector('#wbs-sess-list');
-      if (!listEl) return;
-      var serial = cloudSessionsState.serial = (cloudSessionsState.serial || 0) + 1;
-      cloudSessionsState.loading = true;
-      listEl.innerHTML = '<div class="wbs-empty">' + esc(sessTr('加载中')) + '</div>';
-      return api('/api/cloud-sessions').then(function (d) {
-        if (!alive || serial !== cloudSessionsState.serial || cloudSessionsState.view !== 'cloud') return;
-        cloudSessionsState.list = (d && Array.isArray(d.sessions) && d.sessions) || [];
-        cloudSessionsState.loaded = true;
-        renderCloudSessions();
-      }).catch(function (e) {
-        if (!alive || serial !== cloudSessionsState.serial || cloudSessionsState.view !== 'cloud') return;
-        listEl.innerHTML = '<div class="wbs-empty">' + esc(sessTr('云端会话读取失败')) + ' ' + esc((e && e.message) || e) +
-          '<br><button class="wbs-btn" id="wbs-cloud-retry" type="button">' + esc(sessTr('重试')) + '</button></div>';
-        var retry = listEl.querySelector('#wbs-cloud-retry');
-        if (retry) retry.addEventListener('click', loadCloudSessions);
-      }).finally(function () {
-        if (serial === cloudSessionsState.serial) cloudSessionsState.loading = false;
-      });
-    }
-    function setCloudSessionsView(view) {
-      if (!sessionsPane) return;
-      var next = view === 'cloud' ? 'cloud' : 'local';
-      cloudSessionsState.view = next;
-      sessionsPane.classList.toggle('wbs-sess-cloud-active', next === 'cloud');
-      var seg = sessionsPane.querySelector('#wbs-sess-cloud-seg');
-      if (seg) seg.querySelectorAll('[data-cloud-view]').forEach(function (btn) {
-        var on = btn.getAttribute('data-cloud-view') === next;
-        btn.classList.toggle('active', on);
-        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      });
-      if (next === 'cloud') {
-        renderCloudSessions();
-        loadCloudSessions();
-      } else {
-        cloudSessionsState.serial++;
-        if (typeof renderSessions === 'function') renderSessions();
-        loadSessions();
-      }
-    }
-    function removeCloudSessionEntry(id) {
-      if (!id) return;
-      confirmSessRisk({
-        title: '删除云端会话',
-        lines: ['会同时删除云端会话 删除后无法恢复'],
-        okText: '删除',
-        submit: function () {
-          api('/api/cloud-sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: id }) })
-            .then(function (result) {
-              if (!result || !result.ok) throw new Error((result && result.error) || '删除云端会话失败');
-              cloudSessionsState.list = cloudSessionsState.list.filter(function (item) { return String(item && item.id) !== id; });
-              renderCloudSessions();
-              toast(sessTr('已删除云端会话'), false, root);
-            }).catch(function (e) { toast(sessTr('删除云端会话失败') + ' ' + ((e && e.message) || e), true, root); });
-        },
-      });
-    }
-
     function searchRangeFrom() {
       var range = sessionsState.range || 'all';
       if (range === 'today') { var d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
@@ -29111,7 +28993,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       setSessionSearchStatus('');
     }
     function scheduleSessionSearch(delay) {
-      if (typeof cloudSessionsState !== 'undefined' && cloudSessionsState.view === 'cloud') return;
       if (sessionsState.searchTimer) clearTimeout(sessionsState.searchTimer);
       sessionsState.searchTimer = setBuildTimeout(runSessionSearch, typeof delay === 'number' ? delay : 300);
     }
@@ -29374,7 +29255,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     // 按空间分组渲染：每个空间默认显示 INIT 条，可一次展开全部。
     function renderSessions() {
-      if (typeof cloudSessionsState !== 'undefined' && cloudSessionsState.view === 'cloud') return;
       var listEl = sessionsPane.querySelector('#wbs-sess-list');
       var countEl = sessionsPane.querySelector('#wbs-sess-count');
       if (!listEl) return;
@@ -34839,7 +34719,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       // 列表与挂到 body 的浮层共用同一套委托，只实例化一次。
       if (!sessListClick) sessListClick = function (e) {
-        if (typeof cloudSessionsState !== 'undefined' && cloudSessionsState.view === 'cloud') return;
         var t = e.target;
         // 行 / 组头连接胶囊：打开账号多选浮层
         var linkBtn = t.closest ? t.closest('[data-sess-part="row-link"]') : null;
@@ -35428,28 +35307,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           });
         });
       }
-      // 云端会话档：独立渲染与读取，不碰 sessionsState.list 与官方筛选链路。
-      var cloudSeg = sessionsPane.querySelector('#wbs-sess-cloud-seg');
-      if (cloudSeg) cloudSeg.addEventListener('click', function (event) {
-        var btn = event.target && event.target.closest && event.target.closest('[data-cloud-view]');
-        if (!btn || !cloudSeg.contains(btn)) return;
-        setCloudSessionsView(btn.getAttribute('data-cloud-view'));
-      });
-      var cloudList = sessionsPane.querySelector('#wbs-sess-list');
-      if (cloudList) cloudList.addEventListener('click', function (event) {
-        if (typeof cloudSessionsState === 'undefined' || cloudSessionsState.view !== 'cloud') return;
-        var btn = event.target && event.target.closest && event.target.closest('[data-cloud-copy],[data-cloud-del]');
-        if (!btn) return;
-        if (btn.hasAttribute('data-cloud-copy')) {
-          var text = btn.getAttribute('data-cloud-copy') || '';
-          var done = function () { toast(sessTr('会话 ID 已复制'), false, root); };
-          var failed = function () { toast(sessTr('复制失败'), true, root); };
-          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') navigator.clipboard.writeText(text).then(done, failed);
-          else failed();
-          return;
-        }
-        removeCloudSessionEntry(btn.getAttribute('data-cloud-del') || '');
-      });
       // 时间改下拉：范围由服务端按 range 下发，所以走 loadSessions 重新请求。
       var rangeSelect = sessionsPane.querySelector('#wbs-sess-range-select');
       if (rangeSelect) rangeSelect.addEventListener('change', function () {

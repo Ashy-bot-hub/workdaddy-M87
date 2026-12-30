@@ -226,23 +226,3 @@ test('运行可视化新文案有完整英文译文且原生托盘气泡调用�
   const summarySource = daemon.slice(summaryStart, summaryEnd);
   assert.ok(!/sessions\.db|better-sqlite3|wddWindowAction/.test(summarySource), '结果归集不写官方会话库也不弹系统托盘气泡');
 });
-
-test('云端会话分区文案无装饰标点且有完整英文译文', () => {
-  const labels = {
-    '会话来源': 'Session source', '本地会话': 'Local sessions', '云端会话': 'Cloud sessions',
-    '云端会话读取失败': 'Failed to load cloud sessions',
-    '还没有云端会话 云端会话由自动化保活等任务在云端新建': 'No cloud sessions yet. Cloud sessions are created in the cloud by automations such as keep-alive',
-    '删除云端会话': 'Delete cloud session',
-    '会同时删除云端会话 删除后无法恢复': 'Deletes the cloud conversation as well. This cannot be undone',
-    '已删除云端会话': 'Cloud conversation deleted',
-    '删除云端会话失败': 'Failed to delete cloud conversation',
-  };
-  for (const [zh, enText] of Object.entries(labels)) {
-    assert.doesNotMatch(zh, /[，。；：、！？…（）「」『』“”‘’《》【】\[\]*\/]/, zh);
-    assert.equal(sandbox.WBS_I18N_EN[zh], enText, `词典英文译文：${zh}`);
-    assert.equal(en(zh), enText, `整句翻译不被短词抢占：${zh}`);
-  }
-  for (const reused of ['云端会话 ID', '复制会话 ID', '会话 ID 已复制', '复制失败', '重试', '加载中']) {
-    assert.doesNotMatch(en(reused), /[\u4e00-\u9fff]/, `${reused} 必须有英文译文`);
-  }
-});

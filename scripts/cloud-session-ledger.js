@@ -1,7 +1,7 @@
 'use strict';
 
 // 云端会话本地账本：只记录「哪次自动化在哪个账号下开过云端会话」这类元数据，
-// 供 CLI/面板展示与清理使用。绝不写官方会话数据库、绝不落 token/link/accessToken
+// 供跨账号保活的运行结束清理使用。绝不写官方会话数据库、绝不落 token/link/accessToken
 // 等凭据；采用白名单字段 + 原子写（tmp + fsync + rename + 0600，Windows 重试）。
 
 const fs = require('fs');

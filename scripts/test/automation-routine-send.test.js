@@ -305,7 +305,7 @@ test('独立应用快照附阻断能力与 hy3 升级标记 面板展示能力�
     progress: { current: 2, total: 5, account: '甲', label: '正在云端发送消息', updatedAt: 2 }, logs: [],
   });
   assert.deepEqual(publicRun.progress, { current: 2, total: 5, account: '甲', label: '正在云端发送消息', updatedAt: 2 });
-  assert.ok(daemonSource.includes('onProgress: updateRunProgress'), '执行器把进度写入运行记录'); assert.ok(daemonSource.includes("const { recordCloudSession, listCloudSessions, deleteCloudSession } = require('./cloud-session-ledger.js')") && daemonSource.includes("p === '/api/cloud-sessions'") && daemonSource.includes("'POST api/cloud-sessions': 'cloud_session_delete'") && !daemonSource.includes("'/api/cloud-sessions',\n"), '云端会话账本接入且 API 受统一鉴权保护');
+  assert.ok(daemonSource.includes('onProgress: updateRunProgress'), '执行器把进度写入运行记录'); assert.ok(daemonSource.includes("const { recordCloudSession, listCloudSessions, deleteCloudSession } = require('./cloud-session-ledger.js')") && !daemonSource.includes('/api/cloud-sessions') && !injectSource.includes('/api/cloud-sessions'), '云端会话账本只供跨账号保活内部使用 不开放面板入口与接口');
   assert.ok(daemonSource.includes('run.progress ? [run.progress.current, run.progress.total, run.progress.account, run.progress.label, run.progress.success, run.progress.skipped, run.progress.failed, run.progress.failures, run.progress.skips] : null'), '进度与账号统计变化触发面板长轮询刷新');
   assert.ok(injectSource.includes('wbs-auto-progress-track') && injectSource.includes('run.progress ? [run.progress.current, run.progress.total, run.progress.account, run.progress.label, run.progress.success, run.progress.skipped, run.progress.failed, run.progress.failures, run.progress.skips] : null'), '面板渲染进度条与当前步骤');
 

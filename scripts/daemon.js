@@ -1136,7 +1136,6 @@ const USAGE_ROUTE_FEATURES = Object.freeze({
   'POST api/sleep-mode': 'sleep_mode',
   'POST api/growth/streak/claim': 'growth_claim',
   'POST api/token-keepalive': 'auto_renew',
-  'POST api/cloud-sessions': 'cloud_session_delete',
 });
 function noteUsageRouteSuccess(method, route, payload) {
   try {
@@ -9326,7 +9325,7 @@ async function routineCloudSend(account, detail, context) {
   }
 }
 
-/** 用账号备份凭据删除一个云端会话，供云端会话列表删除与运行结束自动清理共用。 */
+/** 用账号备份凭据删除一个云端会话，供运行结束自动清理使用。 */
 async function deleteRoutineCloudConversation(uid, conversationId) {
   const target = String(conversationId || '').trim();
   if (!target || target.length > 200 || /[\u0000-\u001f\u007f]/.test(target)) throw new Error('云端会话 ID 无效');
@@ -9349,7 +9348,7 @@ async function deleteRoutineCloudConversation(uid, conversationId) {
 
 /**
  * 运行结束后自动清理本次运行新建的云端会话：云端发送只用于保活跃度，
- * 会话留在云端没有意义。删除成功才移除账本条目，失败保留条目下次在会话页手动清理。
+ * 会话留在云端没有意义。删除成功才移除账本条目，失败保留条目由账本自动裁剪。
  */
 async function cleanupRoutineCloudSessionsForRun(runId) {
   const id = String(runId || '').trim();
@@ -10224,7 +10223,7 @@ function startAutomationRun(task, event = null) {
       // earlier account snapshot cannot leave the open panel with stale badges.
       if (task.id === 'daily-account-checkin') notifyAccountsUpdated();
       // 云端发送只用于保活跃度：运行结束（无论成功失败）删除本次新建的云端会话，
-      // 失败保留账本条目，可在会话页云端会话分区手动删除。
+      // 失败保留账本条目，后续由账本自动裁剪。
       try {
         if (typeof cleanupRoutineCloudSessionsForRun === 'function') {
           const cloudCleanup = await cleanupRoutineCloudSessionsForRun(id);
@@ -21998,51 +21997,6 @@ function handleApi(req, res) {
       rejectOversizedBody(req, res);
       return;
     }
-  }
-
-  // 云端会话账本：GET 只读本地元数据；POST 会先按官方接口删除云端会话再移除账本条目。
-  if (req.method === 'GET' && p === '/api/cloud-sessions') {
-    const uid = String(url.searchParams.get('uid') || '').trim();
-    try {
-      return json(res, 200, { ok: true, sessions: listCloudSessions(DATA_DIR, uid || undefined) });
-    } catch (error) {
-      return json(res, 500, { ok: false, error: error.message || '云端会话账本读取失败' });
-    }
-  }
-
-  if (req.method === 'POST' && p === '/api/cloud-sessions') {
-    return readBody(req).then(async (body) => {
-      const id = String(body && body.id || '').trim();
-      if (!/^[A-Za-z0-9._:+@=-]{1,512}$/.test(id)) return json(res, 400, { ok: false, error: '云端会话账本 ID 无效' });
-      const entry = listCloudSessions(DATA_DIR).find((item) => item && item.id === id);
-      if (!entry) return json(res, 404, { ok: false, error: '云端会话条目不存在' });
-      let cloudDeleted = false;
-      if (entry.conversationId && entry.accountUid) {
-        try {
-          await deleteRoutineCloudConversation(entry.accountUid, entry.conversationId);
-          cloudDeleted = true;
-        } catch (error) {
-          const message = String(error && error.message || '');
-          log('[cloud-sessions] 删除云端会话失败: ' + (typeof redactDiagnosticText === 'function' ? redactDiagnosticText(message, 200) : message.slice(0, 120)));
-          return json(res, 502, {
-            ok: false,
-            error: /登录身份过期/.test(message) ? '账号登录身份已过期 请重新登录后再删除' : '删除云端会话失败 请稍后重试',
-          });
-        }
-      }
-      const result = deleteCloudSession(DATA_DIR, id);
-      if (result && result.error) {
-        const message = String(result.error);
-        log('[cloud-sessions] 本地账本删除失败: ' + (typeof redactDiagnosticText === 'function' ? redactDiagnosticText(message, 200) : message.slice(0, 120)));
-        return json(res, 500, {
-          ok: false,
-          cloudDeleted,
-          error: cloudDeleted ? '云端会话已删除 但本地账本更新失败 请重试' : '本地云端会话账本更新失败 请重试',
-        });
-      }
-      const removed = result && typeof result === 'object' ? !!result.removed : !!result;
-      return json(res, 200, { ok: true, removed, cloudDeleted });
-    }).catch(error => json(res, 400, { ok: false, error: error.message || '删除云端会话失败' }));
   }
 
   // 自定义头像 → 程序图标（ico/icns + 快捷方式/桌面条目）
