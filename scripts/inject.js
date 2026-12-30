@@ -4061,8 +4061,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '图表与热力悬浮': 'Chart and heatmap tooltips',
     '徽章与巅峰日下钻': 'Badges and peak day drill-down',
     '会话搜索与排序': 'Session search and sorting',
-    '包含会话标题': 'Include session titles',
-    '取消勾选后会话标题显示为未命名会话 方便对外分享': 'When unchecked, session titles show as Untitled session for easy sharing',
+    '脱敏敏感信息': 'Redact sensitive information',
+    '勾选后手机号 会话标题 工作区名称与路径替换为占位符 方便对外分享': 'When checked, phone numbers, session titles, workspace names and paths are replaced with placeholders for easy sharing',
     '正在汇总本地用量快照': 'Collecting local usage snapshot',
     '正在等待积分任务空闲': 'Waiting for the credit task to finish',
     '正在同步积分数据': 'Syncing credit data',
@@ -4076,6 +4076,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '周期': 'Period',
     '本月': 'This month',
     '今年': 'This year',
+    '本年': 'This year',
     '生成并下载': 'Generate and download',
     '正在准备积分数据': 'Preparing credit data…',
     '正在汇总报告数据': 'Compiling report data…',
@@ -4791,6 +4792,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '近 180 天': 'Last 180 days',
     '用量类型': 'Usage type',
     '返回面板': 'Back to dashboard',
+    '正在读取用量统计': 'Loading usage insights',
     '积分调用': 'Credit calls',
     '单次消耗': 'Avg per call',
     '平均每次调用积分': 'Average credits per call',
@@ -23838,7 +23840,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // === 用量满足感洞察纯函数结束 ===
 
     function usageTimeSegmentHtml(kind) {
-      var periods = [['1', '今天'], ['7', '近 7 天'], ['30', '近 30 天'], ['90', '近 90 天'], ['month', '本月'], ['year', '今年'], ['365', '近 1 年']];
+      var periods = [['1', '今天'], ['7', '近 7 天'], ['30', '近 30 天'], ['month', '本月'], ['year', '本年'], ['all', '全部']];
       return '<div class="wbs-usage-period"><div class="wbs-usage-segment" role="group" aria-label="统计时间">' +
         periods.map(function (item) {
           var active = item[0] === '7';
@@ -24026,6 +24028,22 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           var today = new Date();
           var start = new Date(today.getFullYear(), 0, 1);
           return Math.floor((new Date(today.getFullYear(), today.getMonth(), today.getDate()) - start) / 86400000) + 1;
+        }
+        if (period === 'all') {
+          var from = kind === 'credit'
+            ? (typeof creditData !== 'undefined' && creditData && creditData.from)
+            : (typeof tokenYearStats !== 'undefined' && tokenYearStats && tokenYearStats.from);
+          if (!from && kind === 'credit' && typeof creditData !== 'undefined' && creditData && Array.isArray(creditData.daily)) {
+            from = creditData.daily.reduce(function (min, row) { return row && row.date && (!min || row.date < min) ? row.date : min; }, '');
+          }
+          if (!from && kind === 'token' && typeof tokenYearStats !== 'undefined' && tokenYearStats && Array.isArray(tokenYearStats.dailyBreakdown)) {
+            from = tokenYearStats.dailyBreakdown.reduce(function (min, row) { return row && row.day && (!min || row.day < min) ? row.day : min; }, '');
+          }
+          if (!from) return 365;
+          var parts = String(from).split('-');
+          var startDay = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+          var endDay = new Date(); endDay.setHours(0, 0, 0, 0);
+          return Math.max(1, Math.min(3650, Math.round((endDay - startDay) / 86400000) + 1));
         }
         return Math.max(1, Number(period) || 7);
       }
@@ -24338,7 +24356,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         var serial = ++creditReadSerial;
         creditLoaded = true;
         if (!quiet) { creditResult.textContent = ''; creditResult.hidden = true; }
-        setCreditBusy(true, false);
+        setCreditBusy(true, !quiet && !creditHasView);
         if (!quiet) {
           creditBody.style.visibility = 'hidden';
           mask.querySelector('[data-credit-progress]').removeAttribute('value');
@@ -24347,8 +24365,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           mask.querySelector('.wbs-usage-scroll').scrollTop = 0;
         }
         var dayCount = usageDays('credit');
-        var requestDays = Math.min(365, Math.max(dayCount, creditHeatSpanDays(), dayCount * 2));
-        creditRequestedDays = requestDays;
+        var periodBtn = mask.querySelector('[data-credit-period][aria-pressed="true"]');
+        var periodKey = periodBtn ? periodBtn.getAttribute('data-credit-period') : '7';
+        var requestDays = periodKey === 'all'
+          ? 'all'
+          : Math.min(3650, Math.max(dayCount, creditHeatSpanDays(), dayCount * 2));
+        creditRequestedDays = periodKey === 'all' ? 3650 : requestDays;
         var request = { days: requestDays };
         api('/api/credit-stats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request) }).then(function (result) {
           if (!mask.isConnected || serial !== creditReadSerial) return;
@@ -24412,7 +24434,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         var start = new Date(end); start.setDate(start.getDate() - (total - 1));
         return { from: tokenDayKey(start), to: tokenDayKey(end) };
       }
-      // 一次拉取 366 天缓存数据后在前端切片：切换时间档与热力图共用同一份数据，不再重复请求后端。
+      // 一次拉取本机全部缓存数据后在前端切片：切换时间档与热力图共用同一份数据，不再重复请求后端。
       function tokenSliceStats(yearStats, fromKey, toKey) {
         var totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, calls: 0 };
         var byDay = new Map(), byModel = new Map(), byAccount = new Map();
@@ -24531,7 +24553,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       function usPeriodLabelText(kind) {
         var active = mask.querySelector('[data-' + kind + '-period][aria-pressed="true"]');
         var p = active ? active.getAttribute('data-' + kind + '-period') : '7';
-        var map = { '1': '今天', '7': '近 7 天', '30': '近 30 天', '90': '近 90 天', 'month': '本月', 'year': '今年', '365': '近 1 年' };
+        var map = { '1': '今天', '7': '近 7 天', '30': '近 30 天', 'month': '本月', 'year': '本年', 'all': '全部' };
         return usTr(map[p] || '近 7 天');
       }
       function usCompactCredits(value) {
@@ -24571,6 +24593,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || paths.spark) + '</svg>';
       }
 
+      function usInsightLoadingHtml() {
+        return '<div class="wbs-us-insight-loading" role="status" aria-label="' + wbsTranslateString('正在读取用量统计', WBS_LANGUAGE) + '"><div class="wbs-token-stats-spinner"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle></svg></div></div>';
+      }
       function loadUsageInsights(force) {
         if (!force && usageInsights) return Promise.resolve(usageInsights);
         if (!force && usageInsightsPromise) return usageInsightsPromise;
@@ -25129,6 +25154,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         var slot = pane && pane.querySelector('[data-us-session-slot]');
         if (!slot) return;
         hideUsTooltip();
+        if (!usageInsights && !usageInsightsFailed) {
+          slot.innerHTML = usInsightLoadingHtml();
+          return;
+        }
         var activeInput = pane.querySelector('[data-us-session-search]');
         var hadFocus = !!activeInput && document.activeElement === activeInput;
         var selPos = hadFocus && typeof activeInput.selectionStart === 'number' ? activeInput.selectionStart : null;
@@ -25159,7 +25188,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         var bodyEl = pane.querySelector('[data-us-ws-body]');
         if (!bodyEl) return;
         if (!usageInsights && !usageInsightsFailed) {
-          bodyEl.innerHTML = '<div class="wbs-token-stats-empty">' + esc(usTr('正在整理会话与工作区')) + '</div>';
+          bodyEl.innerHTML = usInsightLoadingHtml();
           var moreLoading = pane.querySelector('[data-us-ws-more]');
           if (moreLoading) moreLoading.style.display = 'none';
           return;
@@ -25235,19 +25264,19 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         var host = pane && pane.querySelector('[data-us-hero-slot]');
         if (!host) return;
         hideUsTooltip();
-        host.innerHTML = usHeroHtml(kind);
+        host.innerHTML = (!usageInsights && !usageInsightsFailed) ? usInsightLoadingHtml() : usHeroHtml(kind);
       }
       function renderUsPeak(kind) {
         var pane = usPane(kind);
         var host = pane && pane.querySelector('[data-us-peak-slot]');
         if (!host) return;
-        host.innerHTML = usPeakCardHtml(kind);
+        host.innerHTML = (!usageInsights && !usageInsightsFailed) ? usInsightLoadingHtml() : usPeakCardHtml(kind);
       }
       function renderUsHour(kind) {
         var pane = usPane(kind);
         var host = pane && pane.querySelector('[data-us-hour-slot]');
         if (!host) return;
-        host.innerHTML = usHourCardHtml(kind);
+        host.innerHTML = (!usageInsights && !usageInsightsFailed) ? usInsightLoadingHtml() : usHourCardHtml(kind);
         updateUsDetailSyncButtons();
       }
       function renderUsageInsightSlots(kind) {
@@ -25449,11 +25478,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         mask.querySelectorAll('[data-token-period]').forEach(function (button) { button.disabled = true; });
         refreshButton.disabled = true;
         overlay.hidden = false;
-        if (!tokenYearReady || force) body.innerHTML = '<div class="wbs-token-stats-loading" role="status">正在读取 Token 用量</div>';
+        if (!tokenYearReady || force) body.innerHTML = '<div class="wbs-token-stats-loading" role="status"><div class="wbs-token-stats-spinner"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle></svg><span>正在读取 Token 用量</span></div></div>';
         if (firstLoadTimer) { clearTimeout(firstLoadTimer); firstLoadTimer = null; }
         var loadingLabel = overlay.querySelector('span');
         loadingLabel.hidden = true;
-        var query = '/api/token-stats?days=365&dimensions=1' + (force ? '&refresh=1' : '');
+        var query = '/api/token-stats?days=all&dimensions=1' + (force ? '&refresh=1' : '');
         api('/api/token-stats?cacheStatus=1').then(function (metadata) {
           if (!mask.isConnected || serial !== tokenReadSerial) return null;
           if (!metadata.cacheReady) {
@@ -25563,7 +25592,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         var fullYearFrom = usInsightShiftDay(todayKey, -340);
         // 默认弹窗打开已拉取近一年积分数据时直接复用 不额外触发积分任务
         if (creditData && !creditBusy && Array.isArray(creditData.daily) &&
-            (creditRequestedDays >= 365 || (creditData.from && creditData.from <= fullYearFrom))) {
+            (creditRequestedDays >= 3650 || (creditData.from && creditData.from <= fullYearFrom))) {
           return Promise.resolve({ available: true, job: exportSafeCreditJob(creditData), accounts: exportSafeAccounts(creditAccounts) });
         }
         return new Promise(function (resolve) {
@@ -25580,7 +25609,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
               return;
             }
             onProgress(usTr('正在同步积分数据'));
-            api('/api/credit-stats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ days: 365 }) }).then(function (result) {
+            api('/api/credit-stats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ days: 'all' }) }).then(function (result) {
               var job = result && result.job;
               if (!job) { done(null, (result && result.accounts) || creditAccounts, false); return; }
               var accounts = result.accounts || creditAccounts;
@@ -25680,32 +25709,184 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         var active = mask.querySelector('[data-' + kind + '-period][aria-pressed="true"]');
         return active ? active.getAttribute('data-' + kind + '-period') : '7';
       }
-      function exportBuildSnapshot(includeTitles, pack, tokenPart, creditPart, insightsObj, onProgress) {
+      function exportSanitizeSnapshot(snapshot) {
+        var en = snapshot.language === 'en';
+        var uidMap = Object.create(null), uidSeq = 0;
+        var sidMap = Object.create(null), sidSeq = 0;
+        var wsMap = Object.create(null), wsSeq = 0;
+        function mapUid(uid) {
+          var key = String(uid == null ? '' : uid);
+          if (!key) return '';
+          if (/^masked-account-\d+$/.test(key)) return key;
+          if (!uidMap[key]) uidMap[key] = 'masked-account-' + (++uidSeq);
+          return uidMap[key];
+        }
+        function labelForUid(uid) {
+          var masked = mapUid(uid);
+          return masked ? (en ? 'Account ' : '账号 ') + masked.slice('masked-account-'.length) : '';
+        }
+        function mapSession(id) {
+          var key = String(id == null ? '' : id);
+          if (!key) return '';
+          if (/^masked-session-\d+$/.test(key)) return key;
+          if (!sidMap[key]) sidMap[key] = 'masked-session-' + (++sidSeq);
+          return sidMap[key];
+        }
+        function mapWorkspace(key) {
+          var raw = String(key == null ? '' : key);
+          if (!raw || raw === '__no_workspace__') return raw;
+          if (/^masked-workspace-\d+$/.test(raw)) return raw;
+          if (!wsMap[raw]) wsMap[raw] = 'masked-workspace-' + (++wsSeq);
+          return wsMap[raw];
+        }
+        function labelForWorkspace(key) {
+          var masked = mapWorkspace(key);
+          return masked && masked !== '__no_workspace__'
+            ? (en ? 'Workspace ' : '工作区 ') + masked.slice('masked-workspace-'.length)
+            : '';
+        }
+        function redactText(value) {
+          return String(value == null ? '' : value)
+            .replace(/(^|[^0-9])(1[3-9]\d{9})(?!\d)/g, function (_, prefix, phone) {
+              return prefix + phone.slice(0, 3) + '****' + phone.slice(-4);
+            })
+            .replace(/([\w.+-]+)@([\w-]+\.[\w.-]+)/g, '***@$2');
+        }
+        function cleanStrings(node) {
+          if (Array.isArray(node)) { node.forEach(cleanStrings); return node; }
+          if (node && typeof node === 'object') {
+            Object.keys(node).forEach(function (key) { node[key] = cleanStrings(node[key]); });
+            return node;
+          }
+          return typeof node === 'string' ? redactText(node) : node;
+        }
+        var out = JSON.parse(JSON.stringify(snapshot || {}));
+        var accountGroups = [
+          (out.token && out.token.accounts) || [],
+          (out.credit && out.credit.accounts) || [],
+          (out.insights && out.insights.accounts) || [],
+        ];
+        Object.keys(out.accountLabels || {}).forEach(mapUid);
+        accountGroups.forEach(function (list) {
+          (Array.isArray(list) ? list : []).forEach(function (a) { if (a && a.uid) mapUid(a.uid); });
+        });
+        function cleanAccountList(list) {
+          return (Array.isArray(list) ? list : []).map(function (a) {
+            var rawUid = a && a.uid;
+            return { uid: mapUid(rawUid), nickname: labelForUid(rawUid) };
+          });
+        }
+        if (out.token) {
+          out.token.accounts = cleanAccountList(out.token.accounts);
+          var ts = out.token.stats || {};
+          if (Array.isArray(ts.accounts)) ts.accounts.forEach(function (a) { a.account = mapUid(a.account); });
+          if (Array.isArray(ts.dailyBreakdown)) ts.dailyBreakdown.forEach(function (a) { a.account = mapUid(a.account); });
+          if (Array.isArray(ts.sessionBreakdown)) ts.sessionBreakdown.forEach(function (a) { a.sessionId = mapSession(a.sessionId); });
+          if (ts.sessionCwds && typeof ts.sessionCwds === 'object') {
+            var cleanCwds = Object.create(null);
+            Object.keys(ts.sessionCwds).forEach(function (k) { cleanCwds[mapSession(k)] = ''; });
+            ts.sessionCwds = cleanCwds;
+          }
+          out.token.stats = ts;
+        }
+        if (out.credit) {
+          out.credit.accounts = cleanAccountList(out.credit.accounts);
+          var job = out.credit.job;
+          if (job) {
+            job.current = '';
+            if (Array.isArray(job.daily)) job.daily.forEach(function (row) { row.uid = mapUid(row.uid); });
+            if (Array.isArray(job.failures)) job.failures.forEach(function (f) {
+              var rawUid = f && f.uid;
+              f.uid = mapUid(rawUid);
+              f.nickname = labelForUid(rawUid || (f && f.nickname));
+            });
+          }
+        }
+        var ins = out.insights || {};
+        if (Array.isArray(ins.accounts)) ins.accounts = cleanAccountList(ins.accounts);
+        if (Array.isArray(ins.creditSessionBreakdown)) ins.creditSessionBreakdown.forEach(function (r) { r.sessionId = mapSession(r.sessionId); });
+        if (Array.isArray(ins.creditHourlyBreakdown)) ins.creditHourlyBreakdown.forEach(function (r) { if (r.sessionId) r.sessionId = mapSession(r.sessionId); });
+        var rawDir = ins.sessionDirectory || {};
+        var cleanDir = Object.create(null);
+        var seenWs = Object.create(null);
+        Object.keys(rawDir).forEach(function (id) {
+          var src = rawDir[id] || {};
+          var copy = Object.create(null);
+          Object.keys(src).forEach(function (key) { copy[key] = src[key]; });
+          copy.title = '';
+          copy.cwd = '';
+          copy.workspacePath = '';
+          copy.workspaceName = '';
+          copy.workspaceKey = mapWorkspace(src.workspaceKey);
+          copy.account = mapUid(src.account);
+          if (copy.workspaceKey && copy.workspaceKey !== '__no_workspace__') seenWs[copy.workspaceKey] = 1;
+          if (Array.isArray(copy.wsSpans)) copy.wsSpans = copy.wsSpans.map(function (sp) {
+            if (!Array.isArray(sp) || sp.length < 3) return sp;
+            var mapped = mapWorkspace(sp[2]);
+            if (mapped && mapped !== '__no_workspace__') seenWs[mapped] = 1;
+            return [sp[0], sp[1], mapped];
+          });
+          cleanDir[mapSession(id)] = copy;
+        });
+        ins.sessionDirectory = cleanDir;
+        var rawMeta = ins.workspaceMeta || {};
+        var cleanMeta = Object.create(null);
+        Object.keys(rawMeta).forEach(function (key) {
+          var src = rawMeta[key] || {};
+          var copy = Object.create(null);
+          Object.keys(src).forEach(function (k) { copy[k] = src[k]; });
+          var mapped = mapWorkspace(key);
+          copy.name = (mapped === '__no_workspace__' || src.noWorkspace) ? '' : labelForWorkspace(key);
+          copy.path = '';
+          cleanMeta[mapped] = copy;
+          if (mapped && mapped !== '__no_workspace__') seenWs[mapped] = 1;
+        });
+        Object.keys(seenWs).forEach(function (mapped) {
+          if (cleanMeta[mapped]) return;
+          cleanMeta[mapped] = {
+            name: (en ? 'Workspace ' : '工作区 ') + mapped.slice('masked-workspace-'.length),
+            path: '', isSpace: false, spaceDeleted: false, noWorkspace: false,
+          };
+        });
+        ins.workspaceMeta = cleanMeta;
+        out.insights = ins;
+        // 兜底清洗身份字段，覆盖 token.stats.hourlyBreakdown、insights.creditDaily 等
+        // 随功能扩展新增的账号引用与昵称，避免脱敏导出漏掉真实 uid 或昵称。
+        function cleanIdentityFields(node) {
+          if (Array.isArray(node)) { node.forEach(cleanIdentityFields); return node; }
+          if (!node || typeof node !== 'object') return node;
+          var rawUid = node.uid || node.account || node.accountId || node.ownerUserId || '';
+          Object.keys(node).forEach(function (key) {
+            if (key === 'uid' || key === 'account' || key === 'accountId' || key === 'ownerUserId') {
+              var value = node[key];
+              if (typeof value === 'string' && value && value !== 'all' && value !== '全部账号' && value !== 'unattributed') {
+                node[key] = mapUid(value);
+              }
+            } else if (key === 'nickname' || key === 'accountName') {
+              node[key] = rawUid ? labelForUid(rawUid) : '';
+            } else {
+              cleanIdentityFields(node[key]);
+            }
+          });
+          return node;
+        }
+        cleanIdentityFields(out);
+        var cleanLabels = Object.create(null);
+        Object.keys(uidMap).forEach(function (rawUid) { cleanLabels[uidMap[rawUid]] = labelForUid(rawUid); });
+        out.accountLabels = cleanLabels;
+        return cleanStrings(out);
+      }
+      function exportBuildSnapshot(maskSensitive, pack, tokenPart, creditPart, insightsObj, onProgress) {
         onProgress(usTr('正在生成离线看板文件'));
         var now = new Date();
         var insights = insightsObj && typeof insightsObj === 'object' ? insightsObj : { ok: true };
-        if (!includeTitles) {
-          var rawDir = insights.sessionDirectory || {};
-          var cleanDir = Object.create(null);
-          Object.keys(rawDir).forEach(function (id) {
-            var src = rawDir[id] || {};
-            var copy = Object.create(null);
-            Object.keys(src).forEach(function (key) { if (key !== 'title') copy[key] = src[key]; });
-            copy.title = '';
-            cleanDir[id] = copy;
-          });
-          var shallow = {};
-          Object.keys(insights).forEach(function (key) { if (key !== 'sessionDirectory') shallow[key] = insights[key]; });
-          shallow.sessionDirectory = cleanDir;
-          insights = shallow;
-        }
         var tokenStats = tokenPart.stats || {};
         var periodGroups = [
           mask.querySelector('[data-usage-tab].active') ? (mask.querySelector('[data-usage-tab].active').getAttribute('data-usage-tab') || 'credit') : 'credit',
           exportActivePeriod('credit'),
           exportActivePeriod('token'),
         ];
-        return {
+        var snapshot = {
           version: 1,
           exportedAt: now.toISOString(),
           exportedAtMs: now.getTime(),
@@ -25718,6 +25899,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           modelIcons: usageStatsExportModelIcons(),
           initialView: { tab: periodGroups[0], creditPeriod: periodGroups[1], tokenPeriod: periodGroups[2] },
         };
+        return maskSensitive ? exportSanitizeSnapshot(snapshot) : snapshot;
       }
       function usageExportJsonForScript(value) {
         return JSON.stringify(value == null ? null : value)
@@ -25738,16 +25920,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           '<div class="wbs-usage-export-sub"><span>' + esc(usTr('与软件内一致的交互看板')) + '</span><span>' + esc(usTr('单文件离线 HTML 打开即可使用')) + '</span></div></div></div>' +
           '<button class="wbs-usage-export-close" type="button" data-export-close title="' + escAttr(usTr('关闭导出')) + '" aria-label="' + escAttr(usTr('关闭导出')) + '"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>' +
           '<div class="wbs-usage-export-tags"><span>' + esc(usTr('页签与周期切换')) + '</span><span>' + esc(usTr('图表与热力悬浮')) + '</span><span>' + esc(usTr('徽章与巅峰日下钻')) + '</span><span>' + esc(usTr('会话搜索与排序')) + '</span></div>' +
-          '<label class="wbs-usage-export-check" for="wbs-export-include-titles">' +
-          '<input type="checkbox" id="wbs-export-include-titles" data-export-titles checked>' +
-          '<span class="wbs-usage-export-check-text"><span class="wbs-usage-export-check-title">' + esc(usTr('包含会话标题')) + '</span>' +
-          '<span class="wbs-usage-export-check-desc">' + esc(usTr('取消勾选后会话标题显示为未命名会话 方便对外分享')) + '</span></span></label>' +
+          '<label class="wbs-usage-export-check" for="wbs-export-mask">' +
+          '<input type="checkbox" id="wbs-export-mask" data-export-mask checked>' +
+          '<span class="wbs-usage-export-check-text"><span class="wbs-usage-export-check-title">' + esc(usTr('脱敏敏感信息')) + '</span>' +
+          '<span class="wbs-usage-export-check-desc">' + esc(usTr('勾选后手机号 会话标题 工作区名称与路径替换为占位符 方便对外分享')) + '</span></span></label>' +
           '<div class="wbs-usage-export-status" data-export-status role="status" aria-live="polite"></div>' +
           '<div class="wbs-usage-export-actions"><button class="wbs-us-btn-ghost" type="button" data-export-close>' + esc(usTr('取消')) + '</button>' +
           '<button class="wbs-modal-btn wbs-usage-export-submit" type="button" data-export-submit>' + esc(usTr('生成并下载')) + '</button></div></div>';
         var modalNode = mask.querySelector('.wbs-token-stats-modal') || mask;
         modalNode.appendChild(sheet);
-        var titlesCheckbox = sheet.querySelector('[data-export-titles]');
+        var maskCheckbox = sheet.querySelector('[data-export-mask]');
         var statusNode = sheet.querySelector('[data-export-status]');
         var submitBtn = sheet.querySelector('[data-export-submit]');
         function closeSheet() {
@@ -25759,7 +25941,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         }
         function setBusy(busy) {
           submitBtn.disabled = busy;
-          titlesCheckbox.disabled = busy;
+          maskCheckbox.disabled = busy;
           sheet.querySelectorAll('[data-export-close]').forEach(function (node) { node.disabled = busy; });
           sheet.classList.toggle('is-busy', busy);
         }
@@ -25767,7 +25949,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         sheet.addEventListener('click', function (event) { if (event.target === sheet) closeSheet(); });
         submitBtn.addEventListener('click', function () {
           if (submitBtn.disabled) return;
-          var includeTitles = !!titlesCheckbox.checked;
+          var maskSensitive = !!maskCheckbox.checked;
           setBusy(true);
           setStatus(usTr('正在汇总本地用量快照'));
           var packPromise = exportPackCache
@@ -25779,7 +25961,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             });
           var tokenPromise = (tokenYearReady && tokenYearStats)
             ? Promise.resolve({ stats: tokenYearStats, accounts: tokenAccountsMeta })
-            : api('/api/token-stats?days=365&dimensions=1').then(function (r) {
+            : api('/api/token-stats?days=all&dimensions=1').then(function (r) {
               return { stats: (r && r.stats) || {}, accounts: (r && r.accounts) || [] };
             });
           var creditPromise = exportCollectCredit(setStatus);
@@ -25789,7 +25971,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             : Promise.resolve(true);
           Promise.all([packPromise, tokenPromise, creditPromise, insightsPromise, iconCatalogPromise]).then(function (results) {
             var pack = results[0];
-            var snapshot = exportBuildSnapshot(includeTitles, pack, results[1], results[2], results[3], setStatus);
+            var snapshot = exportBuildSnapshot(maskSensitive, pack, results[1], results[2], results[3], setStatus);
             var html = pack.beforeSnapshot + usageExportJsonForScript(snapshot) + pack.afterSnapshot;
             var todayKey = creditDateKey(new Date());
             var slug = String(typeof PROFILE_ID !== 'undefined' ? PROFILE_ID : 'workdaddy').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'workdaddy';
@@ -49928,6 +50110,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '#wbs-token-stats-modal .wbs-token-stats-spinner{display:flex;flex-direction:column;align-items:center;gap:10px;font-size:12px;line-height:1.5;color:var(--us-text-2)}',
     '#wbs-token-stats-modal .wbs-token-stats-spinner svg{width:26px;height:26px;animation:wbs-token-spin .8s linear infinite;color:var(--us-accent)}',
     '#wbs-token-stats-modal .wbs-token-stats-spinner circle{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-dasharray:36 22}',
+    '#wbs-token-stats-modal .wbs-us-insight-loading{display:flex;align-items:center;justify-content:center;min-height:120px;padding:18px 12px}',
+    '#wbs-token-stats-modal .wbs-credit-sync-spinner{display:flex;align-items:center;justify-content:center;margin-bottom:2px}',
+    '#wbs-token-stats-modal .wbs-credit-sync-spinner svg{width:28px;height:28px;animation:wbs-token-spin .8s linear infinite;color:var(--us-accent)}',
+    '#wbs-token-stats-modal .wbs-credit-sync-spinner circle{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-dasharray:36 22}',
     '@keyframes wbs-token-spin{to{transform:rotate(360deg)}}',
     '#wbs-token-stats-modal .wbs-credit-sync-overlay{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:20px;background:color-mix(in srgb,var(--us-bg) 78%,transparent);border-radius:12px}',
     '#wbs-token-stats-modal .wbs-credit-sync-overlay[hidden]{display:none!important}',

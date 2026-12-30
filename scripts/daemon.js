@@ -21180,7 +21180,7 @@ function tokenLineageOwners() {
   }
 }
 
-// 按任意日期区间汇总 Token 用量（供用量报告导出使用）：与 /api/token-stats 共用同一份 366 天缓存与归属证据。
+// 按任意日期区间汇总 Token 用量（供用量报告导出使用）：与 /api/token-stats 共用同一份本机缓存与归属证据。
 function tokenStatsForRange(options = {}) {
   const accounts = listAccounts(DATA_DIR);
   const historyOptions = codeBuddyFiles ? codeBuddyFiles.tokenOptions({
@@ -24016,7 +24016,11 @@ function handleApi(req, res) {
   if (req.method === 'GET' && p === '/api/token-stats') {
 
     if (url.searchParams.get('cacheStatus') === '1') return json(res, 200, { ok: true, cacheReady: tokenStatsCacheReady(PROFILE.dataRoot, codeBuddyFiles ? {cacheFile:path.join(DATA_DIR,'token-stats-cache.json')} : {}) });
-    const days = Math.max(1, Math.min(TOKEN_STATS_MAX_DAYS, Number(url.searchParams.get('days') || 7)));
+    const daysParam = url.searchParams.get('days') || 7;
+    const days = daysParam === 'all' || daysParam === '全部'
+      ? Math.max(1, Math.min(TOKEN_STATS_MAX_DAYS, Math.round((startOfLocalDay(new Date()).getTime() -
+          new Date(usageHistoryEarliestDay() + 'T00:00:00').getTime()) / 86400000) + 1))
+      : Math.max(1, Math.min(TOKEN_STATS_MAX_DAYS, Number(daysParam)));
     const accounts = listAccounts(DATA_DIR);
     // CodeDaddy history trees name their own owner, so its usage no longer
     // depends on the live session registry: conversations deleted in the client
@@ -24086,35 +24090,72 @@ function handleApi(req, res) {
     }
   }
 
-  // 积分历史查询：支持近 N 天（1–365）或任意 from/to 自然日区间；上一周期只读缓存不额外请求。
-  function creditStatsRange(source) {
+  // 「全部」周期起点：取本机积分日汇总缓存与 Token 统计缓存里最早的记录日期，不按年截断。
+  function usageHistoryEarliestDay(now = new Date()) {
+    const floor = startOfLocalDay(new Date(now.getTime() - 3650 * 86400000));
+    const floorKey = todayStr(floor);
+    const todayKey = todayStr(now);
+    let earliest = '';
+    const consider = (value) => {
+      const day = String(value || '');
+      if (!/^\d{4}-\d\d-\d\d$/.test(day) || day < floorKey || day > todayKey) return;
+      if (!earliest || day < earliest) earliest = day;
+    };
+    try {
+      const parsed = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'credit-stats-cache.json'), 'utf8'));
+      for (const row of parsed && Array.isArray(parsed.daily) ? parsed.daily : []) consider(row && row.date);
+    } catch (_) {}
+    try {
+      const file = codeBuddyFiles ? path.join(DATA_DIR, 'token-stats-cache.json')
+        : path.join(PROFILE.dataRoot, '.workdaddy-token-stats-cache.json');
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+      for (const item of Object.values(parsed && parsed.todayFiles || {})) {
+        for (const rec of (item && item.entries) || []) {
+          if (rec && Number.isFinite(Number(rec.timestamp))) consider(todayStr(new Date(Number(rec.timestamp))));
+        }
+      }
+    } catch (_) {}
+    return earliest || todayStr(startOfLocalDay(new Date(now.getTime() - 364 * 86400000)));
+  }
+
+  // 积分历史查询：支持近 N 天（1–3650）、全部本机历史或任意 from/to 自然日区间；上一周期只读缓存不额外请求。
+  async function creditStatsRange(source) {
     if (source && source.from && source.to) return rangeFromDates(source.from, source.to);
-    return historyRange(source && source.days !== undefined ? source.days : 7);
+    const days = source && source.days;
+    if (days === 'all' || days === '全部') {
+      // JSON 缓存滚动后 SQLite 仍保留永久请求级明细，起点必须取两者最早日期。
+      let dbEarliest = '';
+      try { dbEarliest = await CREDIT_USAGE_STORE.earliestUsageDate(); } catch (_) {}
+      const earliest = [usageHistoryEarliestDay(), dbEarliest].filter(Boolean).sort()[0] || todayStr(new Date());
+      return rangeFromDates(earliest, todayStr(new Date()));
+    }
+    return historyRange(days !== undefined ? days : 7);
   }
   if (req.method === 'GET' && p === '/api/credit-stats') {
-        try {
-      const range = creditStatsRange({
-        days: url.searchParams.get('days') || 7,
-        from: url.searchParams.get('from') || '',
-        to: url.searchParams.get('to') || '',
-      });
-      const accounts = listAccountsWithRuntimeTokenCache();
-      const activeAccounts = accounts.filter(account => !isAccountIdentityExpired(account) && account.authRejected !== true);
-      const uid = url.searchParams.get('account') || '';
-      const selected = uid ? activeAccounts.filter(a => a.uid === uid) : activeAccounts;
-      if (uid && !selected.length) return json(res, 400, { ok: false, error: '账号选择无效' });
-      if (!selected.length) return json(res, 400, { ok: false, error: '没有可查询积分的有效账号' });
-      creditHistorySync.start({ accounts: selected, days: range.days, from: range.from, to: range.to });
-      return creditHistorySync.wait().then(result => json(res, 200, { ok: true, ...result,
-        accounts: activeAccounts.map(a => ({ uid: a.uid, nickname: a.nickname || '' })) }));
-    } catch (error) { return json(res, error.status || 400, { ok: false, error: error.message }); }
+    return creditStatsRange({
+      days: url.searchParams.get('days') || 7,
+      from: url.searchParams.get('from') || '',
+      to: url.searchParams.get('to') || '',
+    }).then(range => {
+      try {
+        const accounts = listAccountsWithRuntimeTokenCache();
+        const activeAccounts = accounts.filter(account => !isAccountIdentityExpired(account) && account.authRejected !== true);
+        const uid = url.searchParams.get('account') || '';
+        const selected = uid ? activeAccounts.filter(a => a.uid === uid) : activeAccounts;
+        if (uid && !selected.length) return json(res, 400, { ok: false, error: '账号选择无效' });
+        if (!selected.length) return json(res, 400, { ok: false, error: '没有可查询积分的有效账号' });
+        creditHistorySync.start({ accounts: selected, days: range.days, from: range.from, to: range.to });
+        return creditHistorySync.wait().then(result => json(res, 200, { ok: true, ...result,
+          accounts: activeAccounts.map(a => ({ uid: a.uid, nickname: a.nickname || '' })) }));
+      } catch (error) { return json(res, error.status || 400, { ok: false, error: error.message }); }
+    }).catch(error => json(res, error.status || 400, { ok: false, error: error.message }));
   }
   if (req.method === 'GET' && p === '/api/credit-stats/sync') {
     return json(res, 200, { ok: true, job: creditHistorySync.status() });
   }
   if (req.method === 'POST' && p === '/api/credit-stats') {
         return readBody(req).then(async (body) => {
-      const range = creditStatsRange(body || {});
+      const range = await creditStatsRange(body || {});
       const detail = !!(body && body.detail === true);
       const requested = body && body.uids;
       const accounts = listAccountsWithRuntimeTokenCache();
@@ -24129,7 +24170,7 @@ function handleApi(req, res) {
       return json(res, 202, { ok: true, job: creditHistorySync.start({ accounts: selected, days: range.days, from: range.from, to: range.to, detail }),
         accounts: activeAccounts.map(a => ({ uid: a.uid, nickname: a.nickname || '' })) });
     }).catch(error => json(res, error.status || 400, { ok: false,
-      error: error.status === 409 ? '另一个积分查询正在进行 请稍后重试' : '查询参数无效 请选择 1 至 365 天或有效的日期区间' }));
+      error: error.status === 409 ? '另一个积分查询正在进行 请稍后重试' : '查询参数无效 请选择 1 至 3650 天或有效的日期区间' }));
   }
 
   // 用量洞察本地只读聚合：积分日汇总（JSON 缓存与永久 SQLite 并集）、小时分布、积分会话归属与会话/工作区目录。
@@ -24138,8 +24179,8 @@ function handleApi(req, res) {
     return (async () => {
       try {
         const now = Date.now();
-        const fromDate = startOfLocalDay(new Date(now));
-        fromDate.setDate(fromDate.getDate() - 364);
+        const fromDate = new Date(usageHistoryEarliestDay(new Date(now)) + 'T00:00:00');
+        const spanDays = Math.max(1, Math.min(3650, Math.round((startOfLocalDay(new Date(now)).getTime() - fromDate.getTime()) / 86400000) + 1));
         const fromKey = todayStr(fromDate), toKey = todayStr(new Date(now));
         const fromTime = fromDate.getTime(), toTime = now + 1;
         const accountFilter = String(url.searchParams.get('account') || '').trim();
@@ -24150,7 +24191,7 @@ function handleApi(req, res) {
         // 1) Token 维度（含 requestSessions 与分钟活跃时间线，仅内存用于积分归属，不回传给 HTTP）
         let tokenDims = { sessionBreakdown: [], hourlyBreakdown: [], requestSessions: {}, sessionCwds: {}, minuteTimeline: [] };
         try {
-          const full = await tokenStatsForRange({ days: 365, includeDimensions: true });
+          const full = await tokenStatsForRange({ days: spanDays, includeDimensions: true });
           tokenDims = {
             sessionBreakdown: full.sessionBreakdown || [],
             hourlyBreakdown: full.hourlyBreakdown || [],
@@ -24333,7 +24374,7 @@ function handleApi(req, res) {
           wantedIds,
         });
 
-        const expectedDays = Math.max(1, 365 * Math.max(1, creditUids.length));
+        const expectedDays = Math.max(1, spanDays * Math.max(1, creditUids.length));
         return json(res, 200, {
           ok: true,
           generatedAt: now,
@@ -24428,7 +24469,7 @@ function handleApi(req, res) {
       }
       if (fromDate.getTime() > now.getTime()) fail('所选周期尚未开始');
       const cappedEnd = new Date(Math.min(toDate.getTime(), now.getTime()));
-      if (now.getTime() - fromDate.getTime() > 365 * 86400000) fail('仅保留近 365 天数据 请选择更近的周期');
+      if (now.getTime() - fromDate.getTime() > 3650 * 86400000) fail('仅保留近 10 年数据 请选择更近的周期');
       const from = dayText(fromDate), to = dayText(cappedEnd);
       const partial = cappedEnd.getTime() < toDate.getTime();
       const allAccounts = listAccounts(DATA_DIR);
@@ -24481,7 +24522,7 @@ function handleApi(req, res) {
         };
       }
 
-      // ---- Token：本机 366 天缓存按区间汇总 ----
+      // ---- Token：本机缓存按区间汇总 ----
       const tokenStats = await tokenStatsForRange({ from, until: to, account: accountUid });
       const tokenTotals = tokenStats.totals || {};
       const tokenDaily = (tokenStats.daily || []).map(d => ({
@@ -24503,13 +24544,13 @@ function handleApi(req, res) {
       if (tokenStats.unattributed && Number(tokenStats.unattributed.total) > 0) {
         tokenAccounts.push({ uid: '', label: '未归属', total: Number(tokenStats.unattributed.total) || 0, calls: Number(tokenStats.unattributed.calls) || 0 });
       }
-      // 上一周期 Token 对比：仍在 366 天缓存窗口内才计算。
+      // 上一周期 Token 对比：仍在 Token 缓存窗口内才计算。
       let tokenPrevious = null;
       const midnight = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
       const spanDays = Math.round((midnight(cappedEnd).getTime() - fromDate.getTime()) / 86400000) + 1;
       const prevEndDate = new Date(fromDate); prevEndDate.setDate(prevEndDate.getDate() - 1); prevEndDate.setHours(0, 0, 0, 0);
       const prevStartDate = new Date(fromDate); prevStartDate.setDate(prevStartDate.getDate() - spanDays);
-      if (prevStartDate.getTime() >= now.getTime() - 365 * 86400000) {
+      if (prevStartDate.getTime() >= now.getTime() - TOKEN_STATS_MAX_DAYS * 86400000) {
         try {
           const prevStats = await tokenStatsForRange({ from: dayText(prevStartDate), until: dayText(prevEndDate), account: accountUid });
           const pt = prevStats.totals || {};
