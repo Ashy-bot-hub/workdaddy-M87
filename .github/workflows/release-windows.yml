@@ -1022,7 +1022,7 @@ jobs:
           }
           # 期望计数统一由 expectedReleaseAssetCounts 给出：过渡版本 26/20，普通无 delta 26/24，
           # 含 4 个 delta 30/28；--expected-count/--expected-assets 与之一致（双向校验）。
-          $expectedTotalsJson = & node -e "const m=require('./scripts/update-manifest.js');console.log(JSON.stringify(m.expectedReleaseAssetCounts({version:process.argv[1],deltaGenerated:process.argv[2]==='true'})))" $version $hasDelta
+          $expectedTotalsJson = & node -e "const m=require('./scripts/update-manifest.js');console.log(JSON.stringify(m.expectedReleaseAssetCounts({version:process.argv[1],deltaGenerated:String(process.argv[2]).toLowerCase()==='true'})))" $version $hasDelta
           if ($LASTEXITCODE -ne 0) { throw '无法计算发布资产/清单期望计数' }
           $expectedTotals = ($expectedTotalsJson | Out-String) | ConvertFrom-Json
           $countArgs = @('scripts/update-manifest.js', '--version', $version, '--expected-count')
@@ -1161,7 +1161,7 @@ jobs:
           if ($hasDelta -and $manifestDeltas -ne 4) { throw "Release $tag 含增量包但清单 delta 槽位为 $manifestDeltas 个" }
           if (-not $hasDelta -and $manifestDeltas -ne 0) { throw "Release $tag 不含增量包但清单 delta 槽位为 $manifestDeltas 个" }
           if ($hasDelta) { $expected += $deltaNames }
-          $countsJson = & node -e "const m=require('./scripts/update-manifest.js');console.log(JSON.stringify(m.expectedReleaseAssetCounts({version:process.argv[1],deltaGenerated:process.argv[2]==='true'})))" $version $hasDelta
+          $countsJson = & node -e "const m=require('./scripts/update-manifest.js');console.log(JSON.stringify(m.expectedReleaseAssetCounts({version:process.argv[1],deltaGenerated:String(process.argv[2]).toLowerCase()==='true'})))" $version $hasDelta
           if ($LASTEXITCODE -ne 0) { throw '无法计算期望发布资产数' }
           $counts = ($countsJson | Out-String) | ConvertFrom-Json
           if ($expected.Count -ne [int]$counts.assets) { throw "期望资产名单 $($expected.Count) 个与 expectedReleaseAssetCounts 的 $($counts.assets) 个不一致" }
