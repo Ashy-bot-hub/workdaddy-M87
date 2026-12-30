@@ -10441,7 +10441,15 @@ function unboundSeamlessAccountRejection(uid, signature) {
 function persistedAccountRejection(uid, signature) {
   const record = loadTokenRefreshState().accounts[String(uid || '')];
   if (!record || record.authRejected !== true || !signature) return unboundSeamlessAccountRejection(uid, signature);
-  if (record.signature === signature) return record;
+  if (record.signature === signature) {
+    // 同 mtimeMs:size 下文件内容仍可能被整体替换；有指纹时一并核对，避免误杀新链。
+    if (!record.credentialKey) return record;
+    try {
+      const currentKey = accountBackupCredentialKey(accountBackupFile(uid));
+      if (!currentKey || currentKey === record.credentialKey) return record;
+      return unboundSeamlessAccountRejection(uid, signature);
+    } catch (_) { return record; }
+  }
   // 签名变了先看是不是同一份凭据（仅 mtime/size 被宿主重写）：同指纹继续按已拒绝处理。
   if (record.credentialKey) {
     try {
@@ -10469,7 +10477,14 @@ function markAccountAuthRejected(uid, signature, reason, credentialKey) {
   }
   const accounts = loadTokenRefreshState().accounts;
   const previous = accounts[String(uid)] || {};
-  if (previous.authRejected === true && previous.signature === signature) return;
+  // 旧记录若缺凭据指纹，本次能算出指纹就只补写字段，保留原 rejectedAt/rejectedReason 与既有指纹。
+  if (previous.authRejected === true && previous.signature === signature) {
+    if (key && previous.credentialKey !== key) {
+      accounts[String(uid)] = { ...previous, credentialKey: key };
+      saveTokenRefreshState();
+    }
+    return;
+  }
   const rejectedAt = Date.now();
   accounts[String(uid)] = {
     signature,
@@ -10747,7 +10762,12 @@ function peerChainSnapshot() {
     if (!peer || peer.id === ownId) continue;
     if (peer.region && PROFILE && PROFILE.region && peer.region !== PROFILE.region) continue;
     const liveFile = liveSessionPath(peer);
-    try { if (liveFile && fs.existsSync(liveFile)) candidates.push({ profileId: peer.id, file: liveFile, live: true }); } catch (_) {}
+    try {
+      if (liveFile && fs.existsSync(liveFile)
+        && !(typeof isLogoutMarkerActive === 'function' && isLogoutMarkerActive(liveFile))) {
+        candidates.push({ profileId: peer.id, file: liveFile, live: true });
+      }
+    } catch (_) {}
     const accountsDir = profileAccountsDir(peer);
     if (accountsDir) {
       let names = [];
@@ -10767,7 +10787,10 @@ function peerChainSnapshot() {
       } catch (_) {}
       try {
         const shared = typeof readCodeBuddyOfficialSharedAuth === 'function' ? readCodeBuddyOfficialSharedAuth(peer) : null;
-        if (shared && shared.file && fs.existsSync(shared.file)) candidates.push({ profileId: peer.id, file: shared.file, live: true, requireDomain: true });
+        if (shared && shared.file && fs.existsSync(shared.file)
+          && !(typeof isLogoutMarkerActive === 'function' && isLogoutMarkerActive(shared.file))) {
+          candidates.push({ profileId: peer.id, file: shared.file, live: true, requireDomain: true });
+        }
       } catch (_) {}
     }
   }
@@ -10996,18 +11019,41 @@ function repairFlatCredentialFile(file) {
     // 都会因此触发一次 immediate 刷新，清理反而可能制造两个认证源并发换发。把 lastRefreshTime
     // 刷成当前时间（accessToken 剩余充足时才做），让两边的 30 秒 success-cooldown 拦下这次
     // 立即刷新；凭据原样保留，按原信封模板重新封装。
-    try {
-      const session = wdCompatDecryptAuthJson(JSON.parse(text));
-      const auth = session && session.auth && typeof session.auth === 'object' ? session.auth : null;
-      const now = Date.now();
-      if (auth && Number(auth.expiresAt || 0) - now > 24 * 3600 * 1000
-        && !(Number(auth.lastRefreshTime || 0) > 0 && now - Number(auth.lastRefreshTime) < 10000)
-        && typeof wdCompatEncryptAuthJson === 'function') {
-        auth.lastRefreshTime = now;
-        stripFlatCredentialFields(session);
-        output = wdCompatEncryptAuthJson(session, raw);
-      }
-    } catch (_) {}
+      try {
+        const session = wdCompatDecryptAuthJson(JSON.parse(text));
+        const auth = session && session.auth && typeof session.auth === 'object' ? session.auth : null;
+        const now = Date.now();
+        // 若备份里已是另一条链（daemon 刚换发成功），把这份旧链的 lastRefreshTime 刷成当前
+        // 时间会污染时间戳单调性，后续新鲜度比较会把旧链当成新链回写，下次换发必然 401 revoked。
+        let backupDifferentChain = false;
+        try {
+          const accountOf = (value) => value && value.account
+            ? (typeof accountIdentity === 'function' ? accountIdentity(value.account) : value.account.uid)
+            : '';
+          const uid = accountOf(session) || accountOf(raw) || '';
+          if (uid && typeof accountBackupFile === 'function' && typeof accountCredentialKeyFromAuth === 'function') {
+            const backupPath = accountBackupFile(uid);
+            if (fs.existsSync(backupPath)) {
+              const backupRaw = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+              const backupSession = typeof wdCompatDecryptAuthJson === 'function' ? wdCompatDecryptAuthJson(backupRaw) : backupRaw;
+              const backupKey = accountCredentialKeyFromAuth(backupSession && backupSession.auth);
+              const backupUid = accountOf(backupSession) || accountOf(backupRaw);
+              // 备份存在却解不出指纹、或属于其它账号时一律视作「不可证明同链」，禁止刷高旧链时间。
+              backupDifferentChain = !backupKey || !!(backupUid && backupUid !== uid)
+                || backupKey !== accountCredentialKeyFromAuth(auth);
+            }
+          }
+        } catch (_) {
+          backupDifferentChain = true;
+        }
+        if (auth && !backupDifferentChain && Number(auth.expiresAt || 0) - now > 24 * 3600 * 1000
+          && !(Number(auth.lastRefreshTime || 0) > 0 && now - Number(auth.lastRefreshTime) < 10000)
+          && typeof wdCompatEncryptAuthJson === 'function') {
+          auth.lastRefreshTime = now;
+          stripFlatCredentialFields(session);
+          output = wdCompatEncryptAuthJson(session, raw);
+        }
+      } catch (_) {}
   } else {
     let session = raw;
     try {
@@ -11540,31 +11586,47 @@ function syncOfficialSharedPeerSession(uid, sourceFile) {
  * 锁文件放在共享数据根目录，过期锁按 20 秒接管，避免进程崩溃后永久锁死。
  */
 const ACCOUNT_CHAIN_LOCK_TTL_MS = 20 * 1000;
+const activeChainLocks = new Map();
 
 function accountChainLockPath(uid) {
   return path.join(sharedDataDir(), 'account-chain-locks', String(uid) + '.lock');
 }
 
-function acquireAccountChainLock(uid) {
+function writeAccountChainLock(file, tokenOut) {
+  const token = `${process.pid}:${Date.now().toString(36)}:${Math.random().toString(36).slice(2)}`;
+  fs.writeFileSync(file, token, { mode: 0o600, flag: 'wx' });
+  activeChainLocks.set(file, token);
+  if (tokenOut && typeof tokenOut === 'object') tokenOut.value = token;
+  return file;
+}
+
+function acquireAccountChainLock(uid, tokenOut) {
   const file = accountChainLockPath(uid);
-  const write = () => {
-    fs.writeFileSync(file, String(process.pid), { mode: 0o600, flag: 'wx' });
-    return file;
-  };
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    return write();
+    return writeAccountChainLock(file, tokenOut);
   } catch (_) {
     let stale = false;
     try { stale = Date.now() - fs.statSync(file).mtimeMs > ACCOUNT_CHAIN_LOCK_TTL_MS; } catch (_) { stale = true; }
     if (!stale) return '';
     try { fs.unlinkSync(file); } catch (_) {}
-    try { return write(); } catch (_) { return ''; }
+    try { return writeAccountChainLock(file, tokenOut); } catch (_) { return ''; }
   }
 }
 
-function releaseAccountChainLock(file) {
+function releaseAccountChainLock(file, token) {
   if (!file) return;
+  const expected = token || activeChainLocks.get(file);
+  if (token) {
+    if (activeChainLocks.get(file) === token) activeChainLocks.delete(file);
+  } else {
+    activeChainLocks.delete(file);
+  }
+  if (!expected) return;
+  let content = '';
+  try { content = fs.readFileSync(file, 'utf8'); } catch (_) { return; }
+  // 锁过期被另一进程或同进程另一 worker 接管后，不能把对方的锁当成自己的删掉。
+  if (content !== expected) return;
   try { fs.unlinkSync(file); } catch (_) {}
 }
 /* [account-live-chain] end */
@@ -11939,7 +12001,8 @@ async function performAccountTokenRefresh(uid, options) {
     }
   }
   // 换发会让旧 refresh token 立刻失效，所以同一账号在同一时刻只允许一个产品的 daemon 换发。
-  const chainLock = acquireAccountChainLock(uid);
+  const chainLockToken = { value: '' };
+  const chainLock = acquireAccountChainLock(uid, chainLockToken);
   if (!chainLock) {
     log(`[token-refresh] 账号 ${uid} 正在由另一个进程换发 本轮跳过`);
     return { root, skipped: true, reason: 'chain-locked' };
@@ -11971,6 +12034,12 @@ async function performAccountTokenRefresh(uid, options) {
     if (!currentSignature || currentSignature !== sourceSignature) {
       return { root, skipped: true, reason: 'source-changed' };
     }
+    // 等锁期间另一入口可能已把这份凭据判为已吊销；拿锁后必须复检，
+    // 否则会重放服务端已作废的 refresh token 并触发账号级复用检测。
+    const rejectionAfterLock = persistedAccountRejection(uid, currentSignature);
+    if (rejectionAfterLock) {
+      return { root, skipped: true, rejected: true, reason: 'auth-rejected' };
+    }
     const foreignAfterLock = typeof foreignChainOwner === 'function' ? foreignChainOwner(root, uid) : null;
     if (foreignAfterLock) {
       log(`[token-refresh] 账号 ${uid} 的刷新链同时在 ${foreignAfterLock.profileId} 持有 本产品副本不再换发 请重新登录`);
@@ -11979,7 +12048,7 @@ async function performAccountTokenRefresh(uid, options) {
     const result = await refreshAuthToken(auth, { apiHost: PROFILE.tokenRefreshApiHost || PROFILE.apiHost, fetchImpl: globalThis.fetch, now, userAgent: 'WorkDaddy/' + DAEMON_VERSION });
     if (!result.ok) {
       log(`[token-refresh] 账号 ${uid} 刷新失败: ${redactDiagnosticText(result.error, 300)}`);
-      if (isAuthRejectedError(result.error)) {
+      if (isAuthRejectedError(result.error, result.status, result.code)) {
         markAccountAuthRejected(uid, sourceSignature, result.error, typeof accountCredentialKeyFromAuth === 'function' ? accountCredentialKeyFromAuth(auth) : '');
       } else {
         recordAccountTokenRefreshFailure(uid, sourceSignature, result.error);
@@ -12007,7 +12076,7 @@ async function performAccountTokenRefresh(uid, options) {
     }
     return saved;
   } finally {
-    releaseAccountChainLock(chainLock);
+    releaseAccountChainLock(chainLock, chainLockToken.value);
   }
 }
 
@@ -12073,6 +12142,28 @@ async function refreshAllAccountTokensOnPanelOpen() {
  * 绝不再重试——重放死 refresh token 会触发账号级复用检测，连坐吊销其它产品正在用的会话。
  */
 const ACCOUNT_TOKEN_KEEPALIVE_INTERVAL_MS = 6 * 3600 * 1000;
+const ACCOUNT_TOKEN_KEEPALIVE_STATE_FILE = 'token-keepalive-state.json';
+function readPersistedKeepaliveState(dataDir) {
+  try {
+    if (typeof fs === 'undefined' || !dataDir) return null;
+    const parsed = JSON.parse(fs.readFileSync(path.join(dataDir, ACCOUNT_TOKEN_KEEPALIVE_STATE_FILE), 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (_) { return null; }
+}
+function writePersistedKeepaliveState(dataDir, state) {
+  try {
+    if (typeof fs === 'undefined' || !dataDir || !state) return;
+    const pid = typeof process !== 'undefined' ? process.pid : '0';
+    const tmp = path.join(dataDir, ACCOUNT_TOKEN_KEEPALIVE_STATE_FILE + '.tmp.' + pid + '.' + Math.random().toString(36).slice(2));
+    fs.writeFileSync(tmp, JSON.stringify({
+      profile: PROFILE && PROFILE.id ? PROFILE.id : '',
+      lastRunAt: Number(state.lastRunAt) || 0,
+      failures: Number(state.failures) || 0,
+      nextRunAt: Number(state.nextRunAt) || 0,
+    }), { mode: 0o600 });
+    fs.renameSync(tmp, path.join(dataDir, ACCOUNT_TOKEN_KEEPALIVE_STATE_FILE));
+  } catch (_) {}
+}
 let accountTokenKeepaliveState = { lastRunAt: 0, lastResult: null, failures: 0, nextRunAt: 0 };
 let accountTokenKeepaliveRetryTimer = null;
 function scheduleAccountTokenKeepaliveRetry(failures) {
@@ -12087,6 +12178,24 @@ function scheduleAccountTokenKeepaliveRetry(failures) {
 }
 async function runAccountTokenKeepalive(reason) {
   if (PROFILE.capabilities.accounts === false) return null;
+  // daemon 被看门狗重启后内存状态清零：按落盘时间跳过重复的 startup 保活，
+  // 避免反复重启时每 20 秒就多跑一轮全账号检查、放大并发换发窗口。
+  // 失败后的内存退避定时器同样会随重启丢失，因此按落盘 nextRunAt 恢复退避，不压制重试。
+  if (reason === 'startup') {
+    const persisted = readPersistedKeepaliveState(DATA_DIR);
+    const profileMatches = !persisted || !persisted.profile || !PROFILE || !PROFILE.id || persisted.profile === PROFILE.id;
+    if (profileMatches && persisted) {
+      const lastRunAt = Number(persisted.lastRunAt) || 0;
+      const failures = Number(persisted.failures) || 0;
+      const nextRunAt = Number(persisted.nextRunAt) || 0;
+      if (failures > 0) {
+        if (nextRunAt > Date.now()) return null;
+      } else if (lastRunAt > 0 && Date.now() - lastRunAt < ACCOUNT_TOKEN_KEEPALIVE_INTERVAL_MS) {
+        log('[token-refresh] 每日保活(startup) 距上次检查不足 6 小时 跳过');
+        return null;
+      }
+    }
+  }
   try {
     const result = await refreshAllAccountTokensOnPanelOpen();
     const failures = Number(result.failed) || 0;
@@ -12099,6 +12208,7 @@ async function runAccountTokenKeepalive(reason) {
     };
     log(`[token-refresh] 每日保活(${reason}): total=${result.total} refreshed=${result.refreshed} skipped=${result.skipped} rejected=${Number(result.rejected) || 0} failed=${result.failed}`);
     if (failures > 0) scheduleAccountTokenKeepaliveRetry(accountTokenKeepaliveState.failures);
+    writePersistedKeepaliveState(DATA_DIR, accountTokenKeepaliveState);
     return result;
   } catch (error) {
     accountTokenKeepaliveState = {
@@ -12109,6 +12219,7 @@ async function runAccountTokenKeepalive(reason) {
     };
     log(`[token-refresh] 每日保活(${reason})失败: ${accountTokenKeepaliveState.lastResult.error}`);
     scheduleAccountTokenKeepaliveRetry(accountTokenKeepaliveState.failures);
+    writePersistedKeepaliveState(DATA_DIR, accountTokenKeepaliveState);
     return null;
   }
 }

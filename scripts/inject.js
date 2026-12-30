@@ -4327,7 +4327,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     'DOM 元素检查器': 'DOM element inspector', '复制元素': 'Copy element', '关闭元素检查器': 'Close element inspector', '已复制元素': 'Element copied', '未找到可检查元素': 'No inspectable element found', '检查失败 ': 'Inspection failed: ', '拾取模式 移动鼠标高亮元素 点击选中 Esc 退出': 'Pick mode: move to highlight an element, click to select (Esc to exit)',
     '到期时间': 'Expiry', '剩余': 'Remaining', '剩余时间计算中': 'Calculating remaining time', '积分': 'Credits', '积分节点': 'Credit node', '积分查询超时': 'Credit query timed out', '个人版': 'Personal', '企业': 'Enterprise', '基础用量': 'Base usage', '赠送与加量包': 'Gift & bonus packs', '其他积分': 'Other credits', '即将过期': 'Expiring soon', '已过期': 'Expired',
     '积分未查询': 'Credits not queried', '上次查询 ': 'Last checked: ', '刷新积分': 'Refresh credits', '刷新失败': 'Refresh failed',
-    '复制账号': 'Copy account', '身份已失效 复制账号后用 登录新账号 重新授权': 'Sign-in expired. Copy the account, then use Sign in to a new account to authorize it again',
+    '复制账号': 'Copy account', '身份已失效 可重新登录该账号恢复': 'Sign-in expired. Sign in to this account again to restore it',
+    '重新登录该账号': 'Sign in to this account again', '原账号仍保留在列表中 失效账号需重新登录恢复': 'Existing accounts stay in the list. Expired accounts need to sign in again',
+    '请在客户端登录 {name} 恢复该账号 原账号仍保留在列表中': 'Sign in to {name} in the client to restore this account. Existing accounts stay in the list',
+    '客户端已重启到登录页 请在客户端完成登录 新账号会自动加入账号列表并成为当前账号 原账号仍保留 失效账号需重新登录恢复': 'The client restarted to the sign-in page. Sign in there. The new account joins the list and becomes active. Existing accounts stay in the list. Expired accounts need to sign in again',
+    '{name} 未恢复 请重新登录该账号': '{name} was not restored. Please sign in to that account again',
     '已复制账号 请点 登录新账号 用该账号重新授权': 'Account copied. Use Sign in to a new account to authorize it again',
     '复制失败 请手动记下账号': 'Copy failed. Write the account down manually',
     '账号切换': 'Account switch', '切换账号': 'Switch account', '读取账号中': 'Loading accounts…', '暂无已备份账号': 'No backed-up accounts yet',
@@ -40246,7 +40250,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (mask && mask.parentNode) mask.parentNode.removeChild(mask);
     }
 
-    function openLoginChoice() {
+    function openLoginChoice(options) {
+      var reloginOptions = options || {};
       closeLoginModal(panel && panel.querySelector('#wbs-login-modal'));
       var mask = document.createElement('div');
       mask.className = 'wbs-panel-modal-mask';
@@ -40254,14 +40259,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       // 独立应用无法注入宿主 登录统一走宿主登录页 只保留一个登录方式 用二次确认说明流程与效果
       if (WDD_STANDALONE) {
         var clientName = CAPS.clientName || 'WorkBuddy';
+        var reloginTip = reloginOptions.name
+          ? '<p>请在客户端登录 ' + esc(reloginOptions.name) + ' 恢复该账号 原账号仍保留在列表中</p>'
+          : '<p>原账号仍保留在列表中 失效账号需重新登录恢复</p>';
         mask.innerHTML =
           '<div class="wbs-login-modal" role="dialog" aria-modal="true" aria-labelledby="wbs-login-modal-title">' +
-          '<div class="wbs-login-modal-title" id="wbs-login-modal-title">登录新账号</div>' +
+          '<div class="wbs-login-modal-title" id="wbs-login-modal-title">' + (reloginOptions.name ? '重新登录该账号' : '登录新账号') + '</div>' +
           '<div class="wbs-login-body" id="wbs-login-body">' +
           '<div class="wbs-login-standalone-desc">' +
           '<p>确认后会重启 ' + clientName + ' 并进入登录页 当前账号的登录态会先备份 不会过期</p>' +
           '<p>在 ' + clientName + ' 中完成登录后 新账号会自动加入账号列表并成为当前账号</p>' +
-          '<p>原账号仍保留在列表中 可随时在账号卡片上点切换切回</p>' +
+          reloginTip +
           '</div></div>' +
           '<div class="wbs-modal-actions"><button class="wbs-modal-btn" type="button" id="wbs-login-cancel">取消</button>' +
           '<button class="wbs-modal-btn wbs-modal-ok" type="button" id="wbs-login-confirm">确认登录</button></div>' +
@@ -40274,7 +40282,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           if (this.disabled) return;
           this.disabled = true;
           this.textContent = '处理中';
-          startSeamlessLogin(mask, standaloneLoginBody);
+          startSeamlessLogin(mask, standaloneLoginBody, reloginOptions);
         });
         return;
       }
@@ -40318,7 +40326,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         var selected = body.querySelector('input[name="wbs-login-way"]:checked');
         if (!selected || confirmBtn.disabled) return;
         if (selected.value === 'seamless') {
-          startSeamlessLogin(mask, body);
+          startSeamlessLogin(mask, body, reloginOptions);
           return;
         }
         confirmBtn.disabled = true;
@@ -40337,6 +40345,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     function startSeamlessLogin(mask, body) {
+      var reloginOptions = arguments[2] || {};
+      var expectedUid = reloginOptions.uid ? String(reloginOptions.uid) : '';
+      var expectedName = reloginOptions.name ? String(reloginOptions.name) : '';
       var pollTimer = null;
       var cancelled = false;
       var loginId = '';
@@ -40391,7 +40402,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           }
           waitingText = loginPage
             ? (WDD_STANDALONE
-              ? '客户端已重启到登录页 请在客户端完成登录 新账号会自动加入账号列表并成为当前账号 原账号仍保留可随时切回'
+              ? '客户端已重启到登录页 请在客户端完成登录 新账号会自动加入账号列表并成为当前账号 原账号仍保留 失效账号需重新登录恢复'
               : '客户端已重启到登录页 请在客户端扫码登录 新账号登录后会自动加入账号列表')
             : '已在系统浏览器打开授权页 扫码确认后新账号会加入账号列表';
           // 登录页方式的发起请求立即返回 客户端还在后台退出并重新打开 先提示重启中 就绪后由轮询切换成登录页提示
@@ -40418,6 +40429,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
                   toast(WDD_STANDALONE ? ('已登录 ' + addedName + ' 已加入账号列表并成为当前账号') : ('已登录 ' + addedName + ' 已加入账号列表'), false, root);
                   if (typeof refreshSessionsSilently === 'function') refreshSessionsSilently();
                   setBuildTimeout(refresh, 300);
+                  if (expectedUid && uid !== expectedUid) {
+                    toast((expectedName || expectedUid) + ' 未恢复 请重新登录该账号', false, root);
+                  }
                 } else {
                   setStatus(p.error || '登录失败 请关闭后重试');
                 }
@@ -46191,22 +46205,24 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         var checkinBadge = checkinBadgeHtml(a);
         // 认证无效/模型限流统一由健康徽标展示，避免同一状态出现多个重复标签。
         // 身份失效的账号切不过去：死凭据写进宿主会被立刻清空，还会顶掉当前正在用的账号。
-        // 这里改成复制按钮，复制账号后用「登录新账号」重新授权，登录才会新建一条链。
+        // 这里提供重新登录入口与复制按钮，重新登录才会新建一条带设备绑定的链。
         var expired = isIdentityExpired(a) || a.creditExpired;
         var needsRelogin = a.authValid === false || a.authRejected === true;
         var deadAccount = needsRelogin || expired;
         var switchLabel = deadAccount
-          ? '身份已失效 复制账号后用 登录新账号 重新授权'
+          ? '身份已失效 可重新登录该账号恢复'
           : '切换';
         var copyValue = String(a.phone || a.uin || a.nickname || a.uid || '');
+        var reloginButton = '<button class="wbs-icon-btn wbs-acc-relogin" type="button" title="重新登录该账号" data-uid="' + escAttr(a.uid) + '" data-name="' + escAttr(accountDisplayName(a, state.mask)) + '">' + SWITCH_SVG + '</button>';
         var switchButton = deadAccount
-          ? '<button class="wbs-icon-btn wbs-acc-copy" type="button" title="复制账号" data-copy="' + escAttr(copyValue) + '">' + MODEL_COPY_SVG + '</button>'
+          ? reloginButton +
+            '<button class="wbs-icon-btn wbs-acc-copy" type="button" title="复制账号" data-copy="' + escAttr(copyValue) + '">' + MODEL_COPY_SVG + '</button>'
           : '<button class="wbs-icon-btn wbs-acc-switch" type="button" title="' + switchLabel + '" data-uid="' + escAttr(a.uid) + '" data-name="' + escAttr(accountDisplayName(a, state.mask)) + '" data-relogin="' + (needsRelogin ? '1' : '0') + '">' + SWITCH_SVG + '</button>';
         var ops = (isCur
-          ? ''
+          ? (deadAccount ? reloginButton : '')
           : switchButton +
             '<button class="wbs-icon-btn wbs-del" type="button" title="删除" data-uid="' + escAttr(a.uid) + '" data-name="' + escAttr(accountDisplayName(a, state.mask)) + '">' + TRASH_SVG + '</button>');
-        ops = '<div class="wbs-ops"' + (isCur ? ' hidden' : '') + '>' + ops + '</div>';
+        ops = '<div class="wbs-ops"' + (isCur && !deadAccount ? ' hidden' : '') + '>' + ops + '</div>';
         // 国际版没有手机号：用 UIN（账号唯一数字标识）替代展示；国内版仍显示手机。
         // 两种标签都放在摘要行的同一位置，靠 accountMetaCellsHtml 统一生成。
         var rawName = a.nickname || '(未命名)';
