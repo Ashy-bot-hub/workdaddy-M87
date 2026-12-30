@@ -5587,6 +5587,24 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   var USAGE_REFRESH_ICON =
     '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     '<path d="M20.5 12a8.5 8.5 0 1 1-2.3-5.8"/><path d="M20.5 4.5V9H16"/></svg>';
+  // 二级界面统一返回按钮：嵌入模式显示叉号关闭，独立应用整页模式显示左上角返回箭头
+  var WBS_SUB_BACK_ICON =
+    '<svg class="wbs-sub-arrow" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2 5.2 8l4.8 4.8"/></svg>';
+  var WBS_SUB_CLOSE_ICON =
+    '<svg class="wbs-sub-close" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+  function wbsSubBackButton(attrs, extraClass) {
+    var label = wbsTranslateString('关闭', WBS_LANGUAGE);
+    return '<button class="wbs-sub-back' + (extraClass ? ' ' + extraClass : '') + '" type="button" ' + (attrs || '') + ' title="' + label + '" aria-label="' + label + '">' + WBS_SUB_BACK_ICON + WBS_SUB_CLOSE_ICON + '</button>';
+  }
+  function wbsSubBackApply(scope) {
+    if (!scope || !document.body || document.body.getAttribute('data-wdd-standalone') !== '1') return;
+    var label = wbsTranslateString('返回面板', WBS_LANGUAGE);
+    var buttons = scope.querySelectorAll ? scope.querySelectorAll('.wbs-sub-back') : [];
+    for (var i = 0; i < buttons.length; i++) {
+      buttons[i].setAttribute('title', label);
+      buttons[i].setAttribute('aria-label', label);
+    }
+  }
   // 脱敏小眼睛：睁眼 = 明文可见（点击后隐藏）；闭眼（斜线） = 已脱敏（点击后显示明文）
   var EYE_SVG =
     '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -23871,9 +23889,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       mask.innerHTML = '<div class="wbs-modal wbs-token-stats-modal" role="dialog" aria-modal="true" aria-labelledby="wbs-token-stats-title">' +
         '<div class="wbs-usage-header"><div class="wbs-usage-header-inner"><div class="wbs-token-stats-head">' +
         '<div class="wbs-usage-head-left">' +
-        '<button class="wbs-usage-back" type="button" data-token-close title="关闭" aria-label="关闭">' +
-        '<svg class="us-icon-back" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2 5.2 8l4.8 4.8"/></svg>' +
-        '<svg class="us-icon-close" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>' +
+        wbsSubBackButton('data-token-close') +
         '<div class="wbs-modal-title" id="wbs-token-stats-title">用量统计</div></div>' +
         '<div class="wbs-usage-head-actions"><button class="wbs-usage-export-btn" type="button" data-usage-export title="导出交互用量看板" aria-label="导出交互用量看板"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.5"/><path d="M4.8 7.4 8 10.6l3.2-3.2"/><path d="M2.8 13.2h10.4"/></svg><span>导出</span></button>' +
         '<button class="wbs-icon-btn wbs-usage-refresh" type="button" data-usage-refresh title="刷新统计" aria-label="刷新统计">' + USAGE_REFRESH_ICON + '</button></div></div>' +
@@ -23888,14 +23904,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         '<div class="wbs-token-source-note">Token 用量仅统计本机记录 在不同电脑上查看的数据可能不一致</div></div>' +
         '<div data-usage-pane="credit">' +
         '<div data-credit-result role="status" class="wbs-credit-stats-note" hidden></div>' +
-        '<div class="wbs-credit-query-content"><div class="wbs-credit-stats-body wbs-token-stats-body"></div><div class="wbs-credit-sync-overlay" hidden><div class="wbs-credit-sync-progress" role="status" aria-live="polite"><strong>正在查询积分用量</strong><span data-credit-progress-copy>正在连接</span><progress data-credit-progress max="100" value="0" aria-label="积分查询进度"></progress><span data-credit-progress-detail></span></div></div></div></div></div></div>';
+        '<div class="wbs-credit-query-content"><div class="wbs-credit-stats-body wbs-token-stats-body"></div><div class="wbs-credit-sync-overlay" hidden><div class="wbs-credit-sync-progress" role="status" aria-live="polite"><div class="wbs-credit-sync-spinner" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle></svg></div><strong>正在查询积分用量</strong><span data-credit-progress-copy>正在连接</span><progress data-credit-progress max="100" value="0" aria-label="积分查询进度"></progress><span data-credit-progress-detail></span></div></div></div></div></div></div>';
       root.appendChild(mask);
+      wbsSubBackApply(mask);
       var standaloneUsageView = !!(document.body && document.body.getAttribute('data-wdd-standalone') === '1');
       var backButton = mask.querySelector('[data-token-close]');
-      if (standaloneUsageView && backButton) {
-        backButton.setAttribute('title', '返回面板');
-        backButton.setAttribute('aria-label', '返回面板');
-      }
       function syncUsageColorScheme() {
         if (typeof usageThemeDark === 'function') mask.classList.toggle('wbs-us-dark', !!usageThemeDark());
       }
@@ -26666,9 +26679,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       function showAutomationDiscoveryGuide() {
         var mask = document.createElement('div'); mask.id = 'wbs-auto-discovery-guide'; mask.className = 'wbs-modal-mask wbs-usage-modal-mask wbs-auto-dialog-mask';
-        mask.innerHTML = '<div class="wbs-modal wbs-auto-guide-modal" role="dialog" aria-modal="true" aria-labelledby="wbs-auto-guide-title"><div class="wbs-auto-modal-head"><div class="wbs-modal-title" id="wbs-auto-guide-title">提交公开任务</div><button class="wbs-auto-modal-close" type="button" data-auto-close title="关闭" aria-label="关闭"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3 3 13"/></svg></button></div><div class="wbs-auto-guide-body"><p>收录 GitHub 和 Gitee 公开仓库 参考 <button type="button" class="wbs-auto-textbtn" data-auto-discovery-example>M87shaonv/workdaddy-M87</button> </p><p>将任务 JSON 放在 tasks/ 目录 并在仓库描述中加入 WorkDaddyAutomationRepository </p></div><div class="wbs-modal-actions"><button class="wbs-modal-btn wbs-modal-ok" type="button" data-auto-discovery-example>查看示例仓库</button></div></div>';
+        mask.innerHTML = '<div class="wbs-modal wbs-auto-guide-modal" role="dialog" aria-modal="true" aria-labelledby="wbs-auto-guide-title"><div class="wbs-auto-modal-head">' + wbsSubBackButton('data-auto-close') + '<div class="wbs-modal-title" id="wbs-auto-guide-title">提交公开任务</div></div><div class="wbs-auto-guide-body"><p>收录 GitHub 和 Gitee 公开仓库 参考 <button type="button" class="wbs-auto-textbtn" data-auto-discovery-example>M87shaonv/workdaddy-M87</button> </p><p>将任务 JSON 放在 tasks/ 目录 并在仓库描述中加入 WorkDaddyAutomationRepository </p></div><div class="wbs-modal-actions"><button class="wbs-modal-btn wbs-modal-ok" type="button" data-auto-discovery-example>查看示例仓库</button></div></div>';
         mask.querySelector('.wbs-auto-guide-body').innerHTML = '<p>收录 GitHub 和 Gitee 公开仓库 参考 <button type="button" class="wbs-auto-textbtn" data-auto-discovery-example>M87shaonv/workdaddy-M87</button> </p><ol><li>克隆示例仓库 <code>git clone https://github.com/M87shaonv/workdaddy-M87.git</code></li><li>删除 <code>tasks/</code> 目录中不需要的示例任务 </li><li>把你的自动化任务 JSON 放进 <code>tasks/</code> 目录 </li><li>提交改动并推送到 GitHub 或 Gitee </li><li>在仓库简介中加入关键词 <code>WorkDaddyAutomationRepository</code> </li></ol>';
         mountAutomationModal(mask);
+        wbsSubBackApply(mask);
         mask.addEventListener('click', function (event) {
           if (!event.target.closest || !event.target.closest('[data-auto-discovery-example]')) return;
           api('/api/open-url', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: 'https://github.com/M87shaonv/workdaddy-M87' }) }).catch(function (error) { toast(error.message || '无法打开仓库', true, root); });
@@ -26677,9 +26691,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       function showAutomationDiscovery() {
         closePanelModal(root.querySelector('#wbs-auto-discovery-mask'));
         var mask = document.createElement('div'); mask.id = 'wbs-auto-discovery-mask'; mask.className = 'wbs-modal-mask wbs-usage-modal-mask wbs-auto-dialog-mask';
-        mask.innerHTML = '<div class="wbs-modal wbs-token-stats-modal wbs-auto-discovery-modal" role="dialog" aria-modal="true" aria-labelledby="wbs-auto-discovery-title"><div class="wbs-usage-header wbs-auto-discovery-header"><div class="wbs-auto-modal-head"><div><div class="wbs-modal-title" id="wbs-auto-discovery-title">发现更多自动化任务</div><div class="wbs-auto-discovery-note">这些任务来自互联网公开仓库 均为第三方内容 与 ' + WBS_BRAND + ' 无归属关系 导入后默认停用 请先安全评估再启用</div><div class="wbs-auto-discovery-note wbs-auto-discovery-status" hidden>部分来源暂时无法访问 当前显示上次缓存的结果</div></div><div class="wbs-auto-discovery-head-actions"><button class="wbs-auto-textbtn" type="button" data-auto-discovery-guide>我也要出现在这里</button><button class="wbs-auto-modal-close" type="button" data-auto-close title="关闭" aria-label="关闭"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3 3 13"/></svg></button></div></div><div class="wbs-auto-discovery-toolbar"><input class="wbs-auto-discovery-search" type="search" maxlength="120" aria-label="搜索任务名称" placeholder="搜索任务名称"><button class="wbs-auto-discovery-filter" type="button" data-auto-discovery-filter="favorites" aria-pressed="false">我的收藏</button></div></div><div class="wbs-usage-scroll wbs-auto-discovery-list"></div><div class="wbs-modal-actions wbs-auto-discovery-footer"><span class="wbs-auto-discovery-total" role="status"></span></div></div>';
+        mask.innerHTML = '<div class="wbs-modal wbs-token-stats-modal wbs-auto-discovery-modal" role="dialog" aria-modal="true" aria-labelledby="wbs-auto-discovery-title"><div class="wbs-usage-header wbs-auto-discovery-header"><div class="wbs-auto-modal-head">' + wbsSubBackButton('data-auto-close') + '<div><div class="wbs-modal-title" id="wbs-auto-discovery-title">发现更多自动化任务</div><div class="wbs-auto-discovery-note">这些任务来自互联网公开仓库 均为第三方内容 与 ' + WBS_BRAND + ' 无归属关系 导入后默认停用 请先安全评估再启用</div><div class="wbs-auto-discovery-note wbs-auto-discovery-status" hidden>部分来源暂时无法访问 当前显示上次缓存的结果</div></div><div class="wbs-auto-discovery-head-actions"><button class="wbs-auto-textbtn" type="button" data-auto-discovery-guide>我也要出现在这里</button></div></div><div class="wbs-auto-discovery-toolbar"><input class="wbs-auto-discovery-search" type="search" maxlength="120" aria-label="搜索任务名称" placeholder="搜索任务名称"><button class="wbs-auto-discovery-filter" type="button" data-auto-discovery-filter="favorites" aria-pressed="false">我的收藏</button></div></div><div class="wbs-usage-scroll wbs-auto-discovery-list"></div><div class="wbs-modal-actions wbs-auto-discovery-footer"><span class="wbs-auto-discovery-total" role="status"></span></div></div>';
         mask.querySelector('.wbs-auto-discovery-status').hidden = !(automationState.discovery && automationState.discovery.stale);
         mountAutomationModal(mask);
+        wbsSubBackApply(mask);
         renderAutomationDiscovery(mask);
         var search = mask.querySelector('.wbs-auto-discovery-search');
         search.addEventListener('input', function () { renderAutomationDiscovery(mask); mask.querySelector('.wbs-auto-discovery-list').scrollTop = 0; });
@@ -31361,14 +31376,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       mask.innerHTML =
         '<div class="wbs-modal wbs-conn-modal" role="dialog" aria-modal="true" aria-labelledby="wbs-conn-title">' +
         '<div class="wbs-conn-head">' +
+        wbsSubBackButton('id="wbs-conn-x"') +
         '<div class="wbs-conn-heading">' +
         '<div class="wbs-conn-titlerow"><span class="wbs-conn-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="6" r="2.4"/><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="12" r="2.4"/><path d="M8 7.2c4 1 5.6 2.6 7.6 4.2M8 16.8c4-1 5.6-2.6 7.6-4.2"/></svg></span><div class="wbs-modal-title" id="wbs-conn-title">会话连接图</div>' +
         '<span class="wbs-conn-ro" id="wbs-conn-ro" hidden>只读</span></div>' +
         '<div class="wbs-conn-sub">会话和工作区与账号的连接</div>' +
         '</div>' +
-        '<button class="wbs-conn-x" type="button" id="wbs-conn-x" title="关闭" aria-label="关闭">' +
-        '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>' +
-        '</button>' +
         '</div>' +
         '<div class="wbs-conn-hint">' +
         '<span id="wbs-conn-hint-text">点账号和会话或工作区连线 左键拖动框选 右键拖动平移</span><span class="wbs-conn-sep" id="wbs-conn-hint-sep"></span><span id="wbs-conn-hint-text2">点连线选中连接 再断开连接</span>' +
@@ -31397,6 +31410,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         '<div class="wbs-conn-foot" id="wbs-conn-foot"></div>' +
         '</div>';
       document.body.appendChild(mask);
+      wbsSubBackApply(mask);
       mask.addEventListener('pointerdown', function (event) { if (event.target === mask) closeConnGraph(); });
       // 这个窗口只用来读连接关系：右键菜单、选区、复制一律不出现。拖动视图时先按在
       // 文字上会拉出一段选区，重画后消失，看着像「选中了一下又没了」，所以直接掐掉。
@@ -49251,7 +49265,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // 宿主的复制工具条。搜索框仍照常选字。
     '.wbs-conn-mask,.wbs-conn-mask *{user-select:none;-webkit-user-select:none}',
     '.wbs-conn-mask .wbs-conn-search{user-select:text;-webkit-user-select:text}',
-    '.wbs-conn-head{position:relative;z-index:2;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex:0 0 auto;padding:14px 16px 10px;background:linear-gradient(180deg,color-mix(in srgb,var(--wbs-theme-accent,#4d6bfe) 9%,transparent),transparent);border-bottom:1px solid color-mix(in srgb,var(--wb-color-text-primary,#1f1f1f) 6%,transparent)}',
+    '.wbs-conn-head{position:relative;z-index:2;display:flex;align-items:center;justify-content:flex-start;gap:10px;flex:0 0 auto;padding:14px 16px 10px;background:linear-gradient(180deg,color-mix(in srgb,var(--wbs-theme-accent,#4d6bfe) 9%,transparent),transparent);border-bottom:1px solid color-mix(in srgb,var(--wb-color-text-primary,#1f1f1f) 6%,transparent)}',
     '.wbs-conn-heading{display:flex;flex-direction:column;gap:2px;min-width:0}',
     '.wbs-conn-titlerow{display:flex;align-items:center;gap:8px;min-width:0}',
     '.wbs-conn-mark{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:24px;height:24px;border-radius:8px;background:linear-gradient(135deg,color-mix(in srgb,var(--wbs-theme-accent,#4d6bfe) 88%,#fff),color-mix(in srgb,var(--wbs-theme-accent,#4d6bfe) 52%,#9aa8d8));color:#fff;box-shadow:0 2px 8px color-mix(in srgb,var(--wbs-theme-accent,#4d6bfe) 24%,transparent)}',
@@ -49259,8 +49273,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '.wbs-conn-ro[hidden]{display:none!important}',
     '.wbs-conn-heading .wbs-modal-title{padding:0;margin:0;font-size:13px;font-weight:700;letter-spacing:.01em}',
     '.wbs-conn-sub{font-size:12px;color:var(--wb-color-text-secondary,#777);padding-left:32px;line-height:1.5}',
-    '.wbs-conn-x{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--wb-icon-secondary,#666);cursor:pointer;transition:background .12s,color .12s}',
-    '.wbs-conn-x:hover{background:color-mix(in srgb,var(--wb-color-error,#d93026) 12%,transparent);border-color:color-mix(in srgb,var(--wb-color-error,#d93026) 30%,transparent);color:var(--wb-color-error,#d93026)}',
     '.wbs-conn-hint{position:relative;z-index:2;display:flex;align-items:center;gap:6px;flex:0 0 auto;padding:0 16px 10px;font-size:12px;color:var(--wb-color-text-secondary,#777);letter-spacing:.01em;overflow-wrap:anywhere;text-wrap:pretty;line-height:1.5}',
     '.wbs-conn-sep{opacity:.5}',
     // 提示行右侧的缩放读数与复位：滚轮缩放、右键拖动之外留一个能回到全貌的入口。
@@ -50055,13 +50067,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '#wbs-token-stats-modal .wbs-token-stats-head{display:flex;align-items:center;justify-content:space-between;gap:12px}',
     '#wbs-token-stats-modal .wbs-usage-head-left{display:flex;align-items:center;gap:10px;min-width:0}',
     '#wbs-token-stats-modal .wbs-modal-title{font-size:18px;font-weight:700;line-height:1.3;color:var(--us-text-1);letter-spacing:0}',
-    '#wbs-token-stats-modal .wbs-usage-back{flex:none;width:30px;height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--us-border);border-radius:8px;background:var(--us-card);color:var(--us-text-2);cursor:pointer;transition:background .15s,color .15s,border-color .15s}',
-    '#wbs-token-stats-modal .wbs-usage-back:hover{background:var(--us-hover-bg);color:var(--us-text-1);border-color:var(--us-border-strong)}',
-    '#wbs-token-stats-modal .wbs-usage-back:focus-visible{outline:2px solid var(--us-accent);outline-offset:2px}',
-    '#wbs-token-stats-modal .wbs-usage-back .us-icon-close{display:block}',
-    '#wbs-token-stats-modal .wbs-usage-back .us-icon-back{display:none}',
-    'body[data-wdd-standalone="1"] #wbs-token-stats-modal .wbs-usage-back .us-icon-close{display:none}',
-    'body[data-wdd-standalone="1"] #wbs-token-stats-modal .wbs-usage-back .us-icon-back{display:block}',
+    '.wbs-sub-back{flex:none;width:30px;height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--us-border,var(--wb-border-default,#ddd));border-radius:8px;background:var(--us-card,var(--wb-bg-secondary,#fff));color:var(--us-text-2,var(--wb-icon-secondary,#666));cursor:pointer;transition:background .15s,color .15s,border-color .15s}',
+    '.wbs-sub-back:hover{background:var(--us-hover-bg,var(--wb-bg-hover,#f0f0f0));color:var(--us-text-1,var(--wb-color-text-primary,#1f1f1f));border-color:var(--us-border-strong,var(--us-border,var(--wb-border-default,#ddd)))}',
+    '.wbs-sub-back:focus-visible{outline:2px solid var(--us-accent,var(--wb-button-primary-bg,#1f1f1f));outline-offset:2px}',
+    '.wbs-sub-back .wbs-sub-close{display:block}',
+    '.wbs-sub-back .wbs-sub-arrow{display:none}',
+    'body[data-wdd-standalone="1"] .wbs-sub-back .wbs-sub-close{display:none}',
+    'body[data-wdd-standalone="1"] .wbs-sub-back .wbs-sub-arrow{display:block}',
     '#wbs-token-stats-modal .wbs-usage-head-actions{display:flex;align-items:center;gap:8px;flex:none}',
     '#wbs-token-stats-modal .wbs-usage-export-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 11px;border:1px solid var(--us-border);border-radius:8px;background:var(--us-card);color:var(--us-text-1);font:inherit;font-size:12px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s,color .15s}',
     '#wbs-token-stats-modal .wbs-usage-export-btn:hover:not(:disabled){border-color:var(--us-accent);background:var(--us-accent-soft);color:var(--us-accent-ink)}',
