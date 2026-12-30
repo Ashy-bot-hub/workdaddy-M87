@@ -909,6 +909,44 @@ function Get-ApplyZipEntrySha256 {
   }
 }
 
+function Expand-ApplyZipArchive {
+  param(
+    [Parameter(Mandatory = $true)][string]$ZipPath,
+    [Parameter(Mandatory = $true)][string]$DestinationDir
+  )
+  # 不用 Expand-Archive：部分 Windows PowerShell 5.1 环境的 Archive 模块会调用三参
+  # ExtractToDirectory 重载，旧 .NET Framework 没有该重载会直接抛错；手工逐条目校验解压。
+  Add-Type -AssemblyName System.IO.Compression.FileSystem | Out-Null
+  New-Item -ItemType Directory -Force -Path $DestinationDir | Out-Null
+  $destRoot = [IO.Path]::GetFullPath($DestinationDir).TrimEnd('\') + '\'
+  $archive = [IO.Compression.ZipFile]::OpenRead($ZipPath)
+  try {
+    foreach ($entry in $archive.Entries) {
+      $name = ([string]$entry.FullName) -replace '\\', '/'
+      if ([string]::IsNullOrWhiteSpace($name)) { continue }
+      if ($name.StartsWith('/') -or $name.IndexOf(':') -ge 0) { throw "更新包包含非法路径条目: $name" }
+      $trimmed = $name.TrimEnd('/')
+      $segments = @($trimmed.Split('/'))
+      foreach ($segment in $segments) {
+        if ([string]::IsNullOrEmpty($segment) -or $segment -eq '.' -or $segment -eq '..') { throw "更新包包含非法路径条目: $name" }
+        if ($segment.EndsWith('.') -or $segment.EndsWith(' ')) { throw "更新包包含非法路径条目: $name" }
+        if ($segment -match '(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$') { throw "更新包包含非法路径条目: $name" }
+      }
+      $targetPath = [IO.Path]::GetFullPath((Join-Path $DestinationDir ($trimmed -replace '/', '\')))
+      if (-not $targetPath.StartsWith($destRoot, [StringComparison]::OrdinalIgnoreCase)) { throw "更新包包含非法路径条目: $name" }
+      if ($name.EndsWith('/')) {
+        New-Item -ItemType Directory -Force -Path $targetPath | Out-Null
+        continue
+      }
+      $parent = Split-Path -Parent $targetPath
+      if ($parent -and -not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+      [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $targetPath, $true)
+    }
+  } finally {
+    $archive.Dispose()
+  }
+}
+
 function Test-DeltaPatchPackage {
   param(
     [Parameter(Mandatory = $true)][string]$PackagePath,
@@ -1052,7 +1090,7 @@ function Test-DeltaPatchPackage {
     $zip.Dispose()
   }
   New-Item -ItemType Directory -Force -Path $ExtractDir | Out-Null
-  Expand-Archive -LiteralPath $PackagePath -DestinationPath $ExtractDir -Force
+  Expand-ApplyZipArchive -ZipPath $PackagePath -DestinationDir $ExtractDir
   foreach ($relWithPrefix in $declaredFiles) {
     $extractedFile = Join-Path $ExtractDir ($relWithPrefix -replace '/', '\')
     if (-not (Test-Path -LiteralPath $extractedFile -PathType Leaf)) {
@@ -1456,7 +1494,7 @@ try {
     } finally {
       $zip.Dispose()
     }
-    Expand-Archive -LiteralPath $SrcPackage -DestinationPath $tmpDir -Force
+    Expand-ApplyZipArchive -ZipPath $SrcPackage -DestinationDir $tmpDir
     $srcRoot = $tmpDir
     $sourceDaemonText = Get-Content -LiteralPath (Join-Path $srcRoot 'scripts\daemon.js') -Raw
     $sourceDaemonMatch = [regex]::Match($sourceDaemonText, "const DAEMON_VERSION = '([^']+)'")
@@ -1646,7 +1684,7 @@ try {
   New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
   Set-ApplyStage 'extract'
   # 解包前先校验条目：绝对路径、上级目录（..）和盘符一律拒绝，避免被替换的
-  # 更新包借 Expand-Archive 写出目标目录之外（zip-slip）。
+  # 更新包借解包写出目标目录之外（zip-slip）。
   Add-Type -AssemblyName System.IO.Compression.FileSystem | Out-Null
   $zip = [IO.Compression.ZipFile]::OpenRead($SrcPackage)
   try {
@@ -1660,7 +1698,7 @@ try {
   } finally {
     $zip.Dispose()
   }
-  Expand-Archive -LiteralPath $SrcPackage -DestinationPath $tmpDir -Force
+  Expand-ApplyZipArchive -ZipPath $SrcPackage -DestinationDir $tmpDir
   $srcRoot = $tmpDir
   if (-not (Test-Path (Join-Path $tmpDir 'scripts\daemon.js'))) {
     $hit = Get-ChildItem -LiteralPath $tmpDir -Recurse -Filter 'daemon.js' -File | Select-Object -First 1
