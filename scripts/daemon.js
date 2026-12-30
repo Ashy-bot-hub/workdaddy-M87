@@ -92,7 +92,6 @@ const { isMaintenanceActive } = require('./update-maintenance-lock.js');
 const { createSessionSearch } = require('./session-search.js');
 const { normalizeSearchRequest } = require('./search-request.js');
 const net = require('net');
-const { inspectPersona, copyPersona, readPersonaSettings, listPersonaSources, configurePersona, dismissPersonaNotice, syncSharedPersonaForSwitch } = require('./persona.js');
 let sessionSync = require('./session-sync.js');
 const { createSessionPinSync } = require('./session-pin-sync');
 const {createCodeBuddyFiles} = require('./codebuddy-files.js');
@@ -7373,16 +7372,6 @@ async function alignCodeBuddyCliForSameAccount(uid) {
   }
 }
 
-/** 同账号无操作切号时顺带把共享个性化归属对齐到当前账号，避免外部登录导致 activeUid 漂移后阻断下次切号。 */
-function alignSharedPersonaForSameAccount(uid) {
-  if (PROFILE.kind !== 'workbuddy') return;
-  try {
-    syncSharedPersonaForSwitch({ dataRoot: PROFILE.dataRoot, backupRoot: DATA_DIR, accounts: listAccounts(DATA_DIR), sourceUid: String(uid), targetUid: String(uid) });
-  } catch (error) {
-    log(`[switch] 对齐共享个性化归属失败: ${error.message}`);
-  }
-}
-
 async function switchAccountForProfile(uid, options = {}) {
   const switchStartedAt = Date.now();
   lastAccountSwitchAt = switchStartedAt;
@@ -7501,16 +7490,6 @@ async function switchAccountForProfile(uid, options = {}) {
     if (switchingFromUid && switchingFromUid !== String(uid)) {
       try { if (typeof backupCurrent === 'function') backupCurrent(DATA_DIR, log); } catch (_) {}
     }
-    let sharing = null;
-    if (PROFILE.kind === 'workbuddy') {
-      try {
-        sharing = syncSharedPersonaForSwitch({ dataRoot: PROFILE.dataRoot, backupRoot: DATA_DIR,
-          accounts: listAccounts(DATA_DIR), sourceUid: String((currentAccount() || {}).uid || ''), targetUid: String(uid) });
-      } catch (error) {
-        // 个性化同步失败不能阻断账号切换：applySharedPersona 失败时已自行回滚，这里只记录并继续切号。
-        log(`[switch] 同步个性化设置失败 已继续切换: ${error.message}`);
-      }
-    }
     // 同账号的官方 CLI / 扩展共享登录文件里若凭据比备份新（CLI 自己刷新过），先采用回备份
     // 再写入登录位：拿被轮换掉的旧 refresh token 切号，宿主一刷新就触发整链吊销。
     try { if (typeof adoptNewerPeerSessionIntoBackup === 'function') adoptNewerPeerSessionIntoBackup(uid); } catch (_) {}
@@ -7522,7 +7501,7 @@ async function switchAccountForProfile(uid, options = {}) {
     try { if (typeof freshenBackupRefreshTimestamp === 'function' && switchBackupFile) freshenBackupRefreshTimestamp(switchBackupFile); } catch (_) {}
     let result;
     try { result = await switchTo(DATA_DIR, uid, log); }
-    catch (error) { if (sharing && sharing.rollback) sharing.rollback(); throw error; }
+    catch (error) { throw error; }
     // 登录位写完后兜底清理顶层扁平副本残留：只动 token/refreshToken 等顶层副本键，不动 auth 与信封。
     try { if (result && typeof repairFlatCredentialFile === 'function') repairFlatCredentialFile(result.authFile || AUTH_FILE); } catch (_) {}
     // 登录位已切到新账号：官方 CLI 登录文件只归 CodeDaddy 的账号体系对齐，
@@ -23632,79 +23611,6 @@ function handleApi(req, res) {
       .catch((error) => json(res, 500, { ok: false, error: redactDiagnosticText(error && error.message || error, 300) }));
   }
 
-  // Persona contents stay on disk. Only status/source labels reach the panel.
-  if (req.method === 'GET' && p === '/api/persona') {
-    try {
-      if (PROFILE.kind !== 'workbuddy' || !PROFILE.capabilities.accounts) return json(res, 200, { ok: true, eligible: false, status: 'unsupported', sources: [] });
-      const current = currentAccount();
-      const uid = url.searchParams.get('uid') || String(current && current.uid || '');
-      if (!uid) return json(res, 200, { ok: true, eligible: false, status: 'no-account', sources: [] });
-      const accounts = listAccounts(DATA_DIR);
-      if (current && !accounts.some(a => String(a.uid) === String(current.uid))) accounts.push(current);
-      return json(res, 200, { ok: true, ...inspectPersona({ dataRoot: PROFILE.dataRoot, targetUid: uid, accounts }) });
-    } catch (error) { return json(res, 400, { ok: false, error: error.message }); }
-  }
-
-  if (req.method === 'GET' && p === '/api/persona/settings') {
-    try {
-      if (PROFILE.kind !== 'workbuddy' || !PROFILE.capabilities.accounts) return json(res, 200, { ok: true, supported: false });
-      const current = currentAccount();
-      const accounts = listAccounts(DATA_DIR);
-      if (current && !accounts.some(a => String(a.uid) === String(current.uid))) accounts.push(current);
-      return json(res, 200, { ok: true, supported: true, ...readPersonaSettings(DATA_DIR),
-        currentUid: String(current && current.uid || ''), sources: listPersonaSources({ dataRoot: PROFILE.dataRoot, accounts }) });
-    } catch (error) { return json(res, 400, { ok: false, error: error.message }); }
-  }
-
-  if (req.method === 'POST' && p === '/api/persona/settings') {
-    return readBody(req).then(async body => {
-      let release = null;
-      try {
-        if (PROFILE.kind !== 'workbuddy' || !PROFILE.capabilities.accounts) throw new Error('当前客户端不支持同步个性化');
-        release = await assertAccountSwitchIdle();
-        if (body.dismissNotice === true) return json(res, 200, { ok: true, ...dismissPersonaNotice(DATA_DIR) });
-        const current = currentAccount();
-        if (!current) throw new Error('请先登录账号');
-        if (body.currentUid !== String(current.uid)) throw new Error('当前账号已变化 请重新打开设置');
-        const accounts = listAccounts(DATA_DIR);
-        if (!accounts.some(a => String(a.uid) === String(current.uid))) accounts.push(current);
-        const result = configurePersona({ dataRoot: PROFILE.dataRoot, backupRoot: DATA_DIR, accounts,
-          currentUid: String(current.uid), mode: body.mode, sourceUid: body.sourceUid, revision: body.revision });
-        let reloaded = false;
-        if (result.changed) {
-          try { await reloadWorkBuddyPage({ waitForInjection: false, account: current }); reloaded = true; } catch (_) {}
-        }
-        return json(res, 200, { ok: true, ...result.settings, reloaded, reloadRequired: result.changed && !reloaded });
-      } catch (error) { return json(res, 400, { ok: false, error: error.message }); }
-      finally { if (release) release(); }
-    });
-  }
-
-  if (req.method === 'POST' && p === '/api/persona-copy') {
-    return readBody(req).then(async (body) => {
-      let release = null;
-      try {
-        if (PROFILE.kind !== 'workbuddy' || !PROFILE.capabilities.accounts) throw new Error('当前客户端不支持个性化设置修复');
-        release = await assertAccountSwitchIdle();
-        const current = currentAccount();
-        const accounts = listAccounts(DATA_DIR);
-        if (current && !accounts.some(a => String(a.uid) === String(current.uid))) accounts.push(current);
-        if (readPersonaSettings(DATA_DIR).mode === 'shared') throw new Error('共享模式下请在账号设置中选择来源');
-        const result = copyPersona({ dataRoot: PROFILE.dataRoot, backupRoot: DATA_DIR, accounts,
-          targetUid: body.uid, sourceUid: body.sourceUid, confirmed: body.confirmed, revision: body.revision });
-        let reloaded = false;
-        if (current && String(current.uid) === body.uid) {
-          try { await reloadWorkBuddyPage({ waitForInjection: false, account: current }); reloaded = true; }
-          catch (_) { /* The disk repair is complete; report reload separately. */ }
-        }
-        log('[persona] 个性化设置复制完成 已保留修复前备份');
-        return json(res, 200, { ok: true, files: result.files, backedUp: true, reloaded,
-          hint: reloaded ? '个性化设置已复制并刷新窗口' : '个性化设置已复制 下次刷新窗口后生效' });
-      } catch (error) { return json(res, 400, { ok: false, error: error.message }); }
-      finally { if (release) release(); }
-    });
-  }
-
   // 官方 CodeBuddy CLI 插件（scripts/codebuddy-cli-bridge.js）接口：不打开客户端也能签到、查状态与切号。
   // /api/cli/challenge 是唯一公开的握手：用 API_TOKEN 对客户端随机数做 HMAC，让桥接先确认对端身份再发送 token。
   if (req.method === 'GET' && p === '/api/cli/challenge') {
@@ -28004,7 +27910,7 @@ function handleApi(req, res) {
         // 切到当前已在使用的账号是无操作：拿备份重写宿主登录位只可能把后台刚刷新
         // 或刚导入的旧快照塞回宿主，与正在使用的链抢跑换发触发吊销。
         if (sourceUid && sourceUid === uid) {
-          invalidateCurrentAccountCache(); alignSharedPersonaForSameAccount(uid);
+          invalidateCurrentAccountCache();
           if (PROFILE.kind !== 'codebuddy') {
             return json(res, 200, {
               ok: true, uid, nickname: sourceAccount.nickname || '',

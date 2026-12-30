@@ -3706,14 +3706,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '同步任务': 'Sync task',
     '请查看明细': 'Please view details',
     '同步任务异常中断 请稍后重新同步': 'Sync task interrupted. Please retry later',
-    '企业身份的个性化目录尚未确认 暂不支持共享个性化': 'Enterprise personalization directory is unverified; sharing is unavailable',
-    "同步个性化": "Sync personalization",
-    "不再提醒": "Don't remind me again",
-    "了解同步个性化": "About personalization sync",
-    "同步个性化设置": "Sync personalization settings",
-    "让所有账号使用同一份个性化设置 修改后随账号切换一起更新 原有设置会自动备份 不包含管理记忆中的云端记忆": "Use the same personalization settings across accounts. Changes sync when switching accounts. Existing settings are backed up. Cloud memory in Manage Memory is not included.",
-    "各账号独立": "Separate per account",
-    "所有账号共享": "Share across accounts",
     "自动续期": "Auto refresh",
     "登录凭据到期前提前续期": "Refresh credentials before they expire",
     "提前续期天数": "Refresh ahead",
@@ -3732,32 +3724,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     "待续期": "Refresh due",
     "已续期": "Refreshed",
     "续期失败": "Refresh failed",
-    "所有账号使用同一份个性化设置": "Use the same personalization settings across accounts.",
-    "每个账号使用各自的个性化设置 已同步的内容会保留": "Use separate personalization settings per account. Previously synced copies are kept.",
-    "共享设置来源": "Shared settings source",
-    "升级前共用的设置": "Settings shared before the upgrade",
-    "未设置": "Not set up",
-    "这是升级前所有账号共用的设置": "These settings were shared by all accounts before the upgrade.",
-    "请先在任一账号设置个性化": "Set up personalization in any account first.",
-    "个性化设置加载失败 请重新打开": "Could not load personalization settings. Reopen to retry.",
     "设置已保存 刷新 {brand} 后生效": "Saved. Reload {brand} to apply.",
-    "请选择已完成设置的账号": "Choose an account that has been set up",
-    "当前账号已变化 请重新打开设置": "The account changed. Reopen settings.",
-    "来源个性化设置已变化 请重新选择": "The source changed. Select it again.",
 
-    "个性化设置复制完成 已保留修复前备份": "Personalization settings copied; original settings backed up",
-    "当前客户端不支持个性化设置修复": "Personalization repair is unavailable for this client",
-    "个性化设置已复制并刷新窗口": "Personalization settings copied and window refreshed",
-    "个性化设置已复制 下次刷新窗口后生效": "Personalization settings copied; refresh the window to apply",
-    "请先确认复制个性化设置": "Confirm copying personalization settings first",
-    "该账号无需修复或没有可用来源": "No repair needed or no available source",
-    "目标个性化设置已变化 请重新查看并确认": "Target personalization settings changed; review and confirm again",
-    "个性化设置来源无效": "Invalid personalization source",
-    "个性化设置路径不能包含符号链接": "Personalization paths must not contain symbolic links",
-    "个性化设置文件过大 未执行复制": "Personalization file too large; copy canceled",
-    "个性化设置状态文件无效 请先手动检查": "Invalid personalization state; inspect it manually first",
-    "个性化设置必须为普通文件": "Personalization files must be regular files",
-    "复制失败且回滚未完成 请从 WorkDaddy 的 persona 备份目录恢复": "Copy and rollback failed; restore from the WorkDaddy persona backup directory",
     "迁移状态文件过大": "Migration state file too large",
     "账号格式无效": "Invalid account ID",
     '账号备注': 'Account note',
@@ -4288,7 +4256,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '导出方式': 'Export type', '含登录凭据': 'Includes sign-in credentials', '可多设备导入': 'Safe for multiple devices',
     '迁移导出': 'Migration export', '换电脑或重装用 导入后请在旧设备停用这些账号': 'Use for a new computer or reinstall. Disable these accounts on the old device after importing.',
     '导出设置': 'Export settings', '不含登录凭据 导入不会改变登录状态': 'No sign-in credentials. Importing does not change sign-in state.',
-    '不含登录凭据 导入不会改变登录状态 不含个性化共享与共享会话池开启': 'No sign-in credentials. Importing does not change sign-in state. Personalization sharing and enabling the shared session pool are not included.',
     '语言与悬浮偏好': 'Language and hover preferences', '账号脱敏': 'Account masking', '背景外观': 'Background appearance', '签到自动化': 'Check-in automation',
     '导入设置': 'Import settings', '只合并账号备注与常用设置 不会写入登录凭据 本机没有的账号会自动跳过': 'Merges account notes and common settings only. No sign-in credentials are written. Accounts not on this device are skipped.',
     '只合并账号备注 排序 主账号与常用设置 不会写入登录凭据 本机没有的账号会先保存 登录或迁入后自动套用': 'Merges account notes, order, primary account and common settings only. No sign-in credentials are written. Accounts not on this device are saved and applied after you sign in or import them.',
@@ -20271,7 +20238,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         '<button class="wbs-acct-io wbs-acct-icon" type="button" data-act="account-more" title="账号设置" aria-label="账号设置"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.75a2 2 0 0 1 2 1.4l.4 1.1 1.15.47 1.06-.48a2 2 0 0 1 2.4.45l.8.8a2 2 0 0 1 .45 2.4l-.48 1.06.47 1.15 1.1.4a2 2 0 0 1 0 3.8l-1.1.4-.47 1.15.48 1.06a2 2 0 0 1-.45 2.4l-.8.8a2 2 0 0 1-2.4.45l-1.06-.48-1.15.47-.4 1.1a2 2 0 0 1-3.8 0l-.4-1.1-1.15-.47-1.06.48a2 2 0 0 1-2.4-.45l-.8-.8a2 2 0 0 1-.45-2.4l.48-1.06-.47-1.15-1.1-.4a2 2 0 0 1 0-3.8l1.1-.4.47-1.15-.48-1.06a2 2 0 0 1 .45-2.4l.8-.8a2 2 0 0 1 2.4-.45l1.06.48 1.15-.47.4-1.1A2 2 0 0 1 12 2.75Z"/><circle cx="12" cy="12.5" r="3"/></svg></button>' +
         '</div>' +
         '</div>' +
-        '<div class="wbs-persona-notice" hidden><span class="wbs-persona-notice-label"><span>同步个性化</span><button type="button" class="wbs-acct-eye wbs-persona-help" aria-label="了解同步个性化" aria-expanded="false">' + MODEL_TIP_SVG + '</button></span><span class="wbs-persona-notice-actions"><button type="button" class="wbs-modal-btn" data-act="persona-settings">设置</button><button type="button" class="wbs-persona-dismiss" data-act="persona-dismiss">不再提醒</button></span></div>' +
         '<div class="wbs-acct-list"></div>' +
         '<button class="wbs-logout-btn" type="button" data-act="logout">' + LOGOUT_SVG + '<span>登录新账号</span></button>' +
         '<input type="file" id="wbs-import-file" accept=".json,application/json" style="display:none">';
@@ -20299,113 +20265,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         openAccountImportChoice();
       });
       root.querySelector('#wbs-import-file').addEventListener('change', onImportFile);
-    }
-
-    if (accountsPane && CAPS.accounts) {
-      var personaHelp = accountsPane.querySelector('.wbs-persona-help');
-      var personaHelpPinned = false;
-      function hidePersonaHelp() {
-        personaHelpPinned = false;
-        personaHelp.setAttribute('aria-expanded', 'false');
-        personaHelp.removeAttribute('aria-describedby');
-        hideStatusPopover(personaHelp);
-      }
-      function showPersonaHelp() {
-        showStatusPopover(personaHelp, '<div class="wbs-daily-popover-head"><strong>同步个性化设置</strong></div><div class="wbs-persona-help-copy">让所有账号使用同一份个性化设置 修改后随账号切换一起更新 原有设置会自动备份 不包含管理记忆中的云端记忆</div>', 'persona', 'below');
-        personaHelp.setAttribute('aria-describedby', 'wbs-status-popover');
-        personaHelp.setAttribute('aria-expanded', 'true');
-      }
-      listen(personaHelp, 'mouseenter', showPersonaHelp);
-      listen(personaHelp, 'mouseleave', function () { if (!personaHelpPinned && document.activeElement !== personaHelp) hidePersonaHelp(); });
-      listen(personaHelp, 'focus', showPersonaHelp);
-      listen(personaHelp, 'blur', hidePersonaHelp);
-      listen(personaHelp, 'click', function () { personaHelpPinned = !personaHelpPinned; if (personaHelpPinned) showPersonaHelp(); else hidePersonaHelp(); });
-      listen(document, 'pointerdown', function (event) { if (!personaHelp.contains(event.target)) hidePersonaHelp(); }, true);
-      listen(document, 'keydown', function (event) {
-        if (event.key === 'Escape' && statusPopoverOwner === personaHelp) { event.stopPropagation(); event.preventDefault(); hidePersonaHelp(); }
-      }, true);
-      listen(accountsPane, 'scroll', hidePersonaHelp, true);
-      listen(window, 'resize', hidePersonaHelp);
-      listen(accountsPane.querySelector('[data-act="persona-settings"]'), 'click', function () { hidePersonaHelp(); openAccountOrderModal(); });
-      listen(accountsPane.querySelector('[data-act="persona-dismiss"]'), 'click', function () {
-        hidePersonaHelp();
-        var button = accountsPane.querySelector('[data-act="persona-dismiss"]');
-        button.disabled = true;
-        api('/api/persona/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dismissNotice: true }) })
-          .then(function () { if (alive) { state.personaRefreshId = (state.personaRefreshId || 0) + 1; accountsPane.querySelector('.wbs-persona-notice').hidden = true; } })
-          .catch(function (error) { if (alive) toast(error.message, true, root); })
-          .finally(function () { if (alive) button.disabled = false; });
-      });
-    }
-    function refreshPersonaNotice() {
-      var notice = accountsPane && accountsPane.querySelector('.wbs-persona-notice');
-      if (!notice) return;
-      var requestId = state.personaRefreshId = (state.personaRefreshId || 0) + 1;
-      api('/api/persona/settings').then(function (info) {
-        if (alive && requestId === state.personaRefreshId) notice.hidden = !info.supported || info.noticeDismissed || info.mode !== 'unset' || !info.currentUid;
-      }).catch(function () { if (alive && requestId === state.personaRefreshId) notice.hidden = true; });
-    }
-    function setupPersonaSettings(mask) {
-      var section = mask.querySelector('[data-persona-settings]');
-      var info = null, mode = 'independent', needsSource = false;
-      var select = section.querySelector('select');
-      var save = mask.querySelector('[data-order-save]');
-      save.disabled = true;
-      function sync() {
-        needsSource = !!info && mode === 'shared' && (info.mode !== 'shared' || info.activeUid !== info.currentUid);
-        section.querySelector('[data-persona-source]').hidden = !needsSource;
-        section.querySelector('[data-persona-description]').textContent = mode === 'shared'
-          ? '所有账号使用同一份个性化设置'
-          : '每个账号使用各自的个性化设置 已同步的内容会保留';
-        var sourceHint = section.querySelector('[data-persona-source-hint]');
-        sourceHint.textContent = info && !info.sources.some(function (source) { return source.available; })
-          ? '请先在任一账号设置个性化'
-          : select.value === 'legacy' ? '这是升级前所有账号共用的设置' : '';
-        sourceHint.hidden = !sourceHint.textContent;
-        applyI18n(section);
-      }
-      section.addEventListener('change', function (event) { if (event.target.name === 'wbs-persona-mode') { mode = event.target.value; sync(); } });
-      var loaded = api('/api/persona/settings').then(function (result) {
-        if (!alive || !mask.isConnected) return;
-        info = result;
-        save.disabled = false;
-        if (!info.supported) { section.hidden = true; return; }
-        mode = info.mode === 'shared' ? 'shared' : 'independent';
-        section.querySelectorAll('[name="wbs-persona-mode"]').forEach(function (radio) { radio.disabled = false; radio.checked = radio.value === mode; });
-        info.sources.forEach(function (source) {
-          var option = document.createElement('option'); option.value = source.uid;
-          var name = source.uid === 'legacy' ? wbsTranslateString('升级前共用的设置', WBS_LANGUAGE) : personaSourceLabel(source);
-          option.textContent = name + (source.available ? '' : ' ' + wbsTranslateString('未设置', WBS_LANGUAGE));
-          option.disabled = !source.available;
-          option.setAttribute('data-wbs-i18n-skip', '');
-          select.appendChild(option);
-        });
-        var initialSource = info.sources.find(function (source) { return source.available && source.uid === info.currentUid; }) || info.sources.find(function (source) { return source.available; });
-        select.value = initialSource ? initialSource.uid : '';
-        select.addEventListener('change', sync);
-        section.querySelector('[data-persona-loading]').hidden = true;
-        sync();
-      }).catch(function (error) {
-        if (mask.isConnected) section.querySelector('[data-persona-loading]').textContent = '个性化设置加载失败 请重新打开';
-        throw error;
-      });
-      // Keep the rejection handled even if the user cancels instead of saving.
-      loaded.catch(function () {});
-      return function () {
-        return loaded.then(function () {
-          if (!info || !info.supported) return;
-          var source = needsSource && info.sources.find(function (item) { return item.uid === select.value && item.available; });
-          if (needsSource && !source) throw new Error('请选择已完成设置的账号');
-          if (info.mode === mode && !needsSource) return;
-          return api('/api/persona/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mode: mode, currentUid: info.currentUid, sourceUid: source ? source.uid : undefined, revision: source ? source.revision : undefined })
-          }).then(function (result) {
-            info.mode = result.mode; info.activeUid = result.activeUid;
-            refreshPersonaNotice();
-            if (result.reloadRequired) toast('设置已保存 刷新 ' + (CAPS.clientName || 'WorkBuddy') + ' 后生效', false, root);
-          });
-        });
-      };
     }
 
     function setupTokenRefreshSettings(mask) {
@@ -27144,13 +27003,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (typeof window.__wbsStartAutomationPicker === 'function') window.__wbsStartAutomationPicker();
         else toast('元素拾取器尚未加载', true, root);
       }
-      // CodeDaddy 的会话没有回收站（删除即消失），文案和清理方式都要按产品区分，
-      // 否则会把 WorkBuddy 的「7 天后永久删除」原样搬过去，误导用户。
-      var retentionIsCodeDaddy = CAPS.automationRecycleBin === false;
-      var retentionTitle = retentionIsCodeDaddy
-        ? '自动化任务新建的会话只保留最近几次 更早的直接删除 最近一次与运行中的会话不自动清理 失败会话最多保留最近 5 条 该客户端没有回收站'
-        : '自动化任务新建的会话只保留最近几次 更早的移到回收站 7 天后永久删除 最近一次与运行中的会话不自动清理 失败会话最多保留最近 5 条';
-      automationPane.innerHTML = '<div class="wbs-pcard wbs-auto-card"><div class="wbs-auto-toolbar"><div class="wbs-pcard-title">自动化<span class="wbs-pcard-sub" id="wbs-auto-count"></span></div><button type="button" class="wbs-auto-textbtn" id="wbs-auto-cap">自动化接口协议 V3</button><div class="wbs-auto-toolbar-actions"><div class="wbs-auto-normal-actions" id="wbs-auto-normal-actions"><button class="wbs-sess-bbtn wbs-auto-pick-btn is-loading" type="button" id="wbs-auto-discover" disabled>' + AUTO_DISCOVER_SVG + '<span>正在发现</span></button><button class="wbs-sess-bbtn wbs-auto-pick-btn" type="button" id="wbs-auto-pick">' + AUTO_PICK_SVG + '<span>拾取元素</span></button><div class="wbs-auto-right-actions"><button class="wbs-sess-bbtn" type="button" id="wbs-auto-create">让 ' + esc(WBS_BRAND) + ' 帮我创建</button><button class="wbs-sess-bbtn" type="button" id="wbs-auto-batch">批量操作</button></div></div><div class="wbs-auto-batch-actions" id="wbs-auto-batch-actions" style="display:none"><button class="wbs-sess-bbtn" type="button" id="wbs-auto-select-all">全选</button><span class="wbs-auto-batch-count" id="wbs-auto-batch-count">已选 0</span><button class="wbs-sess-bbtn" type="button" id="wbs-auto-export" disabled>' + EXPORT_ICON + '<span>导出</span></button><button class="wbs-sess-bbtn wbs-sess-delbtn" type="button" id="wbs-auto-batch-apply">' + TRASH_SVG + '<span>删除选中</span></button><button class="wbs-sess-bbtn wbs-auto-batch-cancel" type="button" id="wbs-auto-batch-cancel">取消</button></div></div></div><div class="wbs-sess-official-scope wbs-auto-retention" id="wbs-auto-retention"><span class="wbs-sess-flabel">自动化会话</span><select class="wbs-sess-select wbs-sess-scope-select" id="wbs-auto-retention-select" aria-label="自动化会话保留次数" title="' + escAttr(retentionTitle) + '"><option value="off">不自动清理</option><option value="0">保留最近 0 次 仅清成功旧会话</option><option value="1">保留最近 1 次</option><option value="2">保留最近 2 次</option><option value="3">保留最近 3 次</option><option value="4">保留最近 4 次</option><option value="5">保留最近 5 次</option></select><button class="wbs-sess-bbtn" type="button" id="wbs-auto-clean-empty" title="清理没有标题也没有实际消息的会话 只处理创建超过 24 小时的会话">清理空壳会话</button></div><div class="wbs-auto-list" id="wbs-auto-list"></div></div>';
+      automationPane.innerHTML = '<div class="wbs-pcard wbs-auto-card"><div class="wbs-auto-toolbar"><div class="wbs-pcard-title">自动化<span class="wbs-pcard-sub" id="wbs-auto-count"></span></div><button type="button" class="wbs-auto-textbtn" id="wbs-auto-cap">自动化接口协议 V3</button><div class="wbs-auto-toolbar-actions"><div class="wbs-auto-normal-actions" id="wbs-auto-normal-actions"><button class="wbs-sess-bbtn wbs-auto-pick-btn is-loading" type="button" id="wbs-auto-discover" disabled>' + AUTO_DISCOVER_SVG + '<span>正在发现</span></button><button class="wbs-sess-bbtn wbs-auto-pick-btn" type="button" id="wbs-auto-pick">' + AUTO_PICK_SVG + '<span>拾取元素</span></button><div class="wbs-auto-right-actions"><button class="wbs-sess-bbtn" type="button" id="wbs-auto-create">让 ' + esc(WBS_BRAND) + ' 帮我创建</button><button class="wbs-sess-bbtn" type="button" id="wbs-auto-batch">批量操作</button></div></div><div class="wbs-auto-batch-actions" id="wbs-auto-batch-actions" style="display:none"><button class="wbs-sess-bbtn" type="button" id="wbs-auto-select-all">全选</button><span class="wbs-auto-batch-count" id="wbs-auto-batch-count">已选 0</span><button class="wbs-sess-bbtn" type="button" id="wbs-auto-export" disabled>' + EXPORT_ICON + '<span>导出</span></button><button class="wbs-sess-bbtn wbs-sess-delbtn" type="button" id="wbs-auto-batch-apply">' + TRASH_SVG + '<span>删除选中</span></button><button class="wbs-sess-bbtn wbs-auto-batch-cancel" type="button" id="wbs-auto-batch-cancel">取消</button></div></div></div><div class="wbs-auto-list" id="wbs-auto-list"></div></div>';
       if (WDD_STANDALONE) {
         // 独立应用没有宿主页面 元素拾取与让宿主会话创建任务都依赖注入 对应按钮移除
         var standaloneAutoRemoved = automationPane.querySelectorAll('#wbs-auto-pick, #wbs-auto-create');
@@ -27167,183 +27020,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       automationPane.querySelector('#wbs-auto-select-all').addEventListener('click', function () { var shouldSelect = !allSelected(); automationState.tasks.forEach(function (task) { automationState.selected[task.id] = shouldSelect; }); render(); syncBatchControls(); });
       automationPane.querySelector('#wbs-auto-batch-cancel').addEventListener('click', function () { automationState.batchMode = false; automationState.selected = {}; automationPane.querySelector('#wbs-auto-normal-actions').style.display = 'flex'; automationPane.querySelector('#wbs-auto-batch-actions').style.display = 'none'; render(); });
       automationPane.querySelector('#wbs-auto-batch-apply').addEventListener('click', function () { var ids = selectedIds(); if (!ids.length) { toast('请至少选择一项', true, root); return; } showAutomationConfirm('删除选中的自动化任务', '删除后无法恢复', function () { api('/api/automations/bulk', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: ids, action: 'delete' }) }).then(function () { automationState.selected = {}; automationState.batchMode = false; automationPane.querySelector('#wbs-auto-normal-actions').style.display = 'flex'; automationPane.querySelector('#wbs-auto-batch-actions').style.display = 'none'; return load(); }).catch(function (e) { toast(e.message || '批量操作失败', true, root); }); }); });
-      // 自动化会话保留：任务每次新建的会话只留最近几次，更早的软删到回收站。
-      // 档位是「每个任务各自保留几次」，不是全局总数。
-      var retentionSelect = automationPane.querySelector('#wbs-auto-retention-select');
-      var cleanEmptyButton = automationPane.querySelector('#wbs-auto-clean-empty');
-      var retentionBusy = false;
-      function applyRetentionState() {
-        if (retentionSelect) retentionSelect.disabled = retentionBusy;
-        if (cleanEmptyButton) cleanEmptyButton.disabled = retentionBusy;
-      }
-      function loadAutomationRetention() {
-        return api('/api/automations/session-retention').then(function (result) {
-          if (!result || !retentionSelect) return;
-          retentionSelect.value = result.enabled ? String(Number(result.keep) || 0) : 'off';
-          automationState.retentionValue = retentionSelect.value;
-        }).catch(function () {});
-      }
-      function restoreRetentionSelection(previous) {
-        if (retentionSelect) retentionSelect.value = previous;
-        retentionBusy = false;
-        applyRetentionState();
-      }
-      function commitAutomationRetention(enabled, keep, previous, confirmClean) {
-        var payload = { enabled: enabled, keep: keep };
-        if (confirmClean) payload.confirm = true;
-        return api('/api/automations/session-retention', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(payload),
-        }).then(function (result) {
-          if (!result || result.ok === false) throw new Error((result && result.error) || '请稍后重试');
-          automationState.retentionValue = retentionSelect ? retentionSelect.value : previous;
-          retentionBusy = false;
-          applyRetentionState();
-          toast(enabled ? '自动化会话保留最近 ' + keep + ' 次' : '已关闭自动化会话清理', false, root);
-          if (result.skipped === 'busy') {
-            toast(wbsCleanupTr('当前正在切换账号或同步会话 设置已保存 稍后会自动清理'), false, root);
-          } else if (result.pruned) {
-            toast('已清理 ' + result.pruned + ' 个旧会话', false, root);
-            if (typeof refreshSessionsSilently === 'function') refreshSessionsSilently();
-          }
-        }).catch(function (error) {
-          restoreRetentionSelection(previous);
-          toast('保存自动化会话保留设置失败 ' + ((error && error.message) || error), true, root);
-        });
-      }
-      function saveAutomationRetention() {
-        if (!retentionSelect || retentionBusy) {
-          if (retentionSelect) retentionSelect.value = automationState.retentionValue || 'off';
-          return;
-        }
-        var raw = retentionSelect.value;
-        var enabled = raw !== 'off';
-        var keep = enabled ? Number(raw) || 0 : 0;
-        var previous = automationState.retentionValue || 'off';
-        retentionBusy = true;
-        applyRetentionState();
-        // 先预览会清理哪些会话，由用户确认后才真正保存并清理；没有待清理项时只保存设置。
-        api('/api/automations/session-retention', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ enabled: enabled, keep: keep, preview: true }),
-        }).then(function (preview) {
-          if (!preview || preview.ok === false) throw new Error((preview && preview.error) || '请稍后重试');
-          var items = Array.isArray(preview.items) ? preview.items : [];
-          var total = Number(preview.total) || items.length;
-          if (!items.length) return commitAutomationRetention(enabled, keep, previous, false);
-          return previewEnsureAccounts().then(function (accounts) {
-            var rows = items.map(function (item) {
-              var modified = wbsFormatListTime(item && item.updatedAt);
-              var label = previewAccountLabel(item && item.userId, accounts);
-              var sub = wbsCleanupTr('所属账号') + ' ' + label + (modified ? ' ' + wbsCleanupTr('修改于') + ' ' + modified : '');
-              if (item && item.cascade) sub += ' ' + wbsCleanupTr('同源副本');
-              var rawTitle = item && (item.customTitle || item.title);
-              var title = rawTitle ? String(rawTitle) : wbsCleanupTr('自动化任务会话 ' + String(item && item.id || ''));
-              // 用户自定义标题保持原样，仅占位文案走翻译。
-              return { title: title, sub: sub };
-            });
-            var lines = [
-              wbsCleanupTr(retentionIsCodeDaddy
-                ? '自动化任务新建的会话只保留最近几次 更早的直接删除 最近一次与运行中的会话不自动清理 失败会话最多保留最近 5 条 该客户端没有回收站'
-                : '自动化任务新建的会话只保留最近几次 更早的移到回收站 7 天后永久删除 最近一次与运行中的会话不自动清理 失败会话最多保留最近 5 条'),
-              wbsCleanupTr('仅清理自动化任务记录的旧会话 不影响手动创建的会话'),
-              wbsCleanupTr('将清理 ' + total + ' 个旧会话'),
-            ];
-            if (keep === 0) lines.push(wbsCleanupTr('保留 0 次时只清理成功且非最近一次的旧会话'));
-            var more = '';
-            if (total > rows.length || (preview && (preview.listTruncated || preview.hasMore))) {
-              more = wbsCleanupTr('仅列出前 ' + rows.length + ' 个 共 ' + total + ' 个');
-            }
-            wbsConfirm({
-              title: wbsCleanupTr('调整自动化会话保留'),
-              lines: lines,
-              list: rows,
-              listMore: more,
-              okText: wbsCleanupTr('清理并保存'),
-              onConfirm: function () { return commitAutomationRetention(enabled, keep, previous, true); },
-              onCancel: function () { restoreRetentionSelection(previous); },
-            });
-          });
-        }).catch(function (error) {
-          restoreRetentionSelection(previous);
-          toast('读取清理清单失败 ' + ((error && error.message) || error), true, root);
-        });
-      }
-      function cleanupEmptySessions() {
-        if (!cleanEmptyButton || retentionBusy) return;
-        retentionBusy = true;
-        applyRetentionState();
-        cleanEmptyButton.textContent = wbsCleanupTr('核对中');
-        api('/api/sessions/cleanup-empty', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ preview: true }),
-        }).then(function (result) {
-          var items = (result && Array.isArray(result.items)) ? result.items : [];
-          var total = Number(result && result.total) || items.length;
-          if (!items.length && !total) {
-            toast('没有可清理的空壳会话', false, root);
-            return null;
-          }
-          return previewEnsureAccounts().then(function (accounts) {
-            var rows = items.map(function (item) {
-              var created = wbsFormatListTime(item.createdAt);
-              var label = previewAccountLabel(item.userId, accounts);
-              var sub = wbsCleanupTr('所属账号') + ' ' + label + (created ? ' ' + wbsCleanupTr('创建于') + ' ' + created : '');
-              return { title: wbsCleanupTr('空壳会话 ' + String(item.id || '')), sub: sub };
-            });
-            var lines = [retentionIsCodeDaddy
-              ? wbsCleanupTr('只清理没有标题也没有实际消息的会话 只处理创建超过 24 小时的会话 删除后无法恢复')
-              : wbsCleanupTr('只清理没有标题也没有实际消息的会话 只处理创建超过 24 小时的会话 删除后先进入回收站 7 天后永久删除')];
-            lines.push(wbsCleanupTr('将清理 ' + total + ' 个空壳会话'));
-            var more = '';
-            if (total > rows.length) more = wbsCleanupTr('仅列出前 ' + rows.length + ' 个 共 ' + total + ' 个');
-            else if (result && result.hasMore) more = wbsCleanupTr('本批之后还有更多空壳会话');
-            wbsConfirm({
-              title: wbsCleanupTr('清理空壳会话'),
-              lines: lines,
-              list: rows,
-              listMore: more,
-              okText: wbsCleanupTr('清理'),
-              onConfirm: function () { cleanupEmptySessionsConfirmed(); },
-            });
-          });
-        }).catch(function (error) {
-          toast('读取空壳会话失败 ' + (error.message || error), true, root);
-        }).then(function () {
-          retentionBusy = false;
-          applyRetentionState();
-          cleanEmptyButton.textContent = '清理空壳会话';
-        });
-      }
-      function cleanupEmptySessionsConfirmed() {
-        if (!cleanEmptyButton || retentionBusy) return;
-        retentionBusy = true;
-        applyRetentionState();
-        cleanEmptyButton.textContent = '清理中';
-        api('/api/sessions/cleanup-empty', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ confirm: true }),
-        }).then(function (result) {
-          var count = Number(result && result.deleted) || 0;
-          var more = !!(result && result.hasMore);
-          if (count) toast(more ? '已清理 ' + count + ' 个空壳会话 还有更多请再点一次' : '已清理 ' + count + ' 个空壳会话', false, root);
-          else toast(more ? '这一批没有空壳会话 还有更多请再点一次' : '没有可清理的空壳会话', false, root);
-          if (typeof refreshSessionsSilently === 'function') refreshSessionsSilently();
-        }).catch(function (error) {
-          toast('清理空壳会话失败 ' + (error.message || error), true, root);
-        }).finally(function () {
-          retentionBusy = false;
-          applyRetentionState();
-          cleanEmptyButton.textContent = '清理空壳会话';
-        });
-      }
-      if (retentionSelect) retentionSelect.addEventListener('change', saveAutomationRetention);
-      if (cleanEmptyButton) cleanEmptyButton.addEventListener('click', cleanupEmptySessions);
-      loadAutomationRetention();
       automationPane.querySelector('#wbs-auto-list').addEventListener('change', function (e) {
         var id = e.target.getAttribute('data-auto-select');
         if (id) {
@@ -46841,24 +46517,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       return maskAccountLabel(label);
     }
 
-    // 账号设置弹窗里的账号标识。接口 /api/persona/settings 只回传 uid 与 nickname，
-    // 而 nickname 往往是官方脱敏串（178****2089），accountDisplayName 会主动丢弃它
-    // 并回落到 uid——用户就会在这里看到一串 UUID。先用本地账号补全手机号与备注，
-    // 仍然取不到名字时退回官方脱敏昵称，总之不显示 UUID。
-    function personaSourceLabel(source) {
-      source = source || {};
-      var local = null;
-      for (var i = 0; i < state.accounts.length; i++) {
-        if (String(state.accounts[i].uid) === String(source.uid)) { local = state.accounts[i]; break; }
-      }
-      var merged = local ? Object.assign({}, source, local) : source;
-      var label = accountDisplayName(merged, state.mask);
-      if (local) return label;
-      var nickname = String(source.nickname || '').trim();
-      if (String(label) === String(source.uid || '') && nickname) return state.mask ? maskAccountName(nickname) : nickname;
-      return label;
-    }
-
     function accountDisplayId(account, masked) {
       account = account || {};
       var value = String(account.phone || account.uin || '-').trim();
@@ -47000,7 +46658,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         .then(function (data) {
           if (!alive || requestId !== state.accountRefreshId) return;
           render(data);
-          refreshPersonaNotice();
           // WorkBuddy can complete today's check-in outside WorkDaddy. Ask the
           // idempotent official endpoint for the current account only, then
           // patch that card in place. An enabled check-in task owns the ordered
@@ -49004,9 +48661,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '.wbs-auto-toolbar-actions,.wbs-auto-editor-actions,.wbs-auto-normal-actions,.wbs-auto-batch-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.wbs-auto-toolbar-actions{justify-content:flex-end}.wbs-auto-normal-actions{width:100%;min-width:0}.wbs-auto-right-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px;max-width:100%;margin-left:auto}.wbs-auto-log-head-actions{display:flex;align-items:center;gap:8px}',
     '.wbs-auto-normal-actions .wbs-auto-pick-btn{border-color:var(--wb-button-primary-bg,#1f1f1f);background:var(--wb-button-primary-bg,#1f1f1f);color:var(--wb-button-primary-fg,#fff)}.wbs-auto-normal-actions .wbs-auto-pick-btn:hover,.wbs-auto-normal-actions .wbs-auto-pick-btn:focus-visible{background:var(--wb-button-primary-bg-hover,var(--wb-button-primary-bg,#1f1f1f));color:var(--wb-button-primary-fg,#fff)}',
     '.wbs-auto-list{display:flex;flex:1;min-height:0;flex-direction:column;gap:5px;overflow:auto;padding-right:2px;margin-top:10px}',
-    // 保留档位那一行整体复用「执行范围」那格（.wbs-sess-official-scope + 内置 label/select/按钮），
-    // 这里只补一行自己的间距；外观全由内置类决定，不再另起一套边框/背景/字号。
-    '.wbs-sess-official-scope.wbs-auto-retention{flex-shrink:0;margin-top:8px}',
     '.wbs-auto-row{display:flex;flex:0 0 auto;flex-direction:column;align-items:stretch;gap:7px;min-height:48px;padding:10px;border:1px solid var(--wb-border-subtle,#ececec);border-radius:9px;background:color-mix(in srgb,var(--wb-bg-secondary,#fff) 22%,transparent)}',
     '.wbs-auto-row-head{display:flex;align-items:center;gap:8px;min-width:0}.wbs-auto-enabled{flex-shrink:0}.wbs-auto-enabled[hidden]{display:none!important}.wbs-auto-description{color:var(--wb-color-text-secondary,#666);font-size:12px;line-height:1.5;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;text-wrap:pretty}.wbs-auto-row-foot{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:10px}.wbs-auto-details{min-width:0}.wbs-auto-triggers{display:flex;flex-wrap:wrap;gap:4px}.wbs-auto-trigger-chip{display:inline-flex;max-width:100%;padding:2px 6px;border:1px solid var(--wb-border-subtle,#e7e7e7);border-radius:6px;background:var(--wb-bg-tertiary,#f5f5f5);color:var(--wb-color-text-secondary,#666);font-size:10px;line-height:1.4;overflow-wrap:anywhere}.wbs-auto-state-line{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-height:16px;margin-top:5px;color:var(--wb-icon-tertiary,#888);font-size:10px}.wbs-auto-state{display:inline-flex;align-items:center;gap:4px}.wbs-auto-state:before{content:"";width:4px;height:4px;flex:0 0 4px;border-radius:50%;background:currentColor}.wbs-auto-state.running{color:var(--wb-button-primary-bg,#1f1f1f)}.wbs-auto-state.off{opacity:.65}.wbs-auto-last-run.failed{color:var(--wb-color-text-primary,#222)}.wbs-auto-icon:focus-visible{outline:2px solid var(--wb-button-primary-bg,#1f1f1f);outline-offset:1px}',
     '.wbs-auto-fail-chip{display:inline-flex;align-items:center;padding:1px 6px;border:1px solid color-mix(in srgb,#d48a19 45%,transparent);border-radius:6px;background:color-mix(in srgb,#d48a19 14%,transparent);color:#a56412;font-size:10px;line-height:1.4;font-weight:600}',
@@ -49659,8 +49313,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '.wbs-sess-actions{display:flex;gap:8px;justify-content:flex-end;padding-top:2px}',
     '.wbs-sess-del{flex-shrink:0;padding:7px 12px;border:1px solid #ff6b6b;border-radius:9px;background:color-mix(in srgb,#ff6b6b 10%,transparent);color:#ff6b6b;font-size:12px;cursor:pointer;line-height:1;transition:all .15s}',
     '.wbs-sess-del:hover{background:#ff6b6b;color:#fff}',
-    '.wbs-persona-notice-label{display:flex;align-items:center;gap:4px;flex:1;min-width:0;overflow-wrap:anywhere}.wbs-persona-notice .wbs-persona-help{flex:0 0 24px;width:24px;height:24px;color:var(--wb-color-text-secondary)}.wbs-persona-notice .wbs-persona-help:hover{color:var(--wb-color-text-primary);background:var(--wb-bg-hover)}.wbs-persona-notice-actions{display:flex;align-items:center;gap:8px;flex:none;margin-left:auto}.wbs-persona-dismiss{padding:4px 0;border:0;background:transparent;color:var(--wb-color-text-secondary);font:inherit;font-size:11px;white-space:nowrap;cursor:pointer}.wbs-persona-dismiss:hover{color:var(--wb-color-text-primary)}.wbs-persona-dismiss:disabled{opacity:.5;cursor:default}.wbs-persona-notice button:focus-visible{outline:2px solid var(--wb-accent-primary,var(--wb-color-text-primary));outline-offset:2px}.wbs-acct-toolbar:has(+.wbs-persona-notice:not([hidden])){border-bottom-color:transparent}.wbs-status-popover.is-persona{max-width:calc(100vw - 16px)}.wbs-persona-help-copy{font-size:12px;line-height:1.6;overflow-wrap:anywhere;color:var(--wb-color-text-secondary)}.wbs-persona-description{font-size:12px;line-height:1.5;color:var(--wb-color-text-secondary);margin:7px 0;overflow-wrap:anywhere}.wbs-persona-source-label{display:flex;flex-direction:column;gap:6px;margin-top:10px;font-size:12px}.wbs-persona-source-label select{box-sizing:border-box;width:100%;min-width:0;padding:7px 9px;border:1px solid var(--wb-border-subtle);border-radius:8px;background:var(--wb-bg-secondary);color:var(--wb-color-text-primary);font:inherit}.wbs-account-order-modal section{flex-shrink:0}.wbs-account-order-modal :is(input,select):disabled{opacity:.5}:is(html.cb-dark,html[data-theme="dark"],body[data-vscode-theme-name*="dark" i],body[data-vscode-theme-name*="night" i]) .wbs-account-order-modal{color-scheme:dark}',
-    '.wbs-persona-notice:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px;margin-bottom:8px;border:1px solid var(--wb-border-default,#ddd);border-radius:9px;background:var(--wb-bg-secondary,#f5f5f5);color:var(--wb-color-text-primary,#1f1f1f);font-size:12px}',
     '.wbs-modal-mask{position:fixed;inset:0;z-index:2147483646;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center}',
     /* 免打扰确认弹窗：挂载在面板容器内，仅覆盖面板区域（弹窗居中于面板，不盖住 WorkBuddy 窗口） */
     '.wbs-modal-mask.wbs-modal-mask-panel{position:absolute;inset:0;z-index:2147483645;border-radius:18px}',

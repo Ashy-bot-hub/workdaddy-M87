@@ -379,7 +379,7 @@ const BUILD_RUNTIME_FILES = [
   'daemon.js', 'daemon-exit.js', 'api-host.js', 'auto-copy-audit.js', 'avatar-icon.js', 'rcedit-x64.exe',
   'shared-session-pool.js', 'shared-pool-journal.js', 'shared-pool-row-restore.js', 'ownership-migration.js', 'search-request.js',
   'session-search.js', 'transcript-file-index.js', 'account-identity.js', 'session-copy-error.js',
-  'persona.js', 'markdown-preview.js',
+  'markdown-preview.js',
   'codebuddy-native.js', 'codebuddy-native-recovery.js', 'codebuddy-session-store.js',
   'codebuddy-files.js', 'codebuddy-migration.js', 'codebuddy-rate-limit-log.js', 'toast-runtime.js', 'toast-options.js', 'primary-account.js',
   'account-credit-cache.js', 'completion-report.js', 'automation-runtime.js',
