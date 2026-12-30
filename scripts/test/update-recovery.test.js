@@ -218,6 +218,15 @@ test('Setup 回滚点用同卷改名且按清单差集回拷用户文件，失�
   assert.match(deinit, /Log\('Setup 改名回退失败/, '改名回退失败必须明确报错并保留回滚点');
 });
 
+test('安装器 Pascal 常量加 WD_ 前缀避开 Inno Setup 6.7+ 内置标识符', () => {
+  const iss = read('scripts/win/workdaddy.iss');
+  const code = iss.slice(iss.indexOf('[Code]'));
+  assert.doesNotMatch(code, /^\s*(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)\s*=/m,
+    '不得重复声明 Inno Setup 6.7+ 内置的 FILE_ATTRIBUTE_* 常量，否则安装包编译直接失败');
+  assert.match(code, /WD_FILE_ATTRIBUTE_DIRECTORY\s*=\s*\$10;/, '目录属性常量值保持 0x10');
+  assert.match(code, /WD_FILE_ATTRIBUTE_REPARSE_POINT\s*=\s*\$400;/, '重解析点属性常量值保持 0x400');
+});
+
 test('apply-update.ps1 Setup 分支取消双备份，健康确认后释放回滚点', () => {
   const apply = read('scripts/apply-update.ps1');
   const setupBranch = sliceBetween(apply, '  if ($isSetupPackage) {', '  } elseif ($isRuntimePatch) {').replace(/#[^\n]*/g, '');

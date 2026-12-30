@@ -111,9 +111,10 @@ Filename: "{app}\{#LauncherFile}"; Parameters: "--stop-lifecycle --profile ""{#P
 Type: filesandordirs; Name: "{app}"
 
 [Code]
+// 加 WD_ 前缀避开 Inno Setup 6.7+ 内置的同名 Pascal 常量，兼容新旧编译器。
 const
-  FILE_ATTRIBUTE_DIRECTORY = $10;
-  FILE_ATTRIBUTE_REPARSE_POINT = $400;
+  WD_FILE_ATTRIBUTE_DIRECTORY = $10;
+  WD_FILE_ATTRIBUTE_REPARSE_POINT = $400;
 
 function CreateHardLink(const lpFileName, lpExistingFileName: string; lpSecurityAttributes: Integer): Boolean;
   external 'CreateHardLinkW@kernel32.dll stdcall';
@@ -842,13 +843,13 @@ begin
     repeat
       if (FindRec.Name = '.') or (FindRec.Name = '..') then
         continue;
-      if (FindRec.Attributes and FILE_ATTRIBUTE_REPARSE_POINT) <> 0 then
+      if (FindRec.Attributes and WD_FILE_ATTRIBUTE_REPARSE_POINT) <> 0 then
       begin
         Log('跳过重解析点: ' + RelativeDir + '\' + FindRec.Name);
         continue;
       end;
       RelPath := Prefix + FindRec.Name;
-      if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+      if (FindRec.Attributes and WD_FILE_ATTRIBUTE_DIRECTORY) <> 0 then
         CollectAppFiles(RootDir, RelPath, RelPath + '\', Files)
       else if not IsInstallerManagedFile(RelPath) then
         Files.Add(RelPath);
@@ -876,14 +877,14 @@ begin
       Name := FindRec.Name;
       if (Name = '.') or (Name = '..') then
         continue;
-      if (FindRec.Attributes and FILE_ATTRIBUTE_REPARSE_POINT) <> 0 then
+      if (FindRec.Attributes and WD_FILE_ATTRIBUTE_REPARSE_POINT) <> 0 then
       begin
         Log('硬链接快照跳过重解析点: ' + Name);
         continue;
       end;
       SrcPath := SourceDir + '\' + Name;
       DestPath := DestDir + '\' + Name;
-      if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+      if (FindRec.Attributes and WD_FILE_ATTRIBUTE_DIRECTORY) <> 0 then
       begin
         if not CreateHardlinkTree(SrcPath, DestPath) then
           exit;
@@ -958,9 +959,9 @@ begin
     try
       repeat
         Name := FindRec.Name;
-        if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) = 0 then
+        if (FindRec.Attributes and WD_FILE_ATTRIBUTE_DIRECTORY) = 0 then
           continue;
-        if (FindRec.Attributes and FILE_ATTRIBUTE_REPARSE_POINT) <> 0 then
+        if (FindRec.Attributes and WD_FILE_ATTRIBUTE_REPARSE_POINT) <> 0 then
           continue;
         if Uppercase(Name) = Uppercase(ExtractFileName(SetupBackupDir)) then
           continue;
