@@ -3708,6 +3708,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '同步任务异常中断 请稍后重新同步': 'Sync task interrupted. Please retry later',
     "自动续期": "Auto refresh",
     "登录凭据到期前提前续期": "Refresh credentials before they expire",
+    '悬浮信息': 'Hover info',
+    '续期与窗口': 'Refresh & window',
+    '系统与性能': 'System & performance',
+    '自动续期提前量': 'Auto refresh lead time',
+    '关闭窗口时': 'When closing the window',
+    '设置分类': 'Settings categories',
+    '可在设置中随时关闭': 'You can turn it off anytime in Settings',
+    '可在设置中随时开启': 'You can turn it on anytime in Settings',
     "提前续期天数": "Refresh ahead",
     "到期前 {n} 天续期": "Refresh {n} days before expiry",
     "续期状态": "Refresh status",
@@ -3731,6 +3739,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '账号备注': 'Account note',
     '鼠标悬浮显示账号备注': 'Show account note on hover',
     '鼠标悬浮显示自动续期': 'Show auto refresh on hover',
+    '鼠标悬浮显示模型限流': 'Show model rate limit on hover',
+    '账号名称处展开备注详情': 'Show note details over the account name',
+    '成长圆环处展开任务进度': 'Show task progress over growth rings',
+    '积分条分段处展开到期信息': 'Show expiry details over credit segments',
+    '有效期处展开续期状态': 'Show refresh status over the expiry date',
+    '限流徽标处展开限流详情': 'Show limit details over the rate limit badge',
+    '保留每个账号自己的设置': 'Keep settings separate for each account',
+    '所有账号共用同一份设置': 'Share one setting across all accounts',
     '查看或编辑账号备注': 'View or edit account note',
     '暂无备注 点击添加': 'No note yet. Click to add…',
     '未保存 ': 'Unsaved ·',
@@ -3984,7 +4000,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '派出前当前 Buddy 查询失败': 'Could not load current Buddy before departure', '旅行地点查询失败': 'Could not load travel destinations', 'Buddy 派出失败': 'Buddy departure failed',
     '账号 {account} Buddy 已派出旅行': 'Account {account}: Buddy departed', '账号 {account} 暂无可用旅行地点': 'Account {account}: No travel destinations available', '账号 {account} 尚未选择 Buddy 暂不派出': 'Account {account}: No Buddy selected; skipping departure',
     '账号 {account} 今天已经处理过旅行 跳过': 'Account {account}: Travel already handled today; skipping', '账号 {account} 旅行处理失败 {reason}': 'Account {account}: Travel failed: {reason}', '部分账号 Buddy 操作失败 请查看运行记录': 'Some Buddy actions failed. Check the run log.',
-    ' 分支到新会话': ' Start a new conversation here', '账号设置': 'Account settings', '悬浮窗口': 'Hover popovers', '排序方式': 'Sort by', '积分过期排序': 'Sort by credit expiry', '积分存量排序': 'Sort by credit balance',
+    ' 分支到新会话': ' Start a new conversation here', '悬浮窗口': 'Hover popovers', '排序方式': 'Sort by', '积分过期排序': 'Sort by credit expiry', '积分存量排序': 'Sort by credit balance',
+    '关闭窗口': 'Close window', '点击关闭按钮时的行为': 'Action when clicking the close button', '关闭窗口行为': 'Close window behavior', '退出程序': 'Quit app', '最小化到托盘': 'Minimize to tray',
     '查询失败 请重新选择时间重试': 'Query failed. Select a time range to retry.',
     '查询已中断 请重新选择时间重试': 'Query interrupted. Select a time range to retry.',
     '无法读取查询进度 请重新选择时间重试': 'Could not read progress. Select a time range to retry.',
@@ -4157,6 +4174,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '软件渲染 闪屏兼容': 'Software rendering (flicker workaround)',
     '关闭硬件加速并使用软件渲染 可能降低性能 保存后请完全退出 {brand} 再通过 {product} 启动 关闭此开关可恢复默认': 'Disables hardware acceleration and uses software rendering, which may reduce performance. After saving, fully quit {brand} and launch it through {product}. Turn this off to restore the default.',
     '后台保持活跃': 'Keep active in background',
+    '关闭硬件加速并使用软件渲染 重启客户端后生效': 'Disables hardware acceleration and uses software rendering. Restart the client to apply',
+    '窗口隐藏或屏幕熄灭时仍保持页面活跃 可能增加耗电': 'Keeps pages active when hidden or the screen is off. Uses more power',
     '窗口隐藏或屏幕熄灭时仍保持定时器和页面活跃 可能增加耗电 关闭此开关可恢复默认': 'Keeps timers and pages active when the window is hidden or the screen is off. This may increase power use. Turn this off to restore the default.',
     '已保存 下次通过 {brand} 启动时生效': 'Saved. Takes effect on the next launch through {brand}',
     '设置读取失败 请重新打开面板': 'Could not read settings. Reopen the panel',
@@ -4283,9 +4302,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '选择要查看的账号': 'Choose an account to view', '选择账号并输入密码后导出备份': 'Choose accounts and enter a password to export backups', '从加密导出文件导入账号备份': 'Import account backups from an encrypted export', '使用密码导出选中会话': 'Export selected sessions with a password', '使用密码导出选中快捷短语': 'Export selected quick phrases with a password', '从加密文件导入会话': 'Import sessions from an encrypted file', '从加密文件导入快捷短语': 'Import quick phrases from an encrypted file', '仅支持 PNG / JPG / WebP': 'PNG / JPG / WebP only', '点击或拖拽上传壁纸': 'Click or drag to upload a wallpaper', '点击选择图片 或拖拽到此处': 'Click to choose an image, or drag it here', '支持 PNG JPG WebP 自动压缩 可添加多张': 'PNG / JPG / WebP supported; images are compressed automatically',
     '未命名账号': 'Unnamed account', '未命名': 'Unnamed', '未知错误': 'Unknown error', '未知': 'Unknown', '有效期未知': 'Expiry unknown', '未找到输入框': 'Composer not found', '输入框内容为空': 'Composer is empty', '当前输入框暂不支持引用插入': 'The current composer does not support quote insertion', '引用插入失败 请重试': 'Could not insert quote. Please try again', '短语不能为空': 'Quick phrase cannot be empty', '请输入快捷短语': 'Enter a quick phrase', '删除快捷短语': 'Delete quick phrase', '编辑快捷短语': 'Edit quick phrase', '新增快捷短语': 'Add quick phrase', '确定删除': 'Confirm deletion', '确认永久删除': 'Confirm permanent deletion',
     '本机独立应用面板 不注入官方客户端 不改官方安装包': 'Standalone local panel · no injection into the official app · official app untouched', '多账号备份 自动化任务 会话同步 存储占用 资源分配同步 账号与配置存储本机 不上传任何账号数据': 'Multi-account backup, automation tasks, session sync, storage usage, resource sync. Accounts and settings stay on this machine. No account data is uploaded.', '问题反馈': 'Report an issue',
-    // —— 关于页匿名使用统计开关 ——
+    // —— 设置中心匿名使用统计开关 ——
     '匿名使用统计': 'Anonymous usage statistics',
-    '统计匿名安装标识 产品 版本 系统 每日活跃 功能使用次数': 'Collects anonymous install ID, product, version, OS, daily active use and feature usage counts', '仅用于后续功能优化优先级与开发优先级': 'Used only to prioritize feature optimization and development',
+    '统计匿名安装标识 产品 版本 系统 每日活跃 功能使用次数': 'Anonymous install ID, product, version, OS and feature usage counts', '仅用于后续功能优化优先级与开发优先级': 'Used only to prioritize feature optimization and development',
     '已开启 仅上传匿名使用统计': 'On. Anonymous usage statistics only',
     '已关闭 不收集也不上传': 'Off. Nothing is collected or uploaded',
     '统计服务未配置 暂不上传数据': 'Statistics service not configured. Nothing is uploaded',
@@ -16233,16 +16252,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       // 机器人图标的悬浮提示是代码按语言直接写的（不是文本节点），
       // 切到中文时不会自动回退，必须重写一次。
       if (typeof updateUsageLiveText === 'function') updateUsageLiveText();
-      // 关于页 Segmented 控件状态同步（存在时）
-      var langSeg = root && root.querySelector('.wbs-lang-seg');
-      if (langSeg) {
+      // 设置中心 Segmented 控件状态同步（存在时）
+      var langSegs = [];
+      if (root) { var rootLangSeg = root.querySelector('.wbs-lang-seg'); if (rootLangSeg) langSegs.push(rootLangSeg); }
+      var settingsMask = document.getElementById('wbs-account-order-mask');
+      var settingsLangSeg = settingsMask && settingsMask.querySelector('.wbs-lang-seg');
+      if (settingsLangSeg && langSegs.indexOf(settingsLangSeg) < 0) langSegs.push(settingsLangSeg);
+      langSegs.forEach(function (langSeg) {
         var btns = langSeg.querySelectorAll('.wbs-sess-seg-btn');
         for (var bi = 0; bi < btns.length; bi++) {
           var active = btns[bi].getAttribute('data-wbs-lang') === WBS_LANGUAGE;
           btns[bi].classList.toggle('active', active);
           btns[bi].setAttribute('aria-pressed', active ? 'true' : 'false');
         }
-      }
+      });
     }
     // 所有会渲染注入层 UI 的根节点：换成英文时要一起扫，新增节点也要能被观察器认领。
     var WBS_I18N_SCOPE = [
@@ -16254,6 +16277,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       '.wbs-usage-unit',
       '.wbs-message-nav-root', '.wbs-fork-button', '#wbs-fork-tooltip', '#wbs-qp-insert-tooltip',
       '#wbs-auto-inspector', '#wbs-auto-inspect-tip', '.wbs-stash-inline', '.wbs-queue-tag',
+      '#wbs-account-order-mask',
+      '[data-wbs-panel-overlay]',
     ].join(',');
     function applyInjectedI18n() {
       // 注入层不止侧边面板：daddy 小窗、消息卡、模型下拉、主题面板都挂在
@@ -20235,7 +20260,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         '<button class="wbs-acct-io wbs-acct-icon" type="button" data-act="token-stats" title="用量统计" aria-label="用量统计">' + TOKEN_STATS_ICON + '</button>' +
         '<button class="wbs-acct-io wbs-acct-icon" type="button" data-act="export" title="选择账号并输入密码后导出备份" aria-label="导出账号">' + EXPORT_ICON + '</button>' +
         '<button class="wbs-acct-io wbs-acct-icon" type="button" data-act="import" title="从加密导出文件导入账号备份" aria-label="导入账号">' + IMPORT_ICON + '</button>' +
-        '<button class="wbs-acct-io wbs-acct-icon" type="button" data-act="account-more" title="账号设置" aria-label="账号设置"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.75a2 2 0 0 1 2 1.4l.4 1.1 1.15.47 1.06-.48a2 2 0 0 1 2.4.45l.8.8a2 2 0 0 1 .45 2.4l-.48 1.06.47 1.15 1.1.4a2 2 0 0 1 0 3.8l-1.1.4-.47 1.15.48 1.06a2 2 0 0 1-.45 2.4l-.8.8a2 2 0 0 1-2.4.45l-1.06-.48-1.15.47-.4 1.1a2 2 0 0 1-3.8 0l-.4-1.1-1.15-.47-1.06.48a2 2 0 0 1-2.4-.45l-.8-.8a2 2 0 0 1-.45-2.4l.48-1.06-.47-1.15-1.1-.4a2 2 0 0 1 0-3.8l1.1-.4.47-1.15-.48-1.06a2 2 0 0 1 .45-2.4l.8-.8a2 2 0 0 1 2.4-.45l1.06.48 1.15-.47.4-1.1A2 2 0 0 1 12 2.75Z"/><circle cx="12" cy="12.5" r="3"/></svg></button>' +
+        '<button class="wbs-acct-io wbs-acct-icon" type="button" data-act="account-more" title="设置" aria-label="设置"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.75a2 2 0 0 1 2 1.4l.4 1.1 1.15.47 1.06-.48a2 2 0 0 1 2.4.45l.8.8a2 2 0 0 1 .45 2.4l-.48 1.06.47 1.15 1.1.4a2 2 0 0 1 0 3.8l-1.1.4-.47 1.15.48 1.06a2 2 0 0 1-.45 2.4l-.8.8a2 2 0 0 1-2.4.45l-1.06-.48-1.15.47-.4 1.1a2 2 0 0 1-3.8 0l-.4-1.1-1.15-.47-1.06.48a2 2 0 0 1-2.4-.45l-.8-.8a2 2 0 0 1-.45-2.4l.48-1.06-.47-1.15-1.1-.4a2 2 0 0 1 0-3.8l1.1-.4.47-1.15-.48-1.06a2 2 0 0 1 .45-2.4l.8-.8a2 2 0 0 1 2.4-.45l1.06.48 1.15-.47.4-1.1A2 2 0 0 1 12 2.75Z"/><circle cx="12" cy="12.5" r="3"/></svg></button>' +
         '</div>' +
         '</div>' +
         '<div class="wbs-acct-list"></div>' +
@@ -20285,12 +20310,38 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           if (label) label.classList.toggle('active', active);
         });
       }
+      var inflight = null, inflightTarget = 0;
+      function save() {
+        if (!loaded || selected === saved) return Promise.resolve();
+        if (inflight && inflightTarget === selected) return inflight;
+        if (inflight) return inflight.then(function () { return save(); }, function () { return save(); });
+        var target = selected;
+        inflightTarget = target;
+        inflight = api('/api/token-refresh-settings', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ advanceDays: target }),
+        }).then(function (result) {
+          saved = normalize(result && result.advanceDays);
+          // 用户在请求途中又切档时只更新已保存值 不能用旧响应覆盖最新选择
+          if (selected === target) { selected = saved; render(); }
+          var alertEl = mask.querySelector('[role="alert"]');
+          if (alertEl) alertEl.textContent = '';
+        }).then(function (value) { inflight = null; return value; }, function (error) {
+          inflight = null;
+          if (mask.isConnected) mask.querySelector('[role="alert"]').textContent = (error && error.message) || '保存失败';
+          throw error;
+        });
+        return inflight;
+      }
       inputs.forEach(function (input) {
         input.disabled = true;
         input.addEventListener('change', function () {
           if (!loaded || !input.checked) return;
           selected = normalize(input.value);
           render();
+          save().then(function () {
+            if (typeof CAPS !== 'undefined' && CAPS.accounts && typeof refresh === 'function') refresh();
+          }).catch(function () {});
         });
       });
       var load = api('/api/token-refresh-settings').then(function (result) {
@@ -20300,65 +20351,121 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }).catch(function () {
         if (mask.isConnected) mask.querySelector('[role="alert"]').textContent = '设置读取失败 请重新打开面板';
       });
-      return {
-        load: load,
-        save: function () {
-          if (!loaded || selected === saved) return Promise.resolve();
-          return api('/api/token-refresh-settings', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ advanceDays: selected }),
-          }).then(function (result) {
-            selected = saved = normalize(result && result.advanceDays);
-            render();
-          });
-        },
-      };
+      return { load: load, save: save };
     }
 
-    function openAccountOrderModal() {      var existing = root.querySelector('#wbs-account-order-mask');
+    function setupSettingsLanguage(scope) {
+      var langSeg = scope.querySelector('.wbs-lang-seg');
+      if (!langSeg) return;
+      function syncLangSeg(lang) {
+        var btns = langSeg.querySelectorAll('.wbs-sess-seg-btn');
+        for (var bi = 0; bi < btns.length; bi++) {
+          var active = btns[bi].getAttribute('data-wbs-lang') === lang;
+          btns[bi].classList.toggle('active', active);
+          btns[bi].setAttribute('aria-pressed', active ? 'true' : 'false');
+        }
+      }
+      syncLangSeg(WBS_LANGUAGE);
+      langSeg.addEventListener('click', function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('.wbs-sess-seg-btn') : null;
+        if (!btn || !langSeg.contains(btn)) return;
+        var next = btn.getAttribute('data-wbs-lang');
+        if (next !== 'zh' && next !== 'en') return;
+        setLanguage(next);
+        syncLangSeg(next);
+        wbsUsageTrack('feature', 'language_switch');
+        toast('语言设置已更新', false, root);
+      });
+    }
+
+    function openAccountOrderModal() {
+      var existing = document.querySelector('#wbs-account-order-mask');
       if (existing) return;
+      try { if (typeof closeModelRateLimitHover === 'function') closeModelRateLimitHover(); } catch (_) {}
       var previousFocus = document.activeElement;
-      var mask = el('div', 'wbs-modal-mask wbs-modal-mask-panel');
+      var isStandalone = typeof window.wddWindowAction === 'function';
+      var mask = el('div', isStandalone ? 'wbs-modal-mask wbs-usage-modal-mask' : 'wbs-modal-mask wbs-modal-mask-panel');
       mask.id = 'wbs-account-order-mask';
-      mask.innerHTML = '<div class="wbs-modal wbs-account-order-modal" role="dialog" aria-modal="true" aria-labelledby="wbs-account-order-title">' +
-        '<div class="wbs-account-order-head"><div class="wbs-modal-title" id="wbs-account-order-title">账号设置</div>' +
-        '<button class="wbs-account-order-close" type="button" data-order-close aria-label="关闭" title="关闭">×</button></div>' +
-        '<div class="wbs-account-order-body">' +
-        '<section data-persona-settings><div class="wbs-account-settings-section">同步个性化</div>' +
-        '<div class="wbs-account-order-modes"><label><input type="radio" name="wbs-persona-mode" value="independent" disabled>各账号独立</label><label><input type="radio" name="wbs-persona-mode" value="shared" disabled>所有账号共享</label></div>' +
-        '<div class="wbs-persona-description" data-persona-loading role="status">加载中</div><div class="wbs-persona-description" data-persona-description></div>' +
-        '<div data-persona-source hidden><label class="wbs-persona-source-label"><select aria-label="共享设置来源"></select></label>' +
-        '<div class="wbs-persona-description" data-persona-source-hint hidden></div></div></section>' +
-        '<div class="wbs-account-settings-section">悬浮窗口</div>' +
-        '<div class="wbs-account-settings-hint">鼠标悬浮在账号卡片上时显示的内容</div>' +
-        '<div class="wbs-account-settings-group">' +
-        '<label class="wbs-account-settings-toggle"><span>鼠标悬浮显示账号备注</span><span class="wbs-switch"><input type="checkbox" data-account-note-hover><span class="wbs-switch-slider"></span></span></label>' +
-        (CAPS.growthDaily !== false ? '<label class="wbs-account-settings-toggle"><span>鼠标悬浮显示成长计划</span><span class="wbs-switch"><input type="checkbox" data-growth-plan-hover><span class="wbs-switch-slider"></span></span></label>' : '') +
-        '<label class="wbs-account-settings-toggle"><span>鼠标悬浮显示积分明细</span><span class="wbs-switch"><input type="checkbox" data-credit-detail-hover><span class="wbs-switch-slider"></span></span></label>' +
-        '<label class="wbs-account-settings-toggle"><span>鼠标悬浮显示自动续期</span><span class="wbs-switch"><input type="checkbox" data-token-detail-hover><span class="wbs-switch-slider"></span></span></label>' +
-        '</div>' +
-        '<section data-token-refresh-settings><div class="wbs-account-settings-section">自动续期</div>' +
-        '<div class="wbs-account-settings-hint">登录凭据到期前提前续期</div>' +
-        '<div class="wbs-theme-seg wbs-account-settings-segment" role="radiogroup" aria-label="提前续期天数">' +
-        '<label class="wbs-theme-opt wbs-theme-option"><input type="radio" name="wbs-token-refresh-days" value="3" disabled><span>3 天</span></label>' +
-        '<label class="wbs-theme-opt wbs-theme-option"><input type="radio" name="wbs-token-refresh-days" value="7" disabled><span>7 天</span></label>' +
-        '<label class="wbs-theme-opt wbs-theme-option"><input type="radio" name="wbs-token-refresh-days" value="14" disabled><span>14 天</span></label>' +
-        '</div></section></div>' +
-        '<div class="wbs-password-error" role="alert"></div><div class="wbs-modal-actions">' +
-        '<button class="wbs-modal-btn" type="button" data-order-cancel>取消</button>' +
-        '<button class="wbs-modal-btn wbs-modal-ok" type="button" data-order-save>保存</button></div></div>';
-      panel.appendChild(mask);
+      mask.innerHTML = settingsCenterMarkup();
+      mask.setAttribute('data-wbs-panel-overlay', '');
+      mask.setAttribute('data-wbs-profile', PROFILE_ID);
+      // 独立应用设置与连接图一样作为整页二级界面挂在 body 下 避开面板毛玻璃包含块与根容器偏移
+      if (isStandalone && document.body) document.body.appendChild(mask);
+      else (isStandalone ? root : panel).appendChild(mask);
       applyI18n(mask);
-      var savePersonaSettings = setupPersonaSettings(mask);
-      var tokenRefreshSettings = setupTokenRefreshSettings(mask);
+      wbsSubBackApply(mask);
+      var navButtons = Array.prototype.slice.call(mask.querySelectorAll('[data-settings-nav]'));
+      var navPanels = Array.prototype.slice.call(mask.querySelectorAll('[data-settings-panel]'));
+      function showSettingsCategory(name) {
+        navButtons.forEach(function (btn) {
+          btn.setAttribute('aria-current', btn.getAttribute('data-settings-nav') === name ? 'true' : 'false');
+        });
+        navPanels.forEach(function (paneEl) {
+          paneEl.classList.toggle('is-active', paneEl.getAttribute('data-settings-panel') === name);
+        });
+      }
+      navButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () { showSettingsCategory(btn.getAttribute('data-settings-nav')); });
+      });
+      var closeActionSection = mask.querySelector('[data-close-action-settings]');
+      var closeActionInputs = closeActionSection ? Array.prototype.slice.call(closeActionSection.querySelectorAll('input[name="wbs-close-action"]')) : [];
+      function renderCloseAction(choice) {
+        closeActionInputs.forEach(function (input) {
+          var active = input.value === choice;
+          input.checked = active;
+          var label = input.closest ? input.closest('.wbs-theme-opt') : null;
+          if (label) label.classList.toggle('active', active);
+        });
+      }
+      closeActionInputs.forEach(function (input) {
+        input.addEventListener('change', function () {
+          if (!input.checked) return;
+          renderCloseAction(input.value);
+          if (typeof window.wddWindowAction === 'function') window.wddWindowAction('set-close-action', input.value).catch(function () {});
+        });
+      });
+      if (closeActionSection && isStandalone) {
+        window.wddWindowAction('state').then(function (winState) {
+          if (!closeActionSection.isConnected || !winState || !winState.ok) return;
+          closeActionSection.hidden = false;
+          renderCloseAction(winState.closeAction === 'exit' ? 'exit' : 'tray');
+        }).catch(function () {});
+      }
+      setupSettingsLanguage(mask);
+      wireUsageAnalyticsSetting(mask);
+      wireClientLaunchSettings(mask);
+      setupTokenRefreshSettings(mask);
       var growthToggle = mask.querySelector('[data-growth-plan-hover]');
       mask.querySelector('[data-account-note-hover]').checked = accountNoteHoverEnabled();
       if (growthToggle) growthToggle.checked = growthPlanHoverEnabled();
       mask.querySelector('[data-credit-detail-hover]').checked = creditDetailHoverEnabled();
       mask.querySelector('[data-token-detail-hover]').checked = tokenDetailHoverEnabled();
-      var busy = false;
+      mask.querySelector('[data-model-rate-limit-hover]').checked = modelRateLimitHoverEnabled();
+      // 开关变更立即落盘生效 不再依赖保存按钮
+      function applyHoverPreferences() {
+        var noteHover = mask.querySelector('[data-account-note-hover]').checked;
+        var growthHover = growthToggle ? growthToggle.checked : growthPlanHoverEnabled();
+        var creditHover = mask.querySelector('[data-credit-detail-hover]').checked;
+        var tokenHover = mask.querySelector('[data-token-detail-hover]').checked;
+        var modelLimitHover = mask.querySelector('[data-model-rate-limit-hover]').checked;
+        try { localStorage.setItem(WBS_ACCOUNT_NOTE_HOVER_KEY, noteHover ? '1' : '0'); } catch (_) {}
+        try { localStorage.setItem(WBS_GROWTH_PLAN_HOVER_KEY, growthHover ? '1' : '0'); } catch (_) {}
+        try { localStorage.setItem(WBS_CREDIT_DETAIL_HOVER_KEY, creditHover ? '1' : '0'); } catch (_) {}
+        try { localStorage.setItem(WBS_TOKEN_DETAIL_HOVER_KEY, tokenHover ? '1' : '0'); } catch (_) {}
+        try { localStorage.setItem(WBS_MODEL_RATE_LIMIT_HOVER_KEY, modelLimitHover ? '1' : '0'); } catch (_) {}
+        applyAccountNoteHoverState();
+        applyTokenHoverState();
+        if (!noteHover && typeof closeAccountNotePopover === 'function') closeAccountNotePopover();
+        if (!growthHover && typeof closeDailyProgressPopover === 'function') closeDailyProgressPopover();
+        if (!creditHover) hideCreditTooltip();
+        if (!tokenHover) hideTokenTooltip();
+        if (!modelLimitHover && typeof closeModelRateLimitHover === 'function') closeModelRateLimitHover();
+      }
+      ['data-account-note-hover','data-growth-plan-hover','data-credit-detail-hover','data-token-detail-hover','data-model-rate-limit-hover'].forEach(function (attr) {
+        var input = mask.querySelector('[' + attr + ']');
+        if (input) input.addEventListener('change', applyHoverPreferences);
+      });
       function close() {
-        if (busy) return;
         mask.remove();
         if (previousFocus && previousFocus.isConnected) previousFocus.focus();
       }
@@ -20375,41 +20482,99 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       ['click','dblclick','pointerdown','pointerup','mousedown','mouseup','keyup','keypress','wheel','touchstart','touchmove'].forEach(function (type) {
         mask.addEventListener(type, function (event) { event.stopPropagation(); });
       });
-      mask.addEventListener('click', function (event) { if (event.target === mask) close(); });
-      mask.querySelector('[data-order-cancel]').addEventListener('click', close);
       mask.querySelector('[data-order-close]').addEventListener('click', close);
-      mask.querySelector('[data-order-save]').addEventListener('click', function () {
-        if (busy) return;
-        var noteHover = mask.querySelector('[data-account-note-hover]').checked;
-        var growthHover = growthToggle ? growthToggle.checked : growthPlanHoverEnabled();
-        var creditHover = mask.querySelector('[data-credit-detail-hover]').checked;
-        var tokenHover = mask.querySelector('[data-token-detail-hover]').checked;
-        busy = true;
-        mask.querySelectorAll('button,input,select').forEach(function (node) { node.disabled = true; });
-        mask.querySelector('[data-order-save]').textContent = '保存中';
-        tokenRefreshSettings.save().then(savePersonaSettings).then(function () {
-          try { localStorage.setItem(WBS_ACCOUNT_NOTE_HOVER_KEY, noteHover ? '1' : '0'); } catch (_) {}
-          try { localStorage.setItem(WBS_GROWTH_PLAN_HOVER_KEY, growthHover ? '1' : '0'); } catch (_) {}
-          try { localStorage.setItem(WBS_CREDIT_DETAIL_HOVER_KEY, creditHover ? '1' : '0'); } catch (_) {}
-          try { localStorage.setItem(WBS_TOKEN_DETAIL_HOVER_KEY, tokenHover ? '1' : '0'); } catch (_) {}
-          applyAccountNoteHoverState();
-          applyTokenHoverState();
-          if (!noteHover && typeof closeAccountNotePopover === 'function') closeAccountNotePopover();
-          if (!growthHover && typeof closeDailyProgressPopover === 'function') closeDailyProgressPopover();
-          if (!creditHover) hideCreditTooltip();
-          if (!tokenHover) hideTokenTooltip();
-          busy = false; close();
-          // 自动续期档位保存在共享目录，保存后立刻重读账号快照，让有效期格按新阈值重绘。
-          if (CAPS.accounts) refresh();
-        }).catch(function (error) {
-          busy = false;
-          mask.querySelectorAll('button,input,select').forEach(function (node) { node.disabled = false; });
-          mask.querySelector('[data-order-save]').textContent = '保存';
-          mask.querySelector('[role="alert"]').textContent = error.message || '保存失败';
-        });
-      });
-      var firstFocusable = mask.querySelector('input:checked') || mask.querySelector('button,input,select');
-      if (firstFocusable) firstFocusable.focus();
+      var initialFocus = mask.querySelector('[data-order-close]') || mask.querySelector('button,input,select');
+      if (initialFocus) initialFocus.focus();
+    }
+
+    function settingsCenterMarkup() {
+      var platform = typeof WBS_PLATFORM === 'string' ? WBS_PLATFORM : '';
+      function escText(value) { return typeof esc === 'function' ? esc(value) : String(value); }
+      function navIcon(paths) {
+        return '<span class="wbs-settings-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + paths + '</svg></span>';
+      }
+      var navItems = [
+        ['overlay', '悬浮信息', navIcon('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>')],
+        ['account', '续期与窗口', navIcon('<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>')],
+        ['system', '系统与性能', navIcon('<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/>')],
+      ];
+      var navHtml = navItems.map(function (item, index) {
+        return '<button type="button" data-settings-nav="' + item[0] + '" aria-current="' + (index === 0 ? 'true' : 'false') + '">' +
+          item[2] + '<span class="wbs-settings-nav-text">' + item[1] + '</span></button>';
+      }).join('');
+      var hoverToggle = function (label, attr, conditional, shortLabel, desc) {
+        if (conditional === false) return '';
+        return '<label class="wbs-settings-item is-toggle"><span class="wbs-settings-label">' + escText(shortLabel || label) +
+          (desc ? '<span class="wbs-settings-sub">' + escText(desc) + '</span>' : '') + '</span>' +
+          '<span class="wbs-switch"><input type="checkbox" ' + attr + ' aria-label="' + escText(label) + '"><span class="wbs-switch-slider"></span></span></label>';
+      };
+      return '<div class="wbs-modal wbs-account-order-modal" role="dialog" aria-modal="true" aria-labelledby="wbs-account-order-title">' +
+        '<div class="wbs-account-order-head">' + wbsSubBackButton('data-order-close') +
+        '<div class="wbs-modal-title" id="wbs-account-order-title">设置</div></div>' +
+        '<div class="wbs-account-order-body">' +
+          '<div class="wbs-settings-center">' +
+            '<aside class="wbs-settings-nav" aria-label="设置分类">' + navHtml + '</aside>' +
+            '<div class="wbs-settings-main">' +
+              '<section class="wbs-settings-pane is-active" data-settings-panel="overlay">' +
+                '<div class="wbs-settings-pane-head"><h2 class="wbs-settings-pane-title">悬浮信息</h2></div>' +
+                '<div class="wbs-settings-list wbs-account-settings-group">' +
+                  hoverToggle('鼠标悬浮显示账号备注', 'data-account-note-hover', true, '账号备注', '账号名称处展开备注详情') +
+                  hoverToggle('鼠标悬浮显示成长计划', 'data-growth-plan-hover', CAPS.growthDaily !== false, '成长计划', '成长圆环处展开任务进度') +
+                  hoverToggle('鼠标悬浮显示积分明细', 'data-credit-detail-hover', true, '积分明细', '积分条分段处展开到期信息') +
+                  hoverToggle('鼠标悬浮显示自动续期', 'data-token-detail-hover', true, '自动续期', '有效期处展开续期状态') +
+                  hoverToggle('鼠标悬浮显示模型限流', 'data-model-rate-limit-hover', true, '模型限制', '限流徽标处展开限流详情') +
+                '</div>' +
+              '</section>' +
+              '<section class="wbs-settings-pane" data-settings-panel="account">' +
+                '<div class="wbs-settings-pane-head"><h2 class="wbs-settings-pane-title">续期与窗口</h2></div>' +
+                '<div class="wbs-settings-list">' +
+                  '<div class="wbs-settings-item" data-token-refresh-settings>' +
+                    '<span class="wbs-settings-label">自动续期提前量<span class="wbs-settings-sub">登录凭据到期前提前续期</span></span>' +
+                    '<div class="wbs-theme-seg wbs-account-settings-segment" role="radiogroup" aria-label="提前续期天数">' +
+                      '<label class="wbs-theme-opt wbs-theme-option"><input type="radio" name="wbs-token-refresh-days" value="3" disabled><span>3 天</span></label>' +
+                      '<label class="wbs-theme-opt wbs-theme-option"><input type="radio" name="wbs-token-refresh-days" value="7" disabled><span>7 天</span></label>' +
+                      '<label class="wbs-theme-opt wbs-theme-option"><input type="radio" name="wbs-token-refresh-days" value="14" disabled><span>14 天</span></label>' +
+                    '</div>' +
+                  '</div>' +
+                  '<div class="wbs-settings-item" data-close-action-settings hidden>' +
+                    '<span class="wbs-settings-label">关闭窗口时<span class="wbs-settings-sub">点击关闭按钮时的行为</span></span>' +
+                    '<div class="wbs-theme-seg wbs-account-settings-segment" role="radiogroup" aria-label="关闭窗口行为">' +
+                      '<label class="wbs-theme-opt wbs-theme-option"><input type="radio" name="wbs-close-action" value="exit"><span>退出程序</span></label>' +
+                      '<label class="wbs-theme-opt wbs-theme-option active"><input type="radio" name="wbs-close-action" value="tray" checked><span>最小化到托盘</span></label>' +
+                    '</div>' +
+                  '</div>' +
+                '</div>' +
+              '</section>' +
+              '<section class="wbs-settings-pane" data-settings-panel="system">' +
+                '<div class="wbs-settings-pane-head"><h2 class="wbs-settings-pane-title">系统与性能</h2></div>' +
+                '<div class="wbs-settings-list">' +
+                  '<div class="wbs-settings-item">' +
+                    '<span class="wbs-settings-label">语言</span>' +
+                    '<div class="wbs-theme-seg wbs-lang-seg" role="group" aria-label="设置语言" data-wbs-i18n-skip="1">' +
+                      '<button type="button" class="wbs-sess-seg-btn" data-wbs-lang="zh" aria-pressed="false">中文</button>' +
+                      '<button type="button" class="wbs-sess-seg-btn" data-wbs-lang="en" aria-pressed="false">English</button>' +
+                    '</div>' +
+                  '</div>' +
+                  '<label class="wbs-settings-item is-toggle">' +
+                    '<span class="wbs-settings-label">匿名使用统计<span class="wbs-settings-sub" id="wbs-usage-analytics-help">统计匿名安装标识 产品 版本 系统 每日活跃 功能使用次数</span><span class="wbs-settings-status" id="wbs-usage-analytics-status" role="status" aria-live="polite">正在读取设置</span></span>' +
+                    '<span class="wbs-switch wbs-telemetry-switch"><input type="checkbox" id="wbs-usage-analytics" aria-label="匿名使用统计" aria-describedby="wbs-usage-analytics-help" disabled><span class="wbs-switch-slider"></span></span>' +
+                  '</label>' +
+                  (platform === 'win32' && CAPS.softwareRendering === true ?
+                    '<label class="wbs-settings-item is-toggle">' +
+                      '<span class="wbs-settings-label">软件渲染 闪屏兼容<span class="wbs-settings-sub" id="wbs-rendering-help">关闭硬件加速并使用软件渲染 重启客户端后生效</span><span class="wbs-settings-status" id="wbs-rendering-status" role="status" aria-live="polite">正在读取设置</span></span>' +
+                      '<span class="wbs-switch wbs-telemetry-switch"><input type="checkbox" id="wbs-software-rendering" aria-label="软件渲染 闪屏兼容" aria-describedby="wbs-rendering-help" disabled><span class="wbs-switch-slider"></span></span>' +
+                    '</label>' : '') +
+                  (platform === 'win32' ?
+                    '<label class="wbs-settings-item is-toggle">' +
+                      '<span class="wbs-settings-label">后台保持活跃<span class="wbs-settings-sub" id="wbs-throttling-help">窗口隐藏或屏幕熄灭时仍保持页面活跃 可能增加耗电</span><span class="wbs-settings-status" id="wbs-throttling-status" role="status" aria-live="polite">正在读取设置</span></span>' +
+                      '<span class="wbs-switch wbs-telemetry-switch"><input type="checkbox" id="wbs-background-throttling" aria-label="后台保持活跃" aria-describedby="wbs-throttling-help" disabled><span class="wbs-switch-slider"></span></span>' +
+                    '</label>' : '') +
+                '</div>' +
+              '</section>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="wbs-password-error" role="alert"></div></div>';
     }
 
     function setupCreditSummary() {
@@ -37466,40 +37631,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
             '</a>' +
           '</div>' +
         '</div>' +
-        '<div class="wbs-pcard wbs-settings-card wbs-language-card">' +
-          '<div class="wbs-settings-row">' +
-            '<span class="wbs-pcard-title">语言</span>' +
-            '<div class="wbs-theme-seg wbs-lang-seg" role="group" aria-label="设置语言" data-wbs-i18n-skip="1">' +
-              '<button type="button" class="wbs-sess-seg-btn" data-wbs-lang="zh" aria-pressed="false">中文</button>' +
-              '<button type="button" class="wbs-sess-seg-btn" data-wbs-lang="en" aria-pressed="false">English</button>' +
-            '</div>' +
-          '</div>' +
-        '</div>' +
-        '<div class="wbs-pcard wbs-settings-card wbs-usage-analytics-card">' +
-          '<div class="wbs-settings-row">' +
-            '<label class="wbs-pcard-title" for="wbs-usage-analytics">匿名使用统计</label>' +
-            '<label class="wbs-switch wbs-telemetry-switch"><input type="checkbox" id="wbs-usage-analytics" aria-label="匿名使用统计" aria-describedby="wbs-usage-analytics-help" disabled><span class="wbs-switch-slider"></span></label>' +
-          '</div>' +
-          '<div class="wbs-pcard-sub" id="wbs-usage-analytics-help">统计匿名安装标识 产品 版本 系统 每日活跃 功能使用次数</div>' +
-          '<div class="wbs-pcard-sub">仅用于后续功能优化优先级与开发优先级</div>' +
-          '<div class="wbs-pcard-sub" id="wbs-usage-analytics-status" role="status" aria-live="polite">正在读取设置</div>' +
-        '</div>' +
-        (WBS_PLATFORM === 'win32' && CAPS.softwareRendering === true ?
-          '<div class="wbs-pcard wbs-settings-card wbs-rendering-card">' +
-            '<div class="wbs-settings-row"><label class="wbs-pcard-title" for="wbs-software-rendering">软件渲染 闪屏兼容</label>' +
-              '<label class="wbs-switch wbs-telemetry-switch"><input type="checkbox" id="wbs-software-rendering" aria-label="软件渲染 闪屏兼容" aria-describedby="wbs-rendering-help" disabled><span class="wbs-switch-slider"></span></label>' +
-            '</div>' +
-            '<div class="wbs-pcard-sub" id="wbs-rendering-help">关闭硬件加速并使用软件渲染 可能降低性能 保存后请完全退出 ' + esc(CAPS.clientName || 'WorkBuddy AI') + ' 再通过 ' + esc(WBS_BRAND) + ' 启动 关闭此开关可恢复默认</div>' +
-            '<div class="wbs-pcard-sub" id="wbs-rendering-status" role="status" aria-live="polite">正在读取设置</div>' +
-          '</div>' : '') +
-        (WBS_PLATFORM === 'win32' ?
-          '<div class="wbs-pcard wbs-settings-card wbs-throttling-card">' +
-            '<div class="wbs-settings-row"><label class="wbs-pcard-title" for="wbs-background-throttling">后台保持活跃</label>' +
-              '<label class="wbs-switch wbs-telemetry-switch"><input type="checkbox" id="wbs-background-throttling" aria-label="后台保持活跃" aria-describedby="wbs-throttling-help" disabled><span class="wbs-switch-slider"></span></label>' +
-            '</div>' +
-            '<div class="wbs-pcard-sub" id="wbs-throttling-help">窗口隐藏或屏幕熄灭时仍保持定时器和页面活跃 可能增加耗电 关闭此开关可恢复默认</div>' +
-            '<div class="wbs-pcard-sub" id="wbs-throttling-status" role="status" aria-live="polite">正在读取设置</div>' +
-          '</div>' : '') +
         (WDD_STANDALONE ? '' :
         '<div class="wbs-pcard wbs-monitor-log-card" id="wbs-monitor-log-card"' + (hiddenToolsUnlocked ? '' : ' style="display:none"') + '>' +
           '<div class="wbs-telemetry-head">' +
@@ -37533,31 +37664,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }).catch(function () {});
       // 上次更新在重启途中被打断（页面重载/客户端重启）：服务身份已变就补一次完成态。
       resumePendingUpdateCheck();
-      // 语言切换 Segmented 控件：随关于页构建，与主题/会话页分段外观一致
-      var langSeg = aboutPane.querySelector('.wbs-lang-seg');
-      if (langSeg) {
-        function syncLangSeg(lang) {
-          var btns = langSeg.querySelectorAll('.wbs-sess-seg-btn');
-          for (var bi = 0; bi < btns.length; bi++) {
-            var active = btns[bi].getAttribute('data-wbs-lang') === lang;
-            btns[bi].classList.toggle('active', active);
-            btns[bi].setAttribute('aria-pressed', active ? 'true' : 'false');
-          }
-        }
-        syncLangSeg(WBS_LANGUAGE);
-        langSeg.addEventListener('click', function (ev) {
-          var btn = ev.target && ev.target.closest ? ev.target.closest('.wbs-sess-seg-btn') : null;
-          if (!btn || !langSeg.contains(btn)) return;
-          var next = btn.getAttribute('data-wbs-lang');
-          if (next !== 'zh' && next !== 'en') return;
-          setLanguage(next);
-          syncLangSeg(next);
-          wbsUsageTrack('feature', 'language_switch');
-          toast('语言设置已更新', false, root);
-        });
-      }
-      wireClientLaunchSettings();
-      wireUsageAnalyticsSetting();
       if (!WDD_STANDALONE) acRenderMonitorLogModal();
       var updateCheckBtn = aboutPane.querySelector('#wbs-update-check-btn');
       if (updateCheckBtn) updateCheckBtn.addEventListener('click', function () { checkForUpdate(true); });
@@ -38107,15 +38213,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     }
 
-    function wireClientLaunchSettings() {
+    function wireClientLaunchSettings(scope) {
+      var host = scope || aboutPane;
+      if (!host) return;
       var controls = [];
-      var renderingToggle = aboutPane.querySelector('#wbs-software-rendering');
-      var renderingStatus = aboutPane.querySelector('#wbs-rendering-status');
+      var renderingToggle = host.querySelector('#wbs-software-rendering');
+      var renderingStatus = host.querySelector('#wbs-rendering-status');
       if (renderingToggle && renderingStatus) {
         controls.push({ toggle: renderingToggle, status: renderingStatus, field: 'softwareRendering', supportedField: 'softwareRenderingSupported', saved: false });
       }
-      var throttlingToggle = aboutPane.querySelector('#wbs-background-throttling');
-      var throttlingStatus = aboutPane.querySelector('#wbs-throttling-status');
+      var throttlingToggle = host.querySelector('#wbs-background-throttling');
+      var throttlingStatus = host.querySelector('#wbs-throttling-status');
       if (throttlingToggle && throttlingStatus) {
         controls.push({ toggle: throttlingToggle, status: throttlingStatus, field: 'backgroundThrottling', supportedField: 'backgroundThrottlingSupported', saved: false });
       }
@@ -38168,8 +38276,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         wbsConfirm({
           title: '匿名使用统计',
           lines: enabled
-            ? ['已默认开启统计', '仅用于后续功能优化优先级与开发优先级', '可在关于页随时关闭']
-            : ['匿名使用统计当前已关闭', '可在关于页随时开启'],
+            ? ['已默认开启统计', '仅用于后续功能优化优先级与开发优先级', '可在设置中随时关闭']
+            : ['匿名使用统计当前已关闭', '可在设置中随时开启'],
           okText: '确定',
           hideCancel: true,
           dismissible: false,
@@ -38178,10 +38286,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }).catch(function () {});
     }
 
-    // 关于页匿名使用统计开关：读取 /api/telemetry-settings，关闭后守护进程立即停止上传并清空待发队列。
-    function wireUsageAnalyticsSetting() {
-      var toggle = aboutPane.querySelector('#wbs-usage-analytics');
-      var status = aboutPane.querySelector('#wbs-usage-analytics-status');
+    // 设置中心匿名使用统计开关：读取 /api/telemetry-settings，关闭后守护进程立即停止上传并清空待发队列。
+    function wireUsageAnalyticsSetting(scope) {
+      var host = scope || aboutPane;
+      if (!host) return;
+      var toggle = host.querySelector('#wbs-usage-analytics');
+      var status = host.querySelector('#wbs-usage-analytics-status');
       if (!toggle || !status) return;
       var available = true;
       var saved = false;
@@ -47969,14 +48079,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     'html[data-wbs-language="en"] .wbs-phone-cell .wbs-lbl,html[data-wbs-language="en"] .wbs-credit-left .wbs-lbl{width:auto;max-width:84px}',
     'html[data-wbs-language="en"] .wbs-token-cell .wbs-lbl{width:auto;max-width:96px}',
     // 语言切换 Segmented：复用主题/会话页的分段外观（theme-seg 容器 + sess-seg-btn 按钮）
-    '.wbs-language-card .wbs-settings-row{justify-content:space-between}',
-    '.wbs-language-card .wbs-pcard-title{margin-bottom:0}',
     '.wbs-rendering-card .wbs-pcard-title,.wbs-throttling-card .wbs-pcard-title{margin-bottom:0;min-width:0}',
     '.wbs-storage-card .wbs-settings-row{margin-bottom:0}.wbs-storage-topline{display:flex;align-items:center;justify-content:space-between;gap:8px}.wbs-storage-title{font-size:12px;line-height:1.4;font-weight:600;color:var(--wb-color-text-primary,#1f1f1f)}.wbs-storage-card #wbs-storage-manage{min-width:0;padding:2px 10px;font-size:11px}.wbs-storage-barline{display:flex;align-items:center;gap:6px;margin-top:4px}.wbs-storage-refresh{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--wb-color-text-tertiary,#999);cursor:pointer;flex:0 0 auto}.wbs-storage-refresh:hover{color:var(--wb-color-text-secondary,#666);background:var(--wb-bg-hover,#f5f5f5)}.wbs-storage-refresh:disabled{cursor:default;opacity:.6}.wbs-storage-refresh.is-busy svg{animation:wbs-storage-spin .8s linear infinite}@keyframes wbs-storage-spin{to{transform:rotate(360deg)}}.wbs-storage-total{font-size:14px;line-height:1.3;font-weight:700;letter-spacing:-.01em;color:var(--wb-color-text-primary,#1f1f1f);font-variant-numeric:tabular-nums;margin-top:1px}.wbs-storage-breakdown{margin-top:4px}.wbs-storage-pct{font-size:11px;line-height:1.5;color:var(--wb-color-text-secondary,#666)}.wbs-storage-bar{display:flex;height:6px;width:176px;min-width:0;max-width:100%;flex:0 1 auto;border-radius:999px;overflow:hidden;background:color-mix(in srgb,var(--wb-color-text-primary,#1f1f1f) 7%,transparent)}.wbs-storage-seg{display:block;height:100%;width:0;flex:0 0 auto;transition:width .28s cubic-bezier(.2,.8,.2,1)}.wbs-seg-temp,.wbs-leg-temp .wbs-storage-dot{background:color-mix(in srgb,var(--wb-button-primary-bg,#1f1f1f) 88%,transparent)}.wbs-seg-logs,.wbs-leg-logs .wbs-storage-dot{background:color-mix(in srgb,var(--wb-button-primary-bg,#1f1f1f) 64%,transparent)}.wbs-seg-backups,.wbs-leg-backups .wbs-storage-dot{background:color-mix(in srgb,var(--wb-button-primary-bg,#1f1f1f) 44%,transparent)}.wbs-seg-client,.wbs-leg-client .wbs-storage-dot{background:color-mix(in srgb,var(--wb-button-primary-bg,#1f1f1f) 28%,transparent)}.wbs-storage-legend{display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:4px;font-size:11px;line-height:1.35;color:var(--wb-color-text-secondary,#666)}.wbs-storage-leg{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-variant-numeric:tabular-nums;transition:opacity .2s ease}.wbs-storage-dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto}.wbs-storage-leg-val{color:var(--wb-color-text-primary,#1f1f1f);font-weight:600}',
     '.wbs-storage-item{border-top:1px solid var(--wb-border-subtle,#f0f0f0);margin-top:6px;padding-top:6px}.wbs-storage-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:0}.wbs-storage-name{font-size:12px;font-weight:600;color:var(--wb-color-text-primary)}.wbs-storage-tag{font-size:11px;color:var(--wb-color-text-tertiary)}.wbs-storage-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}.wbs-storage-actions .wbs-modal-btn{white-space:nowrap}.wbs-storage-item .wbs-pcard-sub{margin-top:2px;line-height:1.5;font-size:12px;color:var(--wb-color-text-secondary);white-space:normal;overflow-wrap:anywhere;text-wrap:pretty}.wbs-storage-retry{font-size:11px;line-height:1.4;padding:0 4px;border:0;background:none;color:var(--wb-color-text-secondary,#666);cursor:pointer;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}.wbs-storage-retry:hover{color:var(--wb-color-text-primary,#222)}.wbs-storage-retry:focus-visible,.wbs-storage-link:focus-visible,.wbs-storage-refresh:focus-visible{outline:2px solid var(--wb-accent-primary,var(--wb-color-text-primary));outline-offset:2px}.wbs-storage-link{font-size:11px;line-height:1.4;padding:0;border:0;background:none;color:var(--wb-accent-primary,var(--wb-color-text-primary));cursor:pointer;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}.wbs-storage-manage-mask{padding:12px;box-sizing:border-box;pointer-events:auto}.wbs-modal.wbs-storage-manage-modal{width:min(420px,100%);max-height:100%;padding:0;display:flex;flex-direction:column;overflow:hidden}.wbs-storage-manage-head{position:relative;display:flex;align-items:center;justify-content:center;padding:13px 44px 8px;flex:0 0 auto}.wbs-storage-manage-title{margin:0;font-size:13px;line-height:1.4;font-weight:700;color:var(--wb-color-text-primary,#1f1f1f)}.wbs-storage-manage-close{position:absolute;right:8px;top:7px;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--wb-color-text-secondary,#666);cursor:pointer;font-size:18px;line-height:1}.wbs-storage-manage-close:hover{background:var(--wb-bg-hover,#f5f5f5);color:var(--wb-color-text-primary,#1f1f1f)}.wbs-storage-manage-close:focus-visible,.wbs-storage-manage-actions .wbs-modal-btn:focus-visible{outline:2px solid var(--wb-accent-primary,var(--wb-color-text-primary));outline-offset:2px}.wbs-storage-manage-body{padding:0 16px 4px;overflow-y:auto;min-height:0}.wbs-storage-manage-row{padding:9px 0;border-top:1px solid var(--wb-border-subtle,#f0f0f0)}.wbs-storage-manage-row:first-child{border-top:0;padding-top:3px}.wbs-storage-manage-rowhead{display:flex;align-items:center;justify-content:space-between;gap:10px}.wbs-storage-manage-name{font-size:12px;line-height:1.4;font-weight:600;color:var(--wb-color-text-primary,#1f1f1f)}.wbs-storage-manage-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}.wbs-storage-manage-actions .wbs-modal-btn{min-width:0;padding:3px 10px;font-size:11px;line-height:1.2}.wbs-storage-manage-actions .wbs-modal-btn:disabled{opacity:.5;cursor:default}.wbs-storage-manage-size{margin-top:1px;font-size:14px;line-height:1.3;font-weight:700;letter-spacing:-.01em;color:var(--wb-color-text-primary,#1f1f1f);font-variant-numeric:tabular-nums}.wbs-storage-manage-row .wbs-pcard-sub{margin-top:2px;line-height:1.5;font-size:12px;color:var(--wb-color-text-secondary,#666);white-space:normal;overflow-wrap:anywhere;text-wrap:pretty}',
     '.wbs-rendering-card .wbs-pcard-sub,.wbs-throttling-card .wbs-pcard-sub{margin-top:6px;line-height:1.6;color:var(--wb-color-text-secondary);white-space:normal;overflow-wrap:anywhere;text-wrap:pretty}',
-    '.wbs-lang-seg{flex:0 0 auto;width:auto;margin-bottom:0}',
-    '.wbs-lang-seg .wbs-sess-seg-btn{padding:6px 14px}',
+    '.wbs-lang-seg{flex:0 0 auto;width:auto;margin-bottom:0;padding:2px;gap:2px;border-radius:9px}',
+    '.wbs-lang-seg .wbs-sess-seg-btn{padding:4px 11px;border-radius:7px}',
     '.wbs-head{display:flex;flex:0 0 auto;align-items:center;justify-content:space-between;padding:12px 16px 10px;border-bottom:1px solid var(--wb-border-subtle,#f0f0f0);background:color-mix(in srgb,var(--wb-bg-secondary,#fff) 30%,transparent)}',
     '.wbs-head-left{display:flex;align-items:center;gap:8px;min-width:0}',
     '.wbs-brand{display:inline-flex;align-items:center;max-width:100%;padding:0;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;user-select:none}.wbs-brand:focus-visible{outline:2px solid var(--wb-accent-blue,#4f86ff);outline-offset:4px}.wbs-brand-copy{display:flex;flex-direction:column;align-items:flex-start;min-width:0;gap:0}',
@@ -49626,18 +49734,46 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // 下一张卡上内边距 8px + 文字行距 2px），否则第一张卡会贴着工具条，上下留白不一致。
     '.wbs-acct-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px 13px;border-bottom:1px solid var(--wb-border-subtle,#f0f0f0);background:color-mix(in srgb,var(--wb-bg-secondary,#fff) 25%,transparent);flex-shrink:0}',
     '#wbs-account-order-mask{pointer-events:auto;overscroll-behavior:contain}',
-    '.wbs-account-order-modal{box-sizing:border-box;width:380px;max-width:calc(100% - 28px);max-height:calc(100% - 28px);display:flex;flex-direction:column;overflow:hidden;gap:0}.wbs-account-order-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px;flex:0 0 auto}.wbs-account-order-head .wbs-modal-title{margin:0}.wbs-account-order-close{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;flex:0 0 24px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--wb-icon-secondary,#666);font-size:14px;line-height:1;cursor:pointer}.wbs-account-order-close:hover{background:var(--wb-bg-hover,#f5f5f5);color:var(--wb-color-text-primary,#1f1f1f)}.wbs-account-order-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}',
-    '.wbs-account-settings-section{margin:14px 0 7px;padding-bottom:5px;border-bottom:1px solid var(--wb-border-subtle,#eee);font-size:11px;font-weight:650;line-height:1.35;color:var(--wb-color-text-secondary,#666)}.wbs-account-order-body [data-persona-settings] .wbs-account-settings-section{margin-top:2px}.wbs-account-settings-hint{margin:-3px 0 7px;color:var(--wb-color-text-secondary,#666);font-size:12px;line-height:1.5}.wbs-account-order-modal .wbs-persona-description{margin:7px 0 0;color:var(--wb-color-text-secondary,#666);font-size:12px;line-height:1.55;overflow-wrap:anywhere}.wbs-persona-source-label{display:block;margin-top:8px}.wbs-persona-source-label select{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--wb-border-default,#e5e5e5);border-radius:8px;background:var(--wb-bg-popover,#fff);color:var(--wb-color-text-primary,#1f1f1f);font:inherit;font-size:12px}',
-    '.wbs-account-settings-toggle{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:38px;margin:0 0 6px;padding:7px 9px;border:1px solid var(--wb-border-subtle,#eee);border-radius:8px;background:color-mix(in srgb,var(--wb-bg-secondary,#fff) 42%,transparent);font-size:12px;cursor:pointer}.wbs-account-settings-toggle>span:first-child{min-width:0;line-height:1.45;overflow-wrap:anywhere}.wbs-account-settings-toggle .wbs-switch{flex:0 0 auto}.wbs-account-settings-group{display:flex;flex-direction:column;gap:6px}.wbs-account-settings-group .wbs-account-settings-toggle{margin:0}',
-    '.wbs-account-order-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;font-size:12px}.wbs-account-order-modes label{display:flex;min-width:0;align-items:center;gap:7px;padding:8px 9px;border:1px solid var(--wb-border-subtle,#eee);border-radius:8px;background:color-mix(in srgb,var(--wb-bg-secondary,#fff) 42%,transparent);cursor:pointer;line-height:1.35}.wbs-account-order-modes label:has(input:checked){border-color:var(--wb-button-primary-bg,#1f1f1f);background:color-mix(in srgb,var(--wb-button-primary-bg,#1f1f1f) 8%,transparent)}.wbs-account-order-modes input{margin:0;accent-color:var(--wb-button-primary-bg);flex:0 0 auto}',
-    '.wbs-account-settings-segment{flex-wrap:nowrap}.wbs-account-settings-segment .wbs-theme-opt{flex:1 1 0;min-width:0}',
+    '.wbs-account-order-modal{box-sizing:border-box;width:100%;max-width:none;height:100%;max-height:none;padding:0;display:flex;flex-direction:column;overflow:hidden;gap:0;border:0;border-radius:0;background:var(--wb-bg-primary,#fff);box-shadow:none}.wbs-account-order-head{display:flex;align-items:center;justify-content:flex-start;gap:12px;margin:0;padding:12px 20px;min-height:57px;box-sizing:border-box;border-bottom:1px solid var(--wb-border-subtle,#eee);background:var(--wb-bg-primary,#fff);flex:0 0 auto}.wbs-account-order-head .wbs-modal-title{margin:0;flex:1 1 auto;font-size:18px;font-weight:680;line-height:1.35;letter-spacing:-.01em}.wbs-account-order-head .wbs-sub-back{width:30px;height:30px;border-radius:9px}.wbs-account-order-body{flex:1 1 auto;min-height:0;min-width:0;width:100%;max-width:none;margin:0;padding:0;box-sizing:border-box;overflow:hidden;overscroll-behavior:contain;display:flex}',
+    /* 设置中心：左分类 + 右分组卡片，嵌入模式与主面板同边界，独立应用跟随整窗 */
+    '.wbs-settings-center{flex:1 1 auto;min-height:0;min-width:0;display:flex}',
+    '.wbs-settings-nav{flex:0 0 164px;box-sizing:border-box;padding:14px 10px;display:flex;flex-direction:column;gap:3px;overflow:auto;background:color-mix(in srgb,var(--wb-bg-secondary,#f7f8fa) 85%,var(--wb-bg-primary,#fff));border-right:1px solid var(--wb-border-subtle,#eee)}',
+    'html[data-wbs-language="en"] .wbs-settings-nav{flex-basis:220px}',
+    '.wbs-settings-nav button{appearance:none;border:0;background:transparent;display:flex;align-items:center;gap:10px;width:100%;min-height:38px;box-sizing:border-box;text-align:left;padding:9px 10px;border-radius:9px;color:var(--wb-color-text-secondary,#666);font:inherit;font-size:13px;font-weight:500;line-height:1.45;white-space:nowrap;cursor:pointer;transition:background .15s,color .15s}',
+    '.wbs-settings-nav button:hover{background:var(--wb-bg-hover,#f3f4f6);color:var(--wb-color-text-primary,#1f1f1f)}',
+    '.wbs-settings-nav button[aria-current="true"]{background:color-mix(in srgb,var(--wb-button-primary-bg,#1f1f1f) 10%,transparent);color:var(--wb-color-text-primary,#1f1f1f);font-weight:650}',
+    '.wbs-settings-nav-icon{display:inline-flex;align-items:center;justify-content:center;flex:0 0 16px;width:16px;height:16px;color:var(--wb-icon-secondary,#8a8f99)}',
+    '.wbs-settings-nav-icon svg{display:block;width:15px;height:15px}',
+    '.wbs-settings-nav button[aria-current="true"] .wbs-settings-nav-icon{color:var(--wb-button-primary-bg,#1f1f1f)}',
+    '.wbs-settings-nav-text{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.wbs-settings-main{flex:1 1 auto;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;box-sizing:border-box;padding:20px 22px 24px;background:color-mix(in srgb,var(--wb-bg-secondary,#f7f8fa) 50%,var(--wb-bg-primary,#fff))}',
+    '.wbs-settings-pane{display:none}',
+    '.wbs-settings-pane.is-active{display:block}',
+    '.wbs-settings-pane-head{margin:0 0 12px}',
+    '.wbs-settings-pane-title{margin:0;font-size:14px;font-weight:680;line-height:1.5;letter-spacing:-.01em;color:var(--wb-color-text-primary,#1f1f1f)}',
+    '.wbs-settings-list{display:flex;flex-direction:column;background:var(--wb-bg-popover,#fff);border:1px solid var(--wb-border-default,#e8e8e8);border-radius:12px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.03)}',
+    '.wbs-settings-item{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:50px;box-sizing:border-box;padding:10px 16px;border-bottom:1px solid var(--wb-border-subtle,#eee);background:transparent;font-size:13px;line-height:1.5}',
+    '.wbs-settings-item:last-child{border-bottom:0}',
+    '.wbs-settings-item[hidden]{display:none!important}',
+    '.wbs-settings-item.is-toggle{cursor:pointer;transition:background .15s}',
+    '.wbs-settings-item.is-toggle:hover{background:color-mix(in srgb,var(--wb-bg-hover,#f5f5f5) 70%,transparent)}',
+    '.wbs-settings-label{flex:1 1 auto;min-width:0;font-size:13px;font-weight:600;line-height:1.5;color:var(--wb-color-text-primary,#1f1f1f);overflow-wrap:anywhere}',
+    '.wbs-settings-sub{display:block;margin-top:2px;font-size:12px;font-weight:400;line-height:1.5;color:var(--wb-color-text-secondary,#666);overflow-wrap:anywhere}',
+    '.wbs-settings-status{display:block;margin-top:3px;font-size:12px;font-weight:400;line-height:1.5;color:var(--wb-icon-tertiary,#888);overflow-wrap:anywhere}',
+    '.wbs-settings-status:empty{display:none}',
+    '.wbs-settings-item .wbs-switch{flex:0 0 auto;margin-left:auto}',
+    '.wbs-settings-item .wbs-lang-seg,.wbs-settings-item .wbs-account-settings-segment{flex:0 0 auto;width:auto;max-width:100%;margin:0;padding:3px;gap:2px;border-radius:9px;border:1px solid var(--wb-border-subtle,#eceef0);background:var(--wb-bg-tertiary,#f0f1f3);display:inline-flex;flex-wrap:nowrap}',
+    '@media(max-width:560px){.wbs-settings-nav,.wbs-settings-main{padding-left:10px}.wbs-settings-nav,html[data-wbs-language="en"] .wbs-settings-nav{flex-basis:136px;padding-right:8px}.wbs-settings-main{padding-top:16px;padding-bottom:20px;padding-right:14px}}',
+    '.wbs-settings-card{box-sizing:border-box;margin:0 0 12px;padding:12px 20px;border:1px solid var(--wb-border-subtle,#e8e8e8);border-radius:12px;background:color-mix(in srgb,var(--wb-bg-secondary,#f7f7f7) 46%,var(--wb-bg-popover,#fff))}.wbs-settings-card:last-child{margin-bottom:0}.wbs-settings-card[hidden]{display:none!important}.wbs-settings-row{display:flex;align-items:center;justify-content:space-between;gap:12px}.wbs-settings-row-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.wbs-settings-row .wbs-settings-card-head,.wbs-settings-row-head .wbs-settings-card-head{margin:0;min-width:0}.wbs-settings-card-head{display:flex;align-items:center;gap:8px;margin:0 0 6px}.wbs-settings-section-icon{display:inline-flex;align-items:center;justify-content:center;flex:0 0 24px;width:24px;height:24px;border-radius:7px;background:color-mix(in srgb,var(--wb-button-primary-bg,#1f1f1f) 9%,transparent);color:var(--wb-color-text-primary,#1f1f1f)}.wbs-settings-section-icon svg{display:block;width:13px;height:13px}.wbs-settings-card-heading{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px}.wbs-settings-card-heading .wbs-account-settings-section{margin:0;padding:0;border:0;font-size:13px;font-weight:650;line-height:1.5;color:var(--wb-color-text-primary,#1f1f1f);white-space:nowrap}',
+    '.wbs-account-settings-section{margin:14px 0 7px;padding-bottom:5px;border-bottom:1px solid var(--wb-border-subtle,#eee);font-size:12px;font-weight:650;line-height:1.5;color:var(--wb-color-text-secondary,#666)}',
+    '.wbs-account-settings-segment .wbs-theme-opt,.wbs-settings-item .wbs-lang-seg .wbs-sess-seg-btn{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-width:0;min-height:28px;padding:3px 12px;border:0;border-radius:7px;background:transparent;font-family:inherit;font-size:12px;font-weight:500;line-height:1.5;color:var(--wb-color-text-secondary,#666);white-space:nowrap;cursor:pointer;transition:background .15s,color .15s}.wbs-account-settings-segment .wbs-theme-opt.active,.wbs-account-settings-segment .wbs-theme-opt:has(input:checked),.wbs-settings-item .wbs-lang-seg .wbs-sess-seg-btn.active{background:var(--wb-button-primary-bg,#1f1f1f);color:var(--wb-button-primary-fg,#fff);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.14)}.wbs-account-settings-segment .wbs-theme-opt:has(input:disabled){cursor:default}.wbs-account-settings-segment .wbs-theme-opt:has(input:focus-visible),.wbs-settings-item .wbs-lang-seg .wbs-sess-seg-btn:focus-visible{outline:2px solid var(--wb-accent-blue,#4f86ff);outline-offset:2px}',
     '.wbs-settings-import-modal{box-sizing:border-box;width:420px;max-width:calc(100% - 28px);max-height:calc(100% - 28px);display:flex;flex-direction:column;overflow:hidden;gap:0}.wbs-settings-import-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}.wbs-settings-import-modal>.wbs-modal-actions{margin-top:12px;padding-top:10px;border-top:1px solid var(--wb-border-subtle,#eee);flex:0 0 auto}.wbs-settings-import-modal .wbs-password-error:empty{display:none}.wbs-settings-import-modal button:disabled{opacity:.5;cursor:default}',
     '.wbs-settings-import-list{display:flex;flex-direction:column;gap:4px;margin:0 0 6px}.wbs-settings-import-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:6px 9px;border:1px solid var(--wb-border-subtle,#eee);border-radius:8px;font-size:12px;line-height:1.5}.wbs-settings-import-row.is-warn{border-color:color-mix(in srgb,var(--wb-color-danger,#d4380d) 45%,transparent);color:var(--wb-color-danger,#d4380d)}.wbs-settings-import-row>span:first-child{flex:0 0 auto;max-width:46%;color:var(--wb-color-text-secondary,#666);overflow-wrap:anywhere}.wbs-settings-import-value{flex:1 1 auto;min-width:0;text-align:right;overflow-wrap:anywhere;color:var(--wb-color-text-primary,#1f1f1f)}.wbs-settings-import-row.is-warn .wbs-settings-import-value{color:inherit}.wbs-settings-import-diff{display:inline-flex;flex-wrap:wrap;align-items:baseline;justify-content:flex-end;gap:4px}.wbs-settings-import-old{color:var(--wb-color-text-secondary,#666);text-decoration:line-through;overflow-wrap:anywhere}.wbs-settings-import-tag{flex:0 0 auto;padding:1px 6px;border-radius:6px;font-size:12px;line-height:1.5;background:color-mix(in srgb,var(--wb-button-primary-bg,#1f1f1f) 8%,transparent);color:var(--wb-color-text-secondary,#666)}',
     '.wbs-settings-import-policy{display:flex;gap:6px;margin:0 0 6px}.wbs-settings-import-policy label{flex:1 1 0;display:flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:6px 8px;border:1px solid var(--wb-border-subtle,#eee);border-radius:8px;font-size:12px;line-height:1.5;cursor:pointer}.wbs-settings-import-policy label:has(input:checked){border-color:var(--wb-button-primary-bg,#1f1f1f);background:color-mix(in srgb,var(--wb-button-primary-bg,#1f1f1f) 8%,transparent)}.wbs-settings-import-policy input{margin:0;accent-color:var(--wb-button-primary-bg);flex:0 0 auto}.wbs-settings-import-summary{margin:0 0 7px;display:flex;flex-wrap:wrap;gap:4px 8px;color:var(--wb-color-text-secondary,#666);font-size:12px;line-height:1.5}',
 
-    '.wbs-account-order-modal>.wbs-modal-actions{margin-top:12px;padding-top:10px;border-top:1px solid var(--wb-border-subtle,#eee);flex:0 0 auto}.wbs-account-order-modal .wbs-password-error:empty{display:none}.wbs-account-order-modal :is(button,input,select):focus-visible{outline:2px solid var(--wb-accent-blue);outline-offset:2px}.wbs-account-order-modal button:disabled{opacity:.5;cursor:default}',
-    ':is(.wbs-account-order-modal,.wbs-persona-notice) .wbs-modal-btn:not(.wbs-modal-ok){color:var(--wb-color-text-secondary,#666)}:is(.wbs-account-order-modal,.wbs-persona-notice) .wbs-modal-btn:not(.wbs-modal-ok):hover{color:var(--wb-color-text-primary,#1f1f1f)}',
-    '@media(max-width:420px){.wbs-account-order-modal{width:100%;max-width:calc(100% - 20px)}.wbs-account-order-modes{grid-template-columns:1fr}}',
+    '.wbs-account-order-modal>.wbs-password-error{box-sizing:border-box;width:100%;max-width:none;margin:0;padding:0 24px 14px;font-size:12px;line-height:1.5;color:#d93f3c}.wbs-account-order-modal .wbs-password-error:empty{display:none}.wbs-account-order-modal :is(button,input,select):focus-visible{outline:2px solid var(--wb-button-primary-bg,#1f1f1f);outline-offset:2px}.wbs-account-order-modal button:disabled{opacity:.5;cursor:default}',
+    '.wbs-account-order-modal .wbs-modal-btn:not(.wbs-modal-ok){color:var(--wb-color-text-secondary,#666)}.wbs-account-order-modal .wbs-modal-btn:not(.wbs-modal-ok):hover{color:var(--wb-color-text-primary,#1f1f1f)}',
+    '@media(max-width:420px){.wbs-settings-main{padding:12px 12px 16px}.wbs-settings-item{flex-wrap:wrap}.wbs-settings-card{padding:10px 12px}.wbs-settings-row{flex-wrap:wrap}}',
     'html[data-wbs-theme-id="nebula"] .wbs-account-note-footer .primary{background:rgba(255,255,255,.9) !important;border-color:rgba(255,255,255,.9) !important;color:#11121a !important}.wbs-account-note-footer .primary:focus-visible{outline-color:var(--wb-color-text-primary,#1f1f1f)}html[data-wbs-theme-id="nebula"] .wbs-account-note-footer .primary:disabled{background:rgba(255,255,255,.78) !important;border-color:rgba(255,255,255,.78) !important;color:#34343c !important;opacity:1 !important}',
     '.wbs-credit-summary-popover{position:fixed;z-index:2147483647;box-sizing:border-box;width:300px;max-width:calc(100vw - 16px);padding:12px;background:var(--wb-bg-popover,var(--wb-bg-primary));color:var(--wb-color-text-primary);border:1px solid var(--wb-border-default);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.18);font:12px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--wb-scrollbar-thumb,var(--vscode-scrollbarSlider-background,rgba(128,128,128,.45))) transparent;pointer-events:auto}',
     '.wbs-credit-summary-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}.wbs-credit-summary-head strong{font-size:12px}',
@@ -50436,6 +50572,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     'html[data-wbs-lite="1"] :is(.wbs-session-usage-popover,.wbs-usage-model-menu,.wbs-usage-slider-config,.wbs-message-usage,.wbs-message-usage .wbs-message-usage-pop){box-shadow:none!important}',
     // 6) 呼吸点与光环保留静态形态，但停掉无限动画，避免后台常驻唤醒合成器。
     'html[data-wbs-lite="1"] :is(.wbs-message-usage .wbs-message-usage-dot,.wbs-usage-unit-ring){animation:none!important}',
+    // ===== 文本选择：注入 UI 默认禁止选中复制，仅会话列表、账号列表与输入控件放开 =====
+    // 不碰 html/body，宿主聊天正文、代码编辑器与官方侧边栏保持原生可选。
+    ':where(.wbs-root,.wbs-modal-mask,.wbs-panel-modal-mask,.wbs-status-popover,.wbs-credit-summary-popover,.wbs-session-usage-popover,.wbs-message-nav-tooltip,.wbs-account-note-popover,#wbs-token-stats-modal,#wbs-ide-statusbar-root,.wbs-message-usage,.wbs-usage-model-menu,.wbs-usage-slider-config,.wbs-explore-pop,.wbs-auto-inspector-modal,[data-wbs-panel-overlay]),:where(.wbs-root,.wbs-modal-mask,.wbs-panel-modal-mask,.wbs-status-popover,.wbs-credit-summary-popover,.wbs-session-usage-popover,.wbs-message-nav-tooltip,.wbs-account-note-popover,#wbs-token-stats-modal,#wbs-ide-statusbar-root,.wbs-message-usage,.wbs-usage-model-menu,.wbs-usage-slider-config,.wbs-explore-pop,.wbs-auto-inspector-modal,[data-wbs-panel-overlay]) *{user-select:none;-webkit-user-select:none}',
+    ':is(.wbs-root,.wbs-modal-mask,.wbs-panel-modal-mask,.wbs-status-popover,.wbs-credit-summary-popover,.wbs-account-note-popover,[data-wbs-panel-overlay]) :is(input,textarea,[contenteditable="true"],[contenteditable=""]){user-select:text;-webkit-user-select:text}',
+    '.wbs-sess-list,.wbs-sess-list *,.wbs-acct-list,.wbs-acct-list *{user-select:text;-webkit-user-select:text}',
   ].join('');
   (document.head || document.documentElement).appendChild(css);
 
