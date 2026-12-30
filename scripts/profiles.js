@@ -403,7 +403,7 @@ const BUILD_RUNTIME_FILES = [
   'codebuddy-launch-workspace.js',
   'client-temp.js', 'storage-usage.js', 'workbuddy-launch-env.js', 'ui-port.js', 'checkin-result.js',
   'lib.js', 'sync.js', 'platform.js', 'profiles.js', 'workbuddy-target.js',
-  'sentry-report.js', 'usage-report.js', 'usage-analytics.js', 'usage-collector-ca.pem', 'update-service.js', 'watchdog.js',
+  'sentry-report.js', 'usage-report.js', 'usage-analytics.js', 'usage-collector-ca.pem', 'update-maintenance-lock.js', 'update-service.js', 'watchdog.js',
   'codebuddy-cli-bridge.js', 'codebuddy-cli-plugin-install.js',
   'package-cleanup.js',
   'install.sh', 'uninstall.sh', 'apply-update.sh', 'relaunch.sh',
