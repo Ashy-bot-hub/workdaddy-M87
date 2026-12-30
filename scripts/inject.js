@@ -41458,6 +41458,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       lastAvatarIconId = '';
       return api('/api/avatar-icon/reset', { method: 'POST' })
         .then(function () {
+          if (typeof window !== 'undefined' && typeof window.__wddRefreshIcon === 'function') {
+            try { window.__wddRefreshIcon(); } catch (_) {}
+          }
           if (alive && !options.silent) toast('程序图标已恢复默认', false, root);
           if (options.onSettled) options.onSettled(true);
           return true;
@@ -41589,6 +41592,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           if (resp && resp.png === false) {
             toast('图标已保存 程序图标暂未写入' + ((resp.note) || '客户端未以调试端口运行'), true, root);
             return;
+          }
+          if (typeof window !== 'undefined' && typeof window.__wddRefreshIcon === 'function') {
+            try { window.__wddRefreshIcon(); } catch (_) {}
           }
           // 后端会回报每个平台的执行细节（例如任务栏窗口没匹配到），有就照实显示
           if (resp && resp.note) {

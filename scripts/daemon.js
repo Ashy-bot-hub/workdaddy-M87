@@ -636,11 +636,14 @@ const AVATAR_ICON = createAvatarIcon({
 // 窗口图标（HICON）每次启动都会回到程序自带图标，所以配置存在时在启动后重新贴一次，
 // 用户不用再点一次「生成」。这里必须走异步 apply（内部用 spawn 调 powershell / rcedit），
 // applySync 是 spawnSync，会把整个事件循环按住十几秒。
-// 8000ms 时窗口常常还没建出来（apply 返回 platforms.windows === false，且 cdp.port 可能还是 0），
+// 启动时先把被整包更新覆盖回官方图标的 scripts/<产品>.ico 立刻写回自定义图标（纯文件操作），
+// 快捷方式与标题栏不必等自愈定时器；之后 8000ms 再异步贴窗口/任务栏图标。
+// 8000ms 时窗口常常还没建出来（apply 返回 windowIcon === false，且 cdp.port 可能还是 0），
 // 只有这种情况才在启动后 20 秒补跑一次；补跑仍失败就静默放弃，不排第三次。
 if (process.platform === 'win32') {
   try {
     if (AVATAR_ICON.readConfig()) {
+      try { AVATAR_ICON.ensureCustomIconInstalled(); } catch (_) {}
       const startedAt = Date.now();
       const heal = (delayMs, canRetry) => {
         const timer = setTimeout(() => {
@@ -648,7 +651,8 @@ if (process.platform === 'win32') {
             .then(() => AVATAR_ICON.apply({ cdpPort: cdp.port || 0 }))
             .then((result) => {
               const platforms = (result && result.platforms) || {};
-              if (canRetry && platforms.windows === false) heal(Math.max(0, 20000 - (Date.now() - startedAt)), false);
+              const windowMissing = platforms.windows === false || (result && result.windowIcon === false);
+              if (canRetry && windowMissing) heal(Math.max(0, 20000 - (Date.now() - startedAt)), false);
             })
             .catch(() => {});
         }, delayMs);
@@ -28684,27 +28688,28 @@ function startServer() {
         return res.end('internal error');
       }
     }
-    // 独立应用窗口图标：浏览器应用窗口的标题栏与任务栏图标取页面 favicon，这里直接返回产品图标
-    if (req.method === 'GET' && (req.url === '/panel/icon.ico' || req.url === '/favicon.ico')) {
+    // 独立应用窗口图标：标题栏与任务栏图标取页面 favicon，这里返回当前生效的图标。
+    // 数据目录里的自定义图标优先（整包更新覆盖不到它），其余候选兼容旧安装目录布局；
+    // 坏文件自动跳过并在没有任何 ico 时退回内置 SVG，避免页面显示破图。
+    if (req.method === 'GET' && (req.url === '/panel/icon.ico' || req.url === '/favicon.ico'
+      || String(req.url || '').startsWith('/panel/icon.ico?') || String(req.url || '').startsWith('/favicon.ico?'))) {
       try {
-        const preferred = path.join(__dirname, PROFILE.fileBase + '.ico');
-        const fallback = path.join(__dirname, 'WorkDaddy.ico');
-        const file = fs.existsSync(preferred) ? preferred : fallback;
-        if (!fs.existsSync(file)) {
-          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+        const icon = AVATAR_ICON.resolveIcon();
+        if (!icon) {
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
           return res.end('not found');
         }
-        const icon = fs.readFileSync(file);
         res.writeHead(200, {
-          'Content-Type': 'image/x-icon',
-          'Content-Length': icon.length,
-          'Cache-Control': 'public, max-age=86400',
+          'Content-Type': icon.contentType || 'image/x-icon',
+          'Content-Length': icon.buffer.length,
+          // 自定义图标换图后要立即生效，不能被 WebView 缓存住旧图或失败的响应
+          'Cache-Control': 'no-store, max-age=0',
           'X-Content-Type-Options': 'nosniff',
         });
-        return res.end(icon);
+        return res.end(icon.buffer);
       } catch (e) {
         log('[panel] 独立应用图标读取失败: ' + ((e && e.message) || e));
-        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
         return res.end('internal error');
       }
     }
