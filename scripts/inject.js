@@ -5129,6 +5129,24 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '积分仅展示已匹配到会话的部分': 'Credits show only amounts matched to sessions',
     '覆盖工作区': 'Workspaces',
     '正在整理会话与工作区': 'Preparing sessions and workspaces',
+    // 更新流程整句文案：整句命中优先于短词，避免英文界面出现中英混杂。
+    '正在安装新版本 请不要退出': 'Installing the new version. Please do not exit',
+    '更新失败 已恢复到旧版本': 'Update failed. Restored to the previous version',
+    '增量更新未生效 已自动改用其他更新方式': 'The incremental update did not apply. Switched to another update method automatically',
+    '等待安装': 'Waiting to install',
+    '正在重启以完成更新': 'Restarting to finish the update',
+    '安装新版本': 'Install new version',
+    '校验中': 'Verifying',
+    '更新包已校验 点击安装新版本继续': 'Update package verified. Click Install new version to continue',
+    '正在启动安装程序': 'Starting the installer',
+    '安装未生效': 'Installation did not take effect',
+    '安装超时': 'Installation timed out',
+    '服务已重启': 'Service restarted',
+    '更新完成': 'Update complete',
+    '自动改用下一档': 'Switching to the next update method',
+    '更新包下载或校验失败': 'Update package download or verification failed',
+    '更新需要手动处理 请查看更新日志或手动下载安装包': 'Manual action is required. Check the update log or download the installer manually',
+    '更新进行中 请在上方卡片查看进度': 'Update in progress. Check the card above for progress',
   };
   function wbsSystemLanguage() {
     var value = String((navigator && (navigator.language || navigator.userLanguage)) || '').toLowerCase();
@@ -37206,6 +37224,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (updateCheckBtn) updateCheckBtn.addEventListener('click', function () { checkForUpdate(true); });
       var updateManualBtn = aboutPane.querySelector('#wbs-update-manual-btn');
       if (updateManualBtn) updateManualBtn.addEventListener('click', openUpdateReleasePage);
+      // 红点在关于页构建前就已出现：先用最近一次检查结果和后台预下载状态立即渲染，
+      // 点开即可看到更新或安装按钮，不再停在检查更新等待态。
+      hydrateUpdateAboutPane();
       // 打开关于页不再强制打上游：daemon 侧有 6 小时缓存，面板反复开关只复用结果。
       // 只有用户主动点「检查更新」才 force=1。
       checkForUpdate(false);
@@ -37927,17 +37948,308 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (btn) btn.style.display = 'none';
       showUpdateManualButton(true);
     }
-    var lastUpdateCheckAt = 0;
-    // 更新流程的三个跨次状态：轮询定时器单例（防止重复点击叠出多个 interval）、
-    // 是否有更新流程正在跑（下载/安装期间重开面板不要再把卡片重置掉）。
-    var updatePollTimer = null;
+    // 前端更新控制器单例：关于页/hydrate、检查更新、后台预下载接管、点击安装、面板重开都共用这一份状态
+    // 与唯一轮询定时器。按钮与进度只按服务端状态渲染，不在前端决定何时 apply。
+    var updateFlow = {
+      active: false,
+      pollTimer: null,
+      status: null,
+      plan: null,
+      planRevision: 0,
+      lastCheckAt: 0,
+      requestPending: false,
+      waitingForInstall: false,
+      renderedKey: '',
+      pollInFlight: false,
+      statusPromise: null,
+      lastStatusAt: 0,
+      restarting: false,
+      fallbackNoticePlanKey: '',
+      pendingFallbackNotice: '',
+      installNoticeKey: '',
+      lastPlanWasApplying: false,
+      lastSeenPlanKey: '',
+      watchUntil: 0,
+      installError: '',
+      legacy: {
+        applyStarted: false,
+        rebooting: false,
+        requestedAt: 0,
+        preApply: null,
+        needApply: false,
+      },
+    };
     var updateInProgress = false;
+    function isWindowsUpdatePlatform() {
+      return typeof WBS_PLATFORM === 'undefined' || WBS_PLATFORM === 'win32';
+    }
+    function normalizeUpdatePlan(status) {
+      var plan = status && status.plan;
+      return plan && typeof plan === 'object' ? plan : null;
+    }
+    var UPDATE_ACTIVE_PLAN_STATES = { armed: true, downloading: true, applying: true, advancing: true };
+    function isUpdatePlanActive(plan) { return !!(plan && UPDATE_ACTIVE_PLAN_STATES[plan.state]); }
+    function isUpdatePlanTerminal(plan) { return !!(plan && plan.state === 'terminal'); }
+    function isUpdateStatusPhase(status) {
+      var s = status && status.status;
+      return s === 'downloading' || s === 'verifying' || s === 'installing' || s === 'installer-opened';
+    }
+    // 服务端统一计算的安装成功凭据：只认 plan.state==='succeeded' 或 installVerified，
+    // 不凭 pid/startedAt/版本变化自行判定成功（回滚回旧版、同版本重建都不能误判）。
+    function updateInstallVerified(status, plan) {
+      var iv = status && status.installVerified;
+      if (!iv || typeof iv !== 'object') return null;
+      if (!iv.version || !iv.targetVersion || !iv.buildId) return null;
+      if (String(iv.version) !== String(iv.targetVersion)) return null;
+      if (plan && plan.state === 'terminal') return null;
+      if (plan && plan.targetVersion && String(iv.targetVersion) !== String(plan.targetVersion)) return null;
+      if (plan && plan.targetBuildId && String(iv.buildId) !== String(plan.targetBuildId)) return null;
+      if (!plan && status.latest && String(iv.targetVersion) !== String(status.latest)) return null;
+      var running = status.version || status.current || '';
+      if (running && String(iv.version) !== String(running)) return null;
+      return iv;
+    }
+    function updateStatusSucceeded(status, plan) {
+      if (!status || typeof status !== 'object') return false;
+      if (plan && plan.state === 'terminal') return false;
+      if (plan && plan.state === 'succeeded') return true;
+      if (updateInstallVerified(status, plan)) return true;
+      if (typeof WBS_PLATFORM !== 'undefined' && WBS_PLATFORM !== 'win32') {
+        if (status.status === 'done') return true;
+        if (updateFlow.legacy.applyStarted && status.version && status.latest &&
+            String(status.version) === String(status.latest)) return true;
+      }
+      return false;
+    }
+    function stopUpdatePolling() {
+      if (!updateFlow.pollTimer) return;
+      if (typeof clearInterval === 'function') clearInterval(updateFlow.pollTimer);
+      updateFlow.pollTimer = null;
+    }
+    // 全局唯一轮询入口：重复启动先清旧定时器，任何入口都不会叠出第二个 interval。
+    function ensureUpdatePolling() {
+      stopUpdatePolling();
+      if (typeof setInterval !== 'function') return null;
+      updateFlow.pollTimer = setInterval(runUpdateFlowPoll, 1000);
+      return updateFlow.pollTimer;
+    }
+    function keepUpdatePolling() {
+      return updateFlow.pollTimer ? updateFlow.pollTimer : ensureUpdatePolling();
+    }
+    if (typeof registerDisposer === 'function') registerDisposer(stopUpdatePolling);
+    function appendUpdateFlowLog(message) {
+      if (!aboutPane || !message) return;
+      var prog = aboutPane.querySelector('#wbs-update-progress');
+      if (prog) appendUpdateLog(prog, message);
+    }
+    function setUpdateFlowButton(text, disabled) {
+      if (!aboutPane) return;
+      var btn = aboutPane.querySelector('#wbs-update-btn');
+      if (!btn) return;
+      btn.style.display = '';
+      btn.disabled = !!disabled;
+      if (text) btn.textContent = text;
+      btn.onclick = disabled ? null : function () { startUpdate(); };
+    }
+    function buildUpdateRenderKey(d, plan) {
+      var iv = d && d.installVerified;
+      return [
+        d.current || d.version || '', d.latest || '', d.hasUpdate ? '1' : '0', d.status || '',
+        d.updateMode || '', Number(d.progress) || 0, Number(d.downloadedBytes) || 0, Number(d.totalBytes) || 0,
+        d.downloaded ? '1' : '0', d.verified ? '1' : '0', d.message || '', d.error || '', d.errorCode || '',
+        d.applyStage || '', typeof d.stageProgress === 'number' ? d.stageProgress : '',
+        d.attemptId || '', d.manualRequired ? '1' : '0',
+        iv && typeof iv === 'object' ? [iv.version || '', iv.buildId || '', iv.targetVersion || ''].join(',') : '',
+        plan ? [
+          plan.revision || 0, plan.state || '', plan.activeTierIndex || 0,
+          plan.failedTiers && plan.failedTiers.join ? plan.failedTiers.join(',') : '',
+          plan.installRequested ? '1' : '0', plan.autoFallback ? '1' : '0', plan.autoFallbackReason || '',
+          plan.attemptId || '', plan.lastError || '', plan.errorCode || '', plan.manualRequired ? '1' : '0',
+          plan.createdAt || '', plan.fromVersion || '', plan.targetVersion || '',
+        ].join(',') : '',
+        updateFlow.requestPending ? 'req' : '', updateFlow.waitingForInstall ? 'wait' : '',
+      ].join('|');
+    }
+    function maybeMarkUpdateFallback(plan) {
+      if (!plan) { updateFlow.lastPlanWasApplying = false; return; }
+      var identity = [plan.createdAt || '', plan.fromVersion || '', plan.targetVersion || '', plan.fromBuildId || '', plan.targetBuildId || ''].join('|');
+      if (identity === '||||') identity = 'plan';
+      if (updateFlow.lastSeenPlanKey !== identity) {
+        updateFlow.lastSeenPlanKey = identity;
+        updateFlow.lastPlanWasApplying = false;
+      }
+      var state = plan.state || '';
+      if (state === 'applying') { updateFlow.lastPlanWasApplying = true; return; }
+      if (state === 'succeeded' || state === 'terminal') { updateFlow.lastPlanWasApplying = false; return; }
+      var waitingNext = state === 'advancing' || state === 'downloading' || state === 'verifying' || state === 'armed';
+      if (!waitingNext) return;
+      var fellBack = !!(plan.autoFallback || (plan.failedTiers && plan.failedTiers.length) || updateFlow.lastPlanWasApplying);
+      if (!fellBack) return;
+      // 自动降级到下一档：重置本地“已请求 apply/身份快照”，继续按服务端进度展示。
+      updateFlow.waitingForInstall = false;
+      updateFlow.legacy.applyStarted = false;
+      updateFlow.legacy.rebooting = false;
+      updateFlow.legacy.requestedAt = 0;
+      updateFlow.legacy.preApply = null;
+      updateFlow.legacy.needApply = false;
+      updateFlow.installNoticeKey = '';
+      updateFlow.lastPlanWasApplying = false;
+      if (updateFlow.fallbackNoticePlanKey !== identity) {
+        updateFlow.fallbackNoticePlanKey = identity;
+        updateFlow.pendingFallbackNotice = '增量更新未生效 已自动改用其他更新方式';
+      }
+    }
+    function flushPendingUpdateLogs(prog) {
+      if (!prog) return;
+      if (updateFlow.pendingFallbackNotice) {
+        appendUpdateLog(prog, updateFlow.pendingFallbackNotice);
+        updateFlow.pendingFallbackNotice = '';
+      }
+    }
+    function renderUpdateRestartingUi() {
+      if (!aboutPane || !aboutPane.dataset || !aboutPane.dataset.built) return;
+      var card = aboutPane.querySelector('#wbs-update-card');
+      var title = aboutPane.querySelector('#wbs-update-title');
+      var checkStatus = aboutPane.querySelector('#wbs-update-check-status');
+      var btn = aboutPane.querySelector('#wbs-update-btn');
+      var prog = aboutPane.querySelector('#wbs-update-progress');
+      var bar = aboutPane.querySelector('#wbs-update-bar');
+      var barFill = aboutPane.querySelector('#wbs-update-bar-fill');
+      if (card) card.style.display = '';
+      if (title) title.textContent = '正在重启以完成更新';
+      if (checkStatus) checkStatus.textContent = '更新进行中 请在上方卡片查看进度';
+      if (btn) { btn.style.display = ''; btn.disabled = true; btn.textContent = '重启中'; btn.onclick = null; }
+      if (prog) appendUpdateLog(prog, '正在重启以完成更新');
+      renderUpdateBar(bar, barFill, 99, true);
+      showUpdateManualButton(false);
+    }
+    function renderUpdateTimeoutState() {
+      if (!aboutPane || !aboutPane.dataset || !aboutPane.dataset.built) return;
+      var card = aboutPane.querySelector('#wbs-update-card');
+      var title = aboutPane.querySelector('#wbs-update-title');
+      var notes = aboutPane.querySelector('#wbs-update-notes');
+      var checkStatus = aboutPane.querySelector('#wbs-update-check-status');
+      var btn = aboutPane.querySelector('#wbs-update-btn');
+      var prog = aboutPane.querySelector('#wbs-update-progress');
+      var bar = aboutPane.querySelector('#wbs-update-bar');
+      if (card) card.style.display = '';
+      if (title) title.textContent = '更新失败';
+      if (notes) notes.textContent = '安装超时';
+      if (checkStatus) checkStatus.textContent = '更新失败';
+      if (btn) { btn.style.display = ''; btn.disabled = false; btn.textContent = '重试更新'; btn.onclick = function () { retryUpdate(); }; }
+      if (bar) bar.style.display = 'none';
+      if (prog) appendUpdateLog(prog, '安装超时');
+      showUpdateManualButton(true);
+    }
+    function runUpdateFlowPoll() {
+      if (typeof alive !== 'undefined' && !alive) return;
+      if (updateFlow.pollInFlight) return;
+      updateFlow.pollInFlight = true;
+      api('/api/update-status').then(function (s) {
+        updateFlow.pollInFlight = false;
+        if (!s || s.ok === false) return;
+        if (updateFlow.watchUntil && updateFlow.watchUntil <= Date.now() && !updateFlow.active && !updateFlow.statusPromise) {
+          // 空闲观察窗口已到且没有活跃任务：停止轮询，避免空转。
+          if (!isUpdateStatusPhase(s) && !isUpdatePlanActive(normalizeUpdatePlan(s)) && !s.downloaded) {
+            updateFlow.watchUntil = 0;
+            stopUpdatePolling();
+            return;
+          }
+        }
+        updateFlow.lastStatusAt = Date.now();
+        applyUpdateServerStatus(s, { source: 'poll' });
+      }).catch(function (e) {
+        updateFlow.pollInFlight = false;
+        handleUpdateFlowPollError(e);
+      });
+    }
+    function handleUpdateFlowPollError(e) {
+      var active = !!(updateFlow.active || isUpdatePlanActive(updateFlow.plan) || updateFlow.waitingForInstall ||
+        updateFlow.requestPending || (updateFlow.status && isUpdateStatusPhase(updateFlow.status)));
+      if (!active) {
+        stopUpdatePolling();
+        updateFlow.active = false;
+        updateInProgress = false;
+        return;
+      }
+      updateFlow.restarting = true;
+      updateInProgress = true;
+      var deadline = 0;
+      if (updateFlow.status && updateFlow.status.deadlineAt) deadline = Date.parse(updateFlow.status.deadlineAt) || 0;
+      if (deadline && Date.now() > deadline) {
+        updateFlow.restarting = false;
+        updateFlow.active = false;
+        updateFlow.waitingForInstall = false;
+        updateInProgress = false;
+        stopUpdatePolling();
+        renderUpdateTimeoutState();
+        return;
+      }
+      renderUpdateRestartingUi();
+    }
+    function applyUpdateServerStatus(status, options) {
+      if (!status || typeof status !== 'object' || status.ok === false) return false;
+      options = options || {};
+      var wasRestarting = updateFlow.restarting;
+      updateFlow.restarting = false;
+      var plan = normalizeUpdatePlan(status);
+      updateFlow.status = status;
+      updateFlow.plan = plan;
+      updateFlow.lastStatusAt = Date.now();
+      maybeMarkUpdateFallback(plan);
+      var success = updateStatusSucceeded(status, plan);
+      var terminal = isUpdatePlanTerminal(plan);
+      var activePlan = isUpdatePlanActive(plan);
+      var statusPhase = isUpdateStatusPhase(status);
+      if (success || terminal) {
+        updateFlow.active = false;
+        updateFlow.waitingForInstall = false;
+        updateInProgress = false;
+        updateFlow.watchUntil = 0;
+        stopUpdatePolling();
+      } else if (activePlan || statusPhase || updateFlow.waitingForInstall || updateFlow.requestPending) {
+        updateFlow.active = true;
+        updateInProgress = true;
+        if (activePlan && plan.state === 'applying') updateFlow.waitingForInstall = false;
+      } else {
+        updateFlow.active = false;
+        updateInProgress = false;
+      }
+      renderUpdateAboutState(status, wasRestarting ? true : undefined);
+      if (!isWindowsUpdatePlatform()) handleNonWindowsStatus(status);
+      var needsPoll = false;
+      if (!success && !terminal) {
+        if (updateFlow.active || activePlan || statusPhase || updateFlow.requestPending || updateFlow.waitingForInstall) {
+          needsPoll = true;
+        } else if (status.hasUpdate && !status.downloaded && status.status !== 'error') {
+          if (!updateFlow.watchUntil) updateFlow.watchUntil = Date.now() + 15000;
+          needsPoll = Date.now() < updateFlow.watchUntil;
+        }
+      }
+      if (needsPoll) keepUpdatePolling();
+      else { stopUpdatePolling(); updateFlow.watchUntil = 0; }
+      return true;
+    }
+    function refreshUpdateStatusFromServer(source) {
+      if (updateFlow.statusPromise) return updateFlow.statusPromise;
+      if (typeof api !== 'function') return Promise.resolve(null);
+      updateFlow.statusPromise = api('/api/update-status').then(function (s) {
+        updateFlow.statusPromise = null;
+        if (!s || s.ok === false) return null;
+        var empty = !s.latest && !s.hasUpdate && !s.plan && s.status !== 'downloading' &&
+          s.status !== 'verifying' && s.status !== 'installing' && s.status !== 'installer-opened';
+        if (empty) { updateFlow.restarting = false; return s; }
+        applyUpdateServerStatus(s, { source: source || 'status' });
+        return s;
+      }).catch(function () {
+        updateFlow.statusPromise = null;
+        return null;
+      });
+      return updateFlow.statusPromise;
+    }
     // 更新完成后端进程会变（pid / startedAt / buildId 任一变化），但版本号可能不变：
-    // 同版本重建包、重新发布同号补丁、或本地版本已经高于远端时，只比版本号会把
-    // 「已就绪」误判成「还在重启」，界面就一直停在「启动较慢，请稍候…」直到 120 秒超时。
-    // 这里把点击安装前的 daemon 身份写进 localStorage，重启后（页面重载也一样）用
-    // 新身份比对，能可靠收尾。
-    var UPDATE_PENDING_KEY = 'workdaddy.update.pending.' + PROFILE_ID;
+    // 只作为重启过渡信号辅助，不再单独作为成功判据。
+    var UPDATE_PENDING_KEY = 'workdaddy.update.pending.' + (typeof PROFILE_ID === 'undefined' ? '' : PROFILE_ID);
     function readUpdatePending() {
       try {
         var raw = localStorage.getItem(UPDATE_PENDING_KEY);
@@ -37965,7 +38277,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       try { localStorage.removeItem(UPDATE_PENDING_KEY); } catch (_) {}
     }
     // 只认「换了一个进程」这种硬证据：pid / 启动时刻 / 构建号。版本号变化作为兜底，
-    // 因为老 daemon 可能不返回 pid。
+    // 因为老 daemon 可能不返回 pid。仅用于重启过渡辅助，不作为 Windows 成功判据。
     function updateServiceReplaced(status, before) {
       if (!status || !before) return false;
       if (before.pid && status.pid && Number(status.pid) !== Number(before.pid)) return true;
@@ -37975,82 +38287,320 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (before.version && status.version && before.version !== status.version) return true;
       return false;
     }
-    // 页面在更新途中被重载（客户端重启、面板刷新）时，轮询状态全丢，界面会退回
-    // 「检查更新」。这里用落盘的安装前身份对比当前服务：真换了进程就显示已完成，
-    // 别让用户以为更新没发生而重复安装同一个包。
+    // 页面重载/面板重开/独立应用重开统一从服务端 /api/update-status 恢复：
+    // 有活跃计划或服务端处于更新阶段就恢复进度展示与轮询，不依赖本地 pending 记录。
     function resumePendingUpdateCheck() {
-      var pending = readUpdatePending();
-      if (!pending || !aboutPane) return;
-      api('/api/update-status').then(function (s) {
-        if (!s || !s.ok) return;
-        rememberUpdateReleaseUrl(s.releaseUrl);
-        var card = aboutPane.querySelector('#wbs-update-card');
-        var title = aboutPane.querySelector('#wbs-update-title');
-        var notes = aboutPane.querySelector('#wbs-update-notes');
-        var btn = aboutPane.querySelector('#wbs-update-btn');
-        var bar = aboutPane.querySelector('#wbs-update-bar');
-        var prog = aboutPane.querySelector('#wbs-update-progress');
-        function showInstalling(status) {
-          if (card) card.style.display = '';
-          showUpdateManualButton(false);
-          if (bar) bar.style.display = 'none';
-          if (btn) { btn.style.display = ''; btn.disabled = true; btn.textContent = '安装中'; }
-          if (title) title.textContent = '正在安装新版本';
-          if (notes) notes.textContent = '更新脚本仍在运行 尝试 ID ' + (status.attemptId || pending.pid || '未知') + ' 请勿重复安装';
-          if (prog) { prog.style.display = ''; prog.textContent = status.applyStage ? '当前阶段 ' + status.applyStage : '正在等待安装回执'; }
+      return refreshUpdateStatusFromServer('resume');
+    }
+    function setUpdateTabDot(visible) {
+      var tab = root && root.querySelector ? root.querySelector('.wbs-tab[data-tab="about"]') : null;
+      if (!tab || !tab.classList) return;
+      if (visible) tab.classList.add('wbs-tab-dot');
+      else tab.classList.remove('wbs-tab-dot');
+    }
+    function updateNoteMetaLines(d) {
+      var metaLines = [];
+      var published = formatUpdateDate(d && d.publishedAt);
+      if (published) metaLines.push('发布时间 ' + published);
+      var assetMeta = [];
+      if (d && d.assetName) assetMeta.push(d.assetName);
+      var sizeText = formatUpdateSize(d && (d.assetSize || d.dmgSize));
+      if (sizeText) assetMeta.push(sizeText);
+      if (assetMeta.length) metaLines.push('安装包 ' + assetMeta.join(' '));
+      return metaLines;
+    }
+    function renderUpdateAboutNotes(d) {
+      if (!aboutPane) return;
+      var card = aboutPane.querySelector('#wbs-update-card');
+      var notes = aboutPane.querySelector('#wbs-update-notes');
+      if (!card || !notes) return;
+      var notesText = String((d && d.notes) || '');
+      var key = String((d && d.latest) || '') + '|' + String((d && d.publishedAt) || '') + '|' +
+        String((d && d.assetName) || '') + '|' + String((d && (d.assetSize || d.dmgSize)) || '') + '|' + notesText.length;
+      if (card.dataset && card.dataset.updateNotesKey === key) return;
+      if (card.dataset) card.dataset.updateNotesKey = key;
+      var metaLines = updateNoteMetaLines(d);
+      var notesHtml = renderUpdateNotesHtml(d.notes || '', metaLines);
+      if (notesHtml) notes.innerHTML = notesHtml;
+      else notes.textContent = '有新版本可用 点击更新';
+    }
+    function queryUpdateView() {
+      if (!aboutPane || !aboutPane.dataset || !aboutPane.dataset.built) return null;
+      return {
+        checkStatus: aboutPane.querySelector('#wbs-update-check-status'),
+        card: aboutPane.querySelector('#wbs-update-card'),
+        title: aboutPane.querySelector('#wbs-update-title'),
+        notes: aboutPane.querySelector('#wbs-update-notes'),
+        btn: aboutPane.querySelector('#wbs-update-btn'),
+        prog: aboutPane.querySelector('#wbs-update-progress'),
+        bar: aboutPane.querySelector('#wbs-update-bar'),
+        barFill: aboutPane.querySelector('#wbs-update-bar-fill'),
+      };
+    }
+    // 后台预下载接管：不 disable 按钮、不自起轮询，只把服务端状态交给单例控制器。
+    function adoptBackgroundUpdateDownload(d) {
+      if (!d || typeof d !== 'object') return Promise.resolve(false);
+      var merged = Object.assign({}, updateFlow.status || {}, d);
+      applyUpdateServerStatus(merged, { source: 'adopt' });
+      ensureUpdatePolling();
+      return Promise.resolve(true);
+    }
+    function resolveUpdateTerminalText(d, plan) {
+      var code = (plan && plan.errorCode) || (d && d.errorCode) || '';
+      var manual = !!(plan && plan.manualRequired) || !!(d && d.manualRequired) || code === 'manual-required' || code === 'recovery-required';
+      if (manual) return '更新需要手动处理 请查看更新日志或手动下载安装包';
+      if (plan && plan.lastError) return plan.lastError;
+      if (code === 'update-failed-restored') return '更新失败 已恢复到旧版本';
+      if (code === 'download-failed') return '更新包下载或校验失败';
+      if (d && d.error) return d.error;
+      if (d && d.message) return d.message;
+      return '更新失败';
+    }
+    function renderUpdateTerminalState(d, plan, els) {
+      var failureText = resolveUpdateTerminalText(d, plan);
+      var manual = !!(plan && plan.manualRequired) || !!(d && d.manualRequired) || (plan && plan.errorCode === 'manual-required') || (plan && plan.errorCode === 'recovery-required');
+      if (els.card) els.card.style.display = '';
+      if (els.title) els.title.textContent = '更新失败';
+      if (els.notes) els.notes.textContent = failureText;
+      if (els.checkStatus) els.checkStatus.textContent = '更新失败';
+      if (els.btn) {
+        els.btn.style.display = '';
+        els.btn.disabled = !!updateFlow.requestPending;
+        els.btn.textContent = '重试更新';
+        els.btn.onclick = updateFlow.requestPending ? null : function () { retryUpdate(); };
+      }
+      if (els.bar) els.bar.style.display = 'none';
+      if (els.prog) {
+        els.prog.style.display = '';
+        appendUpdateLog(els.prog, failureText);
+        if (manual) appendUpdateLog(els.prog, '更新需要手动处理 请查看更新日志或手动下载安装包');
+      }
+      showUpdateManualButton(true);
+      flushPendingUpdateLogs(els.prog);
+      stopUpdatePolling();
+    }
+    function renderUpdateActivePlan(d, plan, els) {
+      var state = plan.state || '';
+      var st = d.status || 'idle';
+      var current = d.current || d.version || '';
+      var installing = state === 'applying' || st === 'installing' || st === 'installer-opened';
+      var advancing = state === 'advancing';
+      var verifying = !installing && !advancing && (st === 'verifying' || state === 'verifying');
+      var downloading = !installing && !advancing && !verifying && (st === 'downloading' || state === 'downloading');
+      var armed = !installing && !advancing && !verifying && !downloading && state === 'armed';
+      if (els.card) els.card.style.display = '';
+      if (els.checkStatus) els.checkStatus.textContent = '更新进行中 请在上方卡片查看进度';
+      if (installing) {
+        if (els.title) els.title.textContent = '正在安装新版本 请不要退出';
+      } else {
+        var titleText = '发现新版本 v' + (d.latest || plan.targetVersion || '') + (current ? ' 当前 v' + current : '');
+        if (els.title && els.title.textContent !== titleText) els.title.textContent = titleText;
+        renderUpdateAboutNotes(d);
+      }
+      showUpdateManualButton(false);
+      var buttonText = '更新中';
+      var pct = null;
+      var indeterminate = false;
+      var logLine = '';
+      if (installing) {
+        buttonText = '安装中';
+        var stage = d.applyStage || '';
+        var stagePct = typeof d.stageProgress === 'number' ? d.stageProgress : APPLY_STAGE_PCT[stage];
+        if (typeof stagePct === 'number') {
+          pct = stagePct;
+          logLine = (APPLY_STAGE_TEXT[stage] || '正在安装新版本') + ' ' + stagePct + '%';
+        } else {
+          pct = 99;
+          indeterminate = true;
+          logLine = d.message || '正在安装新版本';
         }
-        // 面板在安装途中被刷新/重开：后台尝试仍在进行，必须重新附着，绝不能
-        // 回到「检查更新」让用户再启动一次安装器。
-        if (s.status === 'installing' && s.attemptId) {
-          showInstalling(s);
-          var attachedAt = Date.now();
-          var timer = setInterval(function () {
-            api('/api/update-status').then(function (st) {
-              if (!st || !st.ok) return;
-              rememberUpdateReleaseUrl(st.releaseUrl);
-              if (st.status === 'installing') {
-                if (prog) prog.textContent = (st.applyStage ? '当前阶段 ' + st.applyStage : '正在等待安装回执') + ' 已等待 ' + Math.round((Date.now() - attachedAt) / 1000) + ' 秒';
-                return;
-              }
-              clearInterval(timer);
-              if (st.status === 'error') {
-                clearUpdatePending();
-                if (title) title.textContent = '更新失败';
-                if (notes) notes.textContent = st.error || st.message || '安装失败 请查看更新日志';
-                if (btn) { btn.disabled = false; btn.textContent = '重新检查更新'; }
-                showUpdateManualButton(true);
-                return;
-              }
-              if (st.status === 'done' || updateServiceReplaced(st, pending)) {
-                clearUpdatePending();
-                showUpdateManualButton(false);
-                if (title) title.textContent = '更新完成';
-                if (notes) notes.textContent = '已升级到 v' + (st.version || '') + ' 当前运行的是新版本';
-                if (btn) btn.style.display = 'none';
-                if (prog) prog.style.display = 'none';
-              }
-            }).catch(function () {});
-          }, 3000);
-          return;
+        var noticeKey = String(plan.attemptId || d.attemptId || '') + '|' + (plan.activeTierIndex || 0);
+        if (updateFlow.installNoticeKey !== noticeKey) {
+          updateFlow.installNoticeKey = noticeKey;
+          if (els.prog) appendUpdateLog(els.prog, '正在安装新版本 请不要退出');
         }
-        if (s.status !== 'done' && !updateServiceReplaced(s, pending)) return;
-        clearUpdatePending();
+      } else if (advancing) {
+        buttonText = '自动改用下一档';
+        pct = 99;
+        indeterminate = true;
+        if (els.prog) appendUpdateLog(els.prog, d.message || '增量更新未生效 已自动改用其他更新方式');
+      } else if (verifying) {
+        buttonText = '校验中';
+        pct = 100;
+        if (els.prog) appendUpdateLog(els.prog, d.message || '校验安装包');
+      } else if (downloading) {
+        var pctVal = Number(d.progress) || 0;
+        var totalBytes = Number(d.totalBytes) || 0;
+        buttonText = totalBytes > 0 ? '下载中 ' + pctVal + '%' : '下载中';
+        pct = pctVal;
+        indeterminate = totalBytes <= 0;
+        var line = d.message || '正在下载安装包';
+        if (totalBytes > 0) line += ' ' + pctVal + '%';
+        var transfer = formatDownloadTransfer(d);
+        if (transfer) line += transfer;
+        if (els.prog) appendUpdateLog(els.prog, line);
+      } else if (armed) {
+        buttonText = '等待安装';
+        pct = 0;
+        if (els.prog) appendUpdateLog(els.prog, d.message || '等待安装');
+      } else {
+        pct = Number(d.progress) || 0;
+        indeterminate = true;
+        if (els.prog) appendUpdateLog(els.prog, d.message || '正在准备更新');
+      }
+      if (els.btn) { els.btn.style.display = ''; els.btn.disabled = true; els.btn.textContent = buttonText; els.btn.onclick = null; }
+      if (pct !== null) renderUpdateBar(els.bar, els.barFill, pct, indeterminate);
+      if (els.prog && logLine) appendUpdateLog(els.prog, logLine);
+      flushPendingUpdateLogs(els.prog);
+    }
+    // 单一渲染入口：/api/update-check 与 /api/update-status 的响应都走这里。
+    // 渲染门控：仅当 plan.revision 前进或关键字段变化才重绘，避免每秒轮询重建 DOM 丢焦点。
+    function renderUpdateAboutState(d, force) {
+      if (!d || typeof d !== 'object') return false;
+      updateFlow.status = d;
+      rememberUpdateReleaseUrl(d.releaseUrl);
+      var plan = normalizeUpdatePlan(d);
+      updateFlow.plan = plan;
+      var successInfo = updateInstallVerified(d, plan);
+      var success = updateStatusSucceeded(d, plan);
+      var terminal = isUpdatePlanTerminal(plan);
+      setUpdateTabDot(!!d.hasUpdate && !success);
+      var planRev = plan ? (Number(plan.revision) || 0) : 0;
+      var revAdvanced = planRev > updateFlow.planRevision;
+      var key = buildUpdateRenderKey(d, plan);
+      if (!force && !revAdvanced && key === updateFlow.renderedKey) return false;
+      var els = queryUpdateView();
+      if (!els) return true;
+      updateFlow.renderedKey = key;
+      updateFlow.planRevision = planRev;
+      var current = d.current || d.version || '';
+      if (success) {
+        updateFlow.active = false;
+        updateInProgress = false;
+        stopUpdatePolling();
+        var ver = (successInfo && successInfo.version) || (plan && plan.targetVersion) || d.version || d.current || d.latest || '';
+        if (els.checkStatus) els.checkStatus.textContent = ver ? '已是最新版本 v' + ver : '已是最新版本';
+        if (els.card) els.card.style.display = '';
+        if (els.title) els.title.textContent = '更新完成';
+        if (els.notes) els.notes.textContent = ver ? '已升级到 v' + ver : '更新完成';
+        if (els.btn) { els.btn.style.display = 'none'; els.btn.disabled = true; els.btn.onclick = null; }
+        if (els.bar) els.bar.style.display = 'none';
+        if (els.prog) els.prog.style.display = 'none';
         showUpdateManualButton(false);
-        if (card) card.style.display = '';
-        if (title) title.textContent = '更新完成';
-        if (notes) notes.textContent = '已升级到 v' + (s.version || '') + ' 当前运行的是新版本';
-        if (btn) btn.style.display = 'none';
-        if (bar) bar.style.display = 'none';
-        if (prog) prog.style.display = 'none';
-      }).catch(function () {});
+        flushPendingUpdateLogs(els.prog);
+        return true;
+      }
+      if (terminal) {
+        updateFlow.active = false;
+        updateInProgress = false;
+        renderUpdateTerminalState(d, plan, els);
+        return true;
+      }
+      var activity = isUpdatePlanActive(plan) || isUpdateStatusPhase(d);
+      if (activity) {
+        updateFlow.active = true;
+        updateInProgress = true;
+        if (!updateFlow.pollTimer) keepUpdatePolling();
+      }
+      if (isUpdatePlanActive(plan)) {
+        renderUpdateActivePlan(d, plan, els);
+        return true;
+      }
+      if (!d.hasUpdate && !isUpdateStatusPhase(d)) {
+        if (els.card) els.card.style.display = 'none';
+        if (els.checkStatus) {
+          if (d.status === 'checking') els.checkStatus.textContent = '正在检查更新';
+          else els.checkStatus.textContent = d.error
+            ? '检查更新失败 ' + (d.error || d.message || '未知错误')
+            : '已是最新版本 v' + (current || d.latest || '');
+        }
+        if (d.error) showUpdateCheckFailure(d.error || d.message);
+        else if (!updateFlow.active) showUpdateManualButton(false);
+        return true;
+      }
+      if (els.checkStatus) {
+        els.checkStatus.textContent = updateFlow.active
+          ? '更新进行中 请在上方卡片查看进度'
+          : '发现新版本 v' + d.latest + (current ? ' 当前 v' + current : '');
+      }
+      if (els.card) els.card.style.display = '';
+      var st = d.status || 'idle';
+      if (st === 'installing' || st === 'installer-opened') {
+        if (els.title) els.title.textContent = '正在安装新版本 请不要退出';
+        if (els.btn) { els.btn.style.display = ''; els.btn.disabled = true; els.btn.textContent = '安装中'; els.btn.onclick = null; }
+        var noticeKey = String(d.attemptId || '') || 'status-installing';
+        if (updateFlow.installNoticeKey !== noticeKey) {
+          updateFlow.installNoticeKey = noticeKey;
+          if (els.prog) appendUpdateLog(els.prog, '正在安装新版本 请不要退出');
+        }
+        var stage = d.applyStage || '';
+        var stagePct = typeof d.stageProgress === 'number' ? d.stageProgress : APPLY_STAGE_PCT[stage];
+        if (typeof stagePct === 'number') renderUpdateBar(els.bar, els.barFill, stagePct, false);
+        else renderUpdateBar(els.bar, els.barFill, 99, true);
+        if (els.prog) appendUpdateLog(els.prog, typeof stagePct === 'number' ? ((APPLY_STAGE_TEXT[stage] || '正在安装新版本') + ' ' + stagePct + '%') : (d.message || '正在安装新版本'));
+        showUpdateManualButton(false);
+        flushPendingUpdateLogs(els.prog);
+        return true;
+      }
+      var titleText = '发现新版本 v' + d.latest + (current ? ' 当前 v' + current : '');
+      if (els.title && els.title.textContent !== titleText) els.title.textContent = titleText;
+      renderUpdateAboutNotes(d);
+      var totalBytes = Number(d.totalBytes) || Number(d.assetSize) || Number(d.dmgSize) || 0;
+      if (st === 'downloading') {
+        var pctVal = Number(d.progress) || 0;
+        renderUpdateBar(els.bar, els.barFill, pctVal, totalBytes <= 0);
+        var line = d.message || '正在下载安装包';
+        if (totalBytes > 0) line += ' ' + pctVal + '%';
+        var transfer = formatDownloadTransfer(d);
+        if (transfer) line += transfer;
+        if (els.prog) appendUpdateLog(els.prog, line);
+        showUpdateManualButton(false);
+      } else if (st === 'verifying') {
+        renderUpdateBar(els.bar, els.barFill, 100, false);
+        if (els.prog) appendUpdateLog(els.prog, d.message || '校验安装包');
+        showUpdateManualButton(false);
+      } else if (st === 'error') {
+        if (els.prog) appendUpdateLog(els.prog, d.error || d.message || '更新包下载或校验失败');
+        showUpdateManualButton(true);
+      } else if (d.downloaded && d.verified) {
+        renderUpdateBar(els.bar, els.barFill, 100, false);
+        if (els.prog) appendUpdateLog(els.prog, d.message || '安装包已就绪 校验通过');
+        showUpdateManualButton(false);
+      } else {
+        showUpdateManualButton(st === 'error');
+      }
+      if (els.btn) {
+        els.btn.style.display = '';
+        var blocked = !!(updateFlow.requestPending || updateFlow.waitingForInstall);
+        els.btn.disabled = blocked;
+        els.btn.textContent = blocked ? (st === 'verifying' ? '校验中' : (st === 'downloading' ? '下载中' : '等待安装')) : '立即更新';
+        els.btn.onclick = blocked ? null : function () { startUpdate(); };
+      }
+      flushPendingUpdateLogs(els.prog);
+      return true;
+    }
+    // 关于页首次构建：先读服务端 /api/update-status 恢复活跃计划/下载进度，再同步刷新。
+    function hydrateUpdateAboutPane() {
+      if (updateFlow.status) {
+        try { renderUpdateAboutState(updateFlow.status); } catch (_) {}
+      }
+      return refreshUpdateStatusFromServer('hydrate');
     }
     function checkForUpdate(force) {
       var now = Date.now();
-      // 启动检查和面板打开检查可能相邻触发；非强制请求 60 秒内复用结果。
-      if (!force && lastUpdateCheckAt && now - lastUpdateCheckAt < 60000) return;
-      lastUpdateCheckAt = now;
+      // 启动检查和面板打开检查可能相邻触发；非强制请求 60 秒内复用结果，
+      // 但仍按单例控制器状态渲染刚构建好的关于页。
+      if (!force && updateFlow.lastCheckAt && now - updateFlow.lastCheckAt < 60000) {
+        if (updateFlow.status) {
+          try { applyUpdateServerStatus(updateFlow.status, { source: 'throttle' }); } catch (_) {}
+        }
+        return;
+      }
+      updateFlow.lastCheckAt = now;
       var checkBtn = aboutPane && aboutPane.querySelector('#wbs-update-check-btn');
       var checkStatus = aboutPane && aboutPane.querySelector('#wbs-update-check-status');
+      var hasKnownUpdate = !!(updateFlow.status && updateFlow.status.hasUpdate) ||
+        !!(updateFlow.plan && isUpdatePlanActive(updateFlow.plan));
       var finishCheck = function () {
         if (checkBtn) {
           checkBtn.disabled = false;
@@ -38061,72 +38611,27 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         checkBtn.disabled = true;
         checkBtn.textContent = '检查中';
       }
-      if (checkStatus) checkStatus.textContent = '正在检查更新';
+      // 已经知道有新版时静默刷新，不把页面打回「正在检查更新」等待态。
+      if (checkStatus && !hasKnownUpdate) checkStatus.textContent = '正在检查更新';
       api('/api/update-check' + (force ? '?force=1' : '')).then(function (d) {
         finishCheck();
-        rememberUpdateReleaseUrl(d && d.releaseUrl);
-        // 下载/安装进行中重开面板：不要重置更新卡片与按钮。否则「安装新版本」
-        // 会被打回「立即更新」，用户再点一次就从 0 重新下载——这正是「一直在下载」
-        // 的观感来源（面板每秒重建按钮 + 每开一次面板重下）。
-        if (updateInProgress) {
+        if (!d) {
+          if (checkStatus && !hasKnownUpdate) checkStatus.textContent = '检查更新失败';
+          return;
+        }
+        rememberUpdateReleaseUrl(d.releaseUrl);
+        if (updateFlow.plan && isUpdatePlanActive(updateFlow.plan) && !d.plan) {
+          // 活跃计划期间不让不带 plan 的旧状态包覆盖进行中的计划展示。
+          keepUpdatePolling();
           if (checkStatus) checkStatus.textContent = '更新进行中 请在上方卡片查看进度';
           return;
         }
-        var tab = root.querySelector('.wbs-tab[data-tab="about"]');
-        var card = aboutPane && aboutPane.querySelector('#wbs-update-card');
-        if (tab) tab.classList.remove('wbs-tab-dot');
-        if (card) card.style.display = 'none';
-        var btn = aboutPane && aboutPane.querySelector('#wbs-update-btn');
-        if (btn) {
-          btn.style.display = '';
-          btn.disabled = false;
-          btn.textContent = '立即更新';
-          btn.onclick = function () { startUpdate(); };
-        }
-        showUpdateManualButton(!!(d && d.hasUpdate && d.status === 'error'));
-        if (!d) {
-          if (checkStatus) checkStatus.textContent = '检查更新失败';
-          return;
-        }
-        if (!d.hasUpdate) {
-          if (checkStatus) {
-            checkStatus.textContent = d.error
-              ? '检查更新失败 ' + (d.error || d.message || '未知错误')
-              : '已是最新版本 v' + (d.current || d.latest || '');
-          }
-          // 无更新不打扰；但检查失败要给出明确提示。
-          if (d.error) showUpdateCheckFailure(d.error || d.message);
-          return;
-        }
-        if (checkStatus) {
-          checkStatus.textContent = '发现新版本 v' + d.latest + (d.current ? ' 当前 v' + d.current : '');
-        }
-        if (tab) tab.classList.add('wbs-tab-dot');
-        if (!card) return;
-        card.style.display = '';
-        var title = aboutPane.querySelector('#wbs-update-title');
-        if (title) {
-          title.textContent = '发现新版本 v' + d.latest + (d.current ? ' 当前 v' + d.current : '');
-        }
-        var notes = aboutPane.querySelector('#wbs-update-notes');
-        if (notes) {
-          var metaLines = [];
-          var published = formatUpdateDate(d.publishedAt);
-          if (published) metaLines.push('发布时间 ' + published);
-          var assetMeta = [];
-          if (d.assetName) assetMeta.push(d.assetName);
-          var sizeText = formatUpdateSize(d.assetSize);
-          if (sizeText) assetMeta.push(sizeText);
-          if (assetMeta.length) metaLines.push('安装包 ' + assetMeta.join(' '));
-          var notesHtml = renderUpdateNotesHtml(d.notes || '', metaLines);
-          if (notesHtml) {
-            notes.innerHTML = notesHtml;
-          } else {
-            notes.textContent = '有新版本可用 点击更新';
-          }
-        }
+        applyUpdateServerStatus(d, { source: 'check' });
       }).catch(function (e) {
         finishCheck();
+        if (updateFlow.plan && isUpdatePlanActive(updateFlow.plan)) { keepUpdatePolling(); return; }
+        // 已有可用更新时不让一次后台刷新失败把卡片打回检查失败。
+        if (updateFlow.status && updateFlow.status.hasUpdate) return;
         if (checkStatus) checkStatus.textContent = '检查更新失败 ' + ((e && e.message) || e);
         showUpdateCheckFailure(e && e.message);
       });
@@ -38207,353 +38712,281 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     function formatUpdateFailure(value, fallback) {
       var payload = value && value.payload ? value.payload : (value && typeof value === 'object' ? value : null);
+      var code = (payload && payload.errorCode) || '';
+      if (code === 'update-failed-restored') return '更新失败 已恢复到旧版本';
+      if (code === 'download-failed') return '更新包下载或校验失败';
+      if (payload && payload.manualRequired) return '更新需要手动处理 请查看更新日志或手动下载安装包';
       var detail = payload && (payload.error || payload.message) || (value && value.message) || fallback || '未知错误';
+      detail = String(detail);
       var stage = payload && payload.status;
       var stageNames = { checking: '检查', downloading: '下载', verifying: '校验', installing: '安装', rebooting: '重启' };
-      var text = '更新失败' + (stage ? ' 阶段 ' + (stageNames[stage] || stage) + '' : '') + ' ' + detail;
+      var text = /^更新失败/.test(detail)
+        ? detail
+        : '更新失败' + (stage ? ' 阶段 ' + (stageNames[stage] || stage) + '' : '') + ' ' + detail;
       if (payload && payload.attemptId) text += ' 尝试 ID ' + payload.attemptId;
       if (payload && payload.applyLog) text += ' 安装日志 ' + payload.applyLog;
       if (payload && payload.debugLog) text += ' 诊断日志 ' + payload.debugLog;
       return text;
     }
 
-    // 点击「立即更新」：后台下载并校验。Windows 下载完成后由用户明确打开
-    // 可见 Setup.exe；macOS 继续沿用原有自动安装与重启流程。
+    // 点击「立即更新」：Windows 唯一动作是 POST /api/update-install（服务端计划驱动一键安装）；
+    // macOS/Linux 继续沿用下载后自动安装流程。
     function startUpdate() {
       var btn = aboutPane.querySelector('#wbs-update-btn');
       var prog = aboutPane.querySelector('#wbs-update-progress');
       var card = aboutPane.querySelector('#wbs-update-card');
       if (!btn || !card) return;
-      // 立刻标记「更新进行中」：点击后到第一次状态轮询之间（最多 1 秒如果用户
-      // 重开面板，checkForUpdate 不能把卡片重置回「立即更新」。
+      if (!(typeof WBS_PLATFORM === 'undefined' || WBS_PLATFORM === 'win32')) {
+        startLegacyUpdateDownload(btn, prog, card);
+        return;
+      }
+      requestWindowsUpdateInstall(prog, btn, card);
+    }
+
+    // Windows 一键安装请求：同一时间只允许一个 POST；点击后按钮禁用，只观察服务端计划状态。
+    function requestWindowsUpdateInstall(prog, btn, card) {
+      var flow = (typeof updateFlow !== 'undefined' && updateFlow) ? updateFlow : null;
+      if (flow && (flow.requestPending || flow.waitingForInstall || isUpdatePlanActive(flow.plan))) return Promise.resolve(false);
+      if (flow) {
+        flow.requestPending = true;
+        flow.waitingForInstall = true;
+        flow.active = true;
+        flow.installError = '';
+      }
       updateInProgress = true;
-      btn.disabled = true;
-      btn.textContent = '下载中';
+      if (btn) {
+        btn.disabled = true;
+        var st0 = flow && flow.status ? flow.status.status : '';
+        btn.textContent = st0 === 'verifying' ? '校验中' : (st0 === 'downloading' ? '下载中' : '等待安装');
+        btn.onclick = null;
+      }
       showUpdateManualButton(false);
-      var startBar = card.querySelector('#wbs-update-bar');
-      var startBarFill = card.querySelector('#wbs-update-bar-fill');
-      renderUpdateBar(startBar, startBarFill, 0, false);
-      if (prog) { prog.innerHTML = ''; prog._wbsLastLog = ''; prog._wbsInstallReadyShown = false; appendUpdateLog(prog, '正在准备更新'); }
-      api('/api/update-download', { method: 'POST' }).then(function (d) {
-        if (!d.ok) throw new Error(d.error || '下载失败');
-        return pollUpdateProgress(prog, btn, card);
+      if (prog) appendUpdateLog(prog, '正在准备更新');
+      if (flow && typeof ensureUpdatePolling === 'function') ensureUpdatePolling();
+      var installRequest = api('/api/update-install', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      });
+      return Promise.resolve(installRequest).then(function (r) {
+        if (!r || r.ok === false) throw new Error((r && r.error) || '安装请求失败');
+        if (flow) {
+          flow.requestPending = false;
+          var base = flow.status && typeof flow.status === 'object' ? flow.status : { hasUpdate: true };
+          var merged = Object.assign({}, base, { plan: r.plan || base.plan || null });
+          if (typeof applyUpdateServerStatus === 'function') applyUpdateServerStatus(merged, { source: 'install-request' });
+          else if (typeof renderUpdateAboutState === 'function') renderUpdateAboutState(merged, true);
+          if (typeof keepUpdatePolling === 'function') keepUpdatePolling();
+        }
+        return r;
       }).catch(function (e) {
-        // 直接请求失败（未进入 pollUpdateProgress 的 settle）也必须释放进行中标记，
-        // 否则后续 checkForUpdate 永远认为更新进行中而不刷新卡片。
-        updateInProgress = false;
-        if (e && e.payload) rememberUpdateReleaseUrl(e.payload.releaseUrl);
-        if (btn) { btn.disabled = false; btn.textContent = '重试更新'; }
+        var message = (e && e.message) || String(e);
+        if (flow) {
+          flow.requestPending = false;
+          flow.waitingForInstall = false;
+          flow.installError = message;
+          var activeStatus = flow.status && (isUpdatePlanActive(flow.status.plan) || isUpdateStatusPhase(flow.status));
+          if (!activeStatus) {
+            flow.active = false;
+            if (typeof stopUpdatePolling === 'function') stopUpdatePolling();
+          }
+        }
+        updateInProgress = !!(flow && flow.active);
+        if (btn) { btn.disabled = false; btn.textContent = '重试更新'; btn.onclick = function () { startUpdate(); }; }
         showUpdateManualButton(true);
-        var failure = formatUpdateFailure(e, '更新失败');
+        var failure = typeof formatUpdateFailure === 'function' ? formatUpdateFailure(e, '更新失败') : message;
         if (prog) {
           appendUpdateLog(prog, failure);
           appendUpdateLog(prog, '自动下载失败 可点手动下载从发布页获取安装包');
         }
-        try { toast(failure, true, root); } catch (_) {}
+        try { if (typeof toast === 'function') toast(failure, true, (typeof root !== 'undefined') ? root : null); } catch (_) {}
+        return false;
       });
     }
 
-    // 下载并校验完成后不自动安装：需用户再点一次「安装新版本」，
-    // 由 /api/update-apply 调用 apply-update.ps1 完成替换。
+    // 下载并校验完成后不自动安装：Windows 已改为一键安装，保留函数与旧锚点。
+    // 不再渲染二次确认按钮；保留函数名避免旧调用/测试锚点失效。
     function showWindowsInstallReady(prog, btn, card, onInstall) {
-      // 每个下载结果只提示一次：否则每秒一次的状态轮询会不断重置按钮并重复刷日志，
-      // 用户看到的就成了「已校验 → 启动安装 → 已校验」的死循环。
-      if (prog) {
-        if (prog._wbsInstallReadyShown) return;
-        prog._wbsInstallReadyShown = true;
-      }
-      appendUpdateLog(prog, '更新包已校验 点击安装新版本继续');
+      appendUpdateLog(prog, '安装包已就绪 校验通过');
       var bar = card ? card.querySelector('#wbs-update-bar') : null;
       var barFill = bar ? bar.querySelector('#wbs-update-bar-fill') : null;
       renderUpdateBar(bar, barFill, 100, false);
       if (btn) {
         btn.disabled = false;
-        btn.textContent = '安装新版本';
-        btn.onclick = onInstall || null;
+        btn.textContent = '立即更新';
+        btn.onclick = function () { startUpdate(); };
       }
     }
 
-    // 轮询 /api/update-status 直到下载完成 → 触发 apply → daemon 自我退出进入「重启等待」。
-    // 重启期间 /api/update-status 会连接失败（daemon 已退出换文件）——这属于"正常重启"而非失败，
-    // 继续重试直到新 daemon 起来并报告新版本号，才算完成。全程用分阶段文案反馈，不再一句「即将重启」了事。
-    // 重启等待阶段的分阶段预估进度（替换/启动真实耗时不透明，按安装向导惯例分步推进，
-    // 让用户看到进度而非一句「30~60 秒」干等；新 daemon 真正就绪后以实际版本收尾）
-    var REBOOT_STEPS = [
-      { t: 0,     pct: 12, text: '停止旧服务' },
-      { t: 3000,  pct: 30, text: '写入新文件' },
-      { t: 9000,  pct: 55, text: '启动新版本' },
-      { t: 16000, pct: 80, text: '连接新服务' },
-      { t: 26000, pct: 95, text: '即将完成' },
-    ];
-    function pollUpdateProgress(prog, btn, card) {
-      return new Promise(function (resolve, reject) {
-        var rounds = 0;
-        var rebooting = false;
-        var rebootElapsed = 0;
-        var applyStarted = false;
-        var applyRequestedAt = 0;
-        var lastStatus = null;
-        // 点安装前记录的服务身份：轮询里一旦看到服务换了进程就收尾。
-        // 页面重载后从 localStorage 恢复，避免同版本包永远等不到「版本变化」。
-        var preApply = readUpdatePending();
-        var timer = null;
-        var bar = card ? card.querySelector('#wbs-update-bar') : null;
-        var barFill = bar ? bar.querySelector('#wbs-update-bar-fill') : null;
-        // 单例轮询：重复点「立即更新」不会再叠出第二个 interval 同时刷同一条日志。
-        function stopPoll() {
-          if (timer) clearInterval(timer);
-          if (updatePollTimer === timer) updatePollTimer = null;
-          timer = null;
+    // 兼容旧调用：Windows 不再有二次确认，直接走统一的一键安装请求。
+    function startConfirmedInstall() {
+      var flow = (typeof updateFlow !== 'undefined' && updateFlow) ? updateFlow : null;
+      if (flow && (flow.requestPending || flow.waitingForInstall)) return;
+      startUpdate();
+    }
+
+    // 终态失败后的重试：先强制刷新检查结果，再 POST /api/update-install；重试期间禁用防重入。
+    function retryUpdate() {
+      var flow = (typeof updateFlow !== 'undefined' && updateFlow) ? updateFlow : null;
+      if (flow && flow.requestPending) return Promise.resolve(false);
+      if (flow) {
+        flow.requestPending = true;
+        flow.waitingForInstall = true;
+        flow.active = true;
+        flow.installError = '';
+      }
+      updateInProgress = true;
+      var btn = aboutPane && aboutPane.querySelector('#wbs-update-btn');
+      var prog = aboutPane && aboutPane.querySelector('#wbs-update-progress');
+      if (btn) { btn.disabled = true; btn.textContent = '重试更新'; btn.onclick = null; }
+      showUpdateManualButton(false);
+      if (prog) appendUpdateLog(prog, '正在准备更新');
+      if (flow && typeof ensureUpdatePolling === 'function') ensureUpdatePolling();
+      return Promise.resolve(api('/api/update-check?force=1')).catch(function () { return null; }).then(function (d) {
+        if (d && d.ok !== false && flow) {
+          if (d.releaseUrl) rememberUpdateReleaseUrl(d.releaseUrl);
+          applyUpdateServerStatus(Object.assign({}, flow.status || {}, d), { source: 'retry-check' });
         }
-        function startPoll() {
-          if (timer) return;
-          timer = setInterval(runPoll, 1000);
-          updatePollTimer = timer;
+        return api('/api/update-install', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+        });
+      }).then(function (r) {
+        if (!r || r.ok === false) throw new Error((r && r.error) || '安装请求失败');
+        if (flow) {
+          flow.requestPending = false;
+          var base = flow.status && typeof flow.status === 'object' ? flow.status : { hasUpdate: true };
+          var merged = Object.assign({}, base, { plan: r.plan || base.plan || null });
+          applyUpdateServerStatus(merged, { source: 'retry' });
+          keepUpdatePolling();
         }
-        // 所有终态都从这里走：清定时器、清「更新进行中」标记，避免面板一直转。
-        function settle(fn, value) {
-          updateInProgress = false;
-          stopPoll();
-          // 终态一律清掉「安装前身份」，避免下一次更新误用上一次的 pid 判定成功。
-          clearUpdatePending();
-          fn(value);
+        return r;
+      }).catch(function (e) {
+        var message = (e && e.message) || String(e);
+        if (flow) {
+          flow.requestPending = false;
+          flow.waitingForInstall = false;
+          flow.installError = message;
+          var activeStatus = flow.status && (isUpdatePlanActive(flow.status.plan) || isUpdateStatusPhase(flow.status));
+          if (!activeStatus) { flow.active = false; stopUpdatePolling(); }
         }
-        function renderRebootUi() {
-          var text = '正在重启';
-          var pct = 95;
-          for (var i = 0; i < REBOOT_STEPS.length; i++) {
-            if (rebootElapsed >= REBOOT_STEPS[i].t) { text = REBOOT_STEPS[i].text; pct = REBOOT_STEPS[i].pct; }
-          }
-          var waited = Math.max(1, Math.round(rebootElapsed / 1000));
-          if (rebootElapsed > 45000) {
-            // 带上已等待时长：只写一句「启动较慢」看起来像卡死，用户无法判断到底在动还是停了。
-            text = '启动较慢 请稍候 已等待 ' + waited + ' 秒';
-            pct = 99;
-          } else if (rebootElapsed > 12000) {
-            text += ' ' + waited + ' 秒';
-          }
-          appendUpdateLog(prog, text);
-          renderUpdateBar(bar, barFill, pct, false);
-        }
-        function checkRebootTimeout() {
-          // 重启等待经常发生在安装脚本仍在替换文件的阶段；用统一截止时间而不是
-          // 固定 120 秒，避免大版本复制较慢时把「仍在安装」误判为「更新失败」。
-          var deadline = 0;
-          if (lastStatus && lastStatus.deadlineAt) deadline = Date.parse(lastStatus.deadlineAt) || 0;
-          if (!deadline && applyRequestedAt) deadline = applyRequestedAt + 30 * 60 * 1000;
-          if (!deadline) deadline = Date.now() + 120000;
-          if (Date.now() <= deadline) return false;
-          var timeoutError = new Error('新版本服务在统一截止时间前未恢复 请手动启动客户端或查看安装日志');
-          timeoutError.payload = lastStatus || {};
-          settle(reject, timeoutError);
-          return true;
-        }
-        // fireApply / enterRebootWait 必须定义在这里（Promise 作用域）而不是轮询回调内部：
-        // 按钮 onclick 走的是 startConfirmedInstall，它在轮询回调作用域之外，
-        // 一旦把这两个函数写在 setInterval 回调里，点击安装就会抛
-        // ReferenceError: fireApply is not defined——面板看起来毫无反应、反复提示
-        // 「更新包已校验」，安装流程一次都不会真正启动（apply.log 也不会生成）。
-        function fireApply() {
-          if (rebooting || applyStarted) return;
-          applyStarted = true;
-          // 落盘「安装前的服务身份」。apply 成功后 daemon 会退出并替换文件，
-          // 新服务起来时 pid/startedAt 必然变化——同版本重建包也能靠这个收尾。
-          if (!preApply && lastStatus) {
-            preApply = {
-              pid: Number(lastStatus.pid) || 0,
-              startedAt: Number(lastStatus.startedAt) || 0,
-              buildId: lastStatus.buildId || '',
-              version: lastStatus.version || '',
-              at: Date.now(),
-            };
-            writeUpdatePending(preApply);
-          }
-          api('/api/update-apply', { method: 'POST' }).then(function (r) {
-            if (r && r.ok) { enterRebootWait(); }
-            else {
-              var applyError = new Error(formatUpdateFailure(r, '安装失败'));
-              applyError.payload = r || {};
-              settle(reject, applyError);
-            }
-          }).catch(function (e2) {
-            var msg = String((e2 && e2.message) || e2);
-            // daemon 被安装脚本杀掉时，不同产品/传输层报的错不一样：
-            // 直连是 ECONNREFUSED，CDP 桥是「本地 API 尚未连接 / 请求超时」。
-            if (/ECONNREFUSED|Failed to fetch|NetworkError|load failed|本地 API|请求超时|未连接/i.test(msg)) {
-              enterRebootWait();
-            } else {
-              settle(reject, new Error(formatUpdateFailure(e2, '安装失败')));
-            }
-          });
-        }
-        function enterRebootWait() {
-          if (rebooting) return;
-          rebooting = true;
-          rebootElapsed = 0;
-          renderRebootUi();
-          if (btn) btn.textContent = '重启中';
-          startPoll(); // 进入重启等待必须保持轮询，否则永远等不到新版本
-        }
-        function startConfirmedInstall() {
-          if (applyStarted || rebooting) return;
-          if (btn) { btn.disabled = true; btn.textContent = '安装中'; }
-          appendUpdateLog(prog, '正在启动安装程序');
-          applyRequestedAt = Date.now();
-          updateInProgress = true;
-          fireApply();
-          startPoll(); // 待安装阶段轮询已停，点安装后要恢复，才能看到重启结果
-        }
-        function runPoll() {
-          rounds++;
-          api('/api/update-status').then(function (s) {
-            if (!prog) return;
-            if (!s) throw new Error('status-empty');
-            lastStatus = s;
-            if (rebooting) {
-              // 安装脚本失败时 daemon 不会重启，只会把状态切成 error（daemon 侧按
-              // apply.log 回执判定）。这里必须立刻收尾，否则要干等到 120 秒超时。
-              if (s.status === 'error' && s.error) {
-                var installFailed = new Error(formatUpdateFailure(s, '安装失败'));
-                installFailed.payload = s;
-                if (btn) { btn.disabled = true; btn.textContent = '安装未生效'; }
-                settle(reject, installFailed);
-                return;
-              }
-              // 重启等待阶段：判据优先级 = 服务换了进程（pid/startedAt/buildId）> 版本号变化。
-              // 只认版本号会在「同版本重建包」上永远等不到结果：新 daemon 报的版本和
-              // 页面注入的 WBS_VERSION 一模一样，轮询一路走到 120 秒超时。
-              var newVer = s.version;
-              var replaced = updateServiceReplaced(s, preApply);
-              var versionChanged = !!newVer && (!WBS_VERSION || WBS_VERSION.indexOf('__WBS_') === 0 || newVer !== WBS_VERSION);
-              if (replaced || versionChanged) {
-                clearUpdatePending();
-                showUpdateManualButton(false);
-                renderUpdateBar(bar, barFill, 100, false);
-                appendUpdateLog(prog, (replaced && !versionChanged ? '服务已重启 ' : '已升级到 v' + newVer + ' ') + '更新完成');
-                if (btn) btn.textContent = '已完成';
-                settle(resolve, true);
-                return;
-              }
-              rebootElapsed += 1000;
-              renderRebootUi();
-              checkRebootTimeout();
-              return;
-            }
-            var st = s.status;
-            if (st === 'downloading' || st === 'verifying') {
-              updateInProgress = true;
-              var pct = Number(s.progress) || 0;
-              var totalBytes = Number(s.totalBytes) || 0;
-              if (st === 'verifying') {
-                renderUpdateBar(bar, barFill, 100, false);
-                appendUpdateLog(prog, s.message || '校验安装包');
-                if (btn) { btn.disabled = true; btn.textContent = '校验中'; }
-              } else {
-                // 进度条必须在这里真正驱动：之前只有「重启等待」和「下载完成」两处
-                // 改过 bar，下载全程进度条一直隐藏，用户看到的只有一行「正在下载…」。
-                // 服务端没给总大小时走不确定动画，至少能看出在动。
-                renderUpdateBar(bar, barFill, pct, totalBytes <= 0);
-                var line = s.message || '正在下载安装包';
-                if (totalBytes > 0) line += ' ' + pct + '%';
-                var transfer = formatDownloadTransfer(s);
-                if (transfer) line += transfer;
-                appendUpdateLog(prog, line);
-                if (btn) {
-                  btn.disabled = true;
-                  btn.textContent = totalBytes > 0 ? '下载中 ' + pct + '%' : '下载中';
-                }
-              }
-            } else if (st === 'installing') {
-              // Windows 安装由 apply-update.ps1 接管；继续轮询，daemon 被替换后
-              // 连接失败会进入重启等待，新版本就绪后以实际版本收尾。
-              if (WBS_PLATFORM === 'win32') {
-                // 截止时间以 daemon 的统一 attempt 为准；老 daemon 不返回 deadlineAt 时
-                // 才回退到 30 分钟本地上限。绝不再用 180 秒提前判失败——安装器可能
-                // 正在正常复制大文件，提前中止只会让用户看到「卡死」。
-                var installDeadline = s.deadlineAt ? Date.parse(s.deadlineAt) : 0;
-                if (!installDeadline && applyRequestedAt) installDeadline = applyRequestedAt + 30 * 60 * 1000;
-                if (installDeadline && Date.now() > installDeadline) {
-                  var installTimeout = new Error('安装超过统一截止时间仍未完成 请查看安装日志或手动运行安装包');
-                  installTimeout.payload = s;
-                  if (btn) { btn.disabled = true; btn.textContent = '安装超时'; }
-                  settle(reject, installTimeout);
-                  return;
-                }
-                var stage = s.applyStage || '';
-                var stagePct = typeof s.stageProgress === 'number' ? s.stageProgress : APPLY_STAGE_PCT[stage];
-                if (typeof stagePct === 'number') {
-                  renderUpdateBar(bar, barFill, stagePct, false);
-                  appendUpdateLog(prog, (APPLY_STAGE_TEXT[stage] || '正在安装新版本') + ' ' + stagePct + '%');
-                } else {
-                  // 还没有收到阶段回执：保持不确定动画，别停在下载结束的 100%。
-                  renderUpdateBar(bar, barFill, 99, true);
-                  appendUpdateLog(prog, s.message || '正在安装新版本');
-                }
-                if (btn) { btn.disabled = true; btn.textContent = '安装中'; }
-              } else {
-                appendUpdateLog(prog, '正在安装新版本');
-                if (btn) btn.textContent = '安装中';
-                fireApply();
-              }
-            } else if (st === 'error') {
-              var statusError = new Error(formatUpdateFailure(s, '更新出错'));
-              statusError.payload = s;
-              settle(reject, statusError);
-            } else if (st === 'idle' && s.downloaded) {
-              if (WBS_PLATFORM === 'win32') {
-                // 已经点过安装、状态却回到「已下载」：说明 apply-update.ps1 没有接管
-                // （常见于脚本被安全软件拦截、安装目录无写权限、更新包缺少必要文件）。
-                // 此时必须先报错，否则按钮会被反复重建，用户点一次刷一次日志，形成死循环。
-                if (applyStarted) {
-                  // 超过 30 分钟仍未完成：即使有旧 STAGE 回执也不能永远转圈。
-                  if (applyRequestedAt && Date.now() - applyRequestedAt > 30 * 60 * 1000) {
-                    var timeoutError = new Error('安装超时 安装脚本长时间没有完成 查看安装日志 或手动运行更新目录中的安装包');
-                    timeoutError.payload = s;
-                    if (btn) { btn.disabled = true; btn.textContent = '安装超时'; }
-                    settle(reject, timeoutError);
-                    return;
-                  }
-                  // 安装脚本可能正处在「停止客户端」阶段（最长 60 秒，此时 daemon
-                  // 状态短暂回到 idle 并不代表失败。宽限到 30 秒；只要脚本已经写了
-                  // 任一 STAGE 回执，就说明它确实接管了，前端不再自行判失败。
-                  if (!applyRequestedAt || Date.now() - applyRequestedAt < 30000) return;
-                  // precheck 只是 daemon 本地等待态；一旦出现真正的脚本 STAGE
-                  // 回执，说明安装脚本已经接管，前端不应再自行判失败。
-                  if (s.applyStage && s.applyStage !== 'precheck') return;
-                  var staleError = new Error('安装脚本未接管更新 服务仍在旧版本上运行 查看安装日志后重试');
-                  staleError.payload = s;
-                  if (btn) { btn.disabled = true; btn.textContent = '安装未生效'; }
-                  settle(reject, staleError);
-                  return;
-                }
-                // 不自动安装：下载校验成功后等用户确认，再调用 apply-update.ps1。
-                showWindowsInstallReady(prog, btn, card, startConfirmedInstall);
-                // 待安装阶段没有状态变化，停掉轮询；用户点「安装新版本」后由
-                // startConfirmedInstall 重新拉起，避免每秒空转请求。
-                updateInProgress = true;
-                stopPoll();
-              } else {
-                appendUpdateLog(prog, '下载完成 准备安装');
-                fireApply();
-              }
-            } else if (st === 'idle' && s.hasUpdate) {
-              appendUpdateLog(prog, s.message || '发现新版本 准备更新');
-            }
-          }).catch(function (e) {
-            // 连接断开（daemon 已退出替换文件）= 正在重启；稍等片刻再进入等待态
-            if (!rebooting && rounds > 2) { appendUpdateLog(prog, '更新服务正在重启'); enterRebootWait(); return; }
-            if (rebooting) {
-              rebootElapsed += 1000;
-              renderRebootUi();
-              // 连接一直失败也要有时间上限，否则永久停在「启动较慢，请稍候…」。
-              checkRebootTimeout();
-              return;
-            }
-            settle(reject, new Error(formatUpdateFailure(e, '更新失败')));
-          });
-        }
-        startPoll();
+        updateInProgress = !!(flow && flow.active);
+        var failure = formatUpdateFailure(e, '更新失败');
+        if (prog) appendUpdateLog(prog, failure);
+        if (btn) { btn.disabled = false; btn.textContent = '重试更新'; btn.onclick = function () { retryUpdate(); }; }
+        showUpdateManualButton(true);
+        try { toast(failure, true, root); } catch (_) {}
+        if (flow && flow.status) renderUpdateAboutState(flow.status, true);
+        return false;
       });
+    }
+
+    // 轮询统一走 updateFlow 单例（runUpdateFlowPoll）：本函数只在旧调用点转发。
+    // Windows 只 POST 一次 /api/update-install 并观察服务端计划状态；
+    // macOS/Linux 保留自动 fireApply 流程。
+    function pollUpdateProgress(prog, btn, card, options) {
+      if (typeof WBS_PLATFORM === 'undefined' || WBS_PLATFORM === 'win32') {
+        if (typeof requestWindowsUpdateInstall === 'function') return requestWindowsUpdateInstall(prog, btn, card);
+        return Promise.resolve(false);
+      }
+      updateFlow.active = true;
+      updateInProgress = true;
+      updateFlow.legacy.needApply = true;
+      ensureUpdatePolling();
+      return Promise.resolve(true);
+    }
+    function startLegacyUpdateDownload(btn, prog, card) {
+      updateFlow.active = true;
+      updateInProgress = true;
+      updateFlow.legacy.needApply = true;
+      updateFlow.legacy.applyStarted = false;
+      updateFlow.legacy.rebooting = false;
+      if (btn) { btn.disabled = true; btn.textContent = '下载中'; btn.onclick = null; }
+      showUpdateManualButton(false);
+      var startBar = card ? card.querySelector('#wbs-update-bar') : null;
+      var startBarFill = startBar ? startBar.querySelector('#wbs-update-bar-fill') : null;
+      renderUpdateBar(startBar, startBarFill, 0, false);
+      if (prog) { prog.innerHTML = ''; prog._wbsLastLog = ''; appendUpdateLog(prog, '正在准备更新'); }
+      ensureUpdatePolling();
+      api('/api/update-download', { method: 'POST' }).then(function (d) {
+        if (!d || d.ok === false) throw new Error((d && d.error) || '下载失败');
+      }).catch(function (e) {
+        handleLegacyApplyFailure(e);
+      });
+    }
+    function fireLegacyApply(status) {
+      if (updateFlow.legacy.applyStarted || updateFlow.legacy.rebooting) return;
+      updateFlow.legacy.applyStarted = true;
+      updateFlow.legacy.requestedAt = Date.now();
+      updateFlow.active = true;
+      updateInProgress = true;
+      if (!updateFlow.legacy.preApply && status) {
+        updateFlow.legacy.preApply = {
+          pid: Number(status.pid) || 0,
+          startedAt: Number(status.startedAt) || 0,
+          buildId: status.buildId || '',
+          version: status.version || '',
+          at: Date.now(),
+        };
+        writeUpdatePending(updateFlow.legacy.preApply);
+      }
+      appendUpdateFlowLog('正在启动安装程序');
+      setUpdateFlowButton('安装中', true);
+      keepUpdatePolling();
+      api('/api/update-apply', { method: 'POST' }).then(function (r) {
+        if (r && r.ok) {
+          updateFlow.legacy.rebooting = true;
+          updateFlow.restarting = true;
+          appendUpdateFlowLog('更新服务正在重启');
+          setUpdateFlowButton('重启中', true);
+        } else {
+          handleLegacyApplyFailure(r || {});
+        }
+      }).catch(function (e2) {
+        var msg = String((e2 && e2.message) || e2);
+        if (/ECONNREFUSED|Failed to fetch|NetworkError|load failed|本地 API|请求超时|未连接/i.test(msg)) {
+          updateFlow.legacy.rebooting = true;
+          updateFlow.restarting = true;
+          appendUpdateFlowLog('更新服务正在重启');
+          setUpdateFlowButton('重启中', true);
+        } else {
+          handleLegacyApplyFailure(e2);
+        }
+      });
+    }
+    function handleLegacyApplyFailure(value) {
+      updateFlow.legacy.rebooting = false;
+      updateFlow.legacy.applyStarted = false;
+      updateFlow.legacy.needApply = false;
+      updateFlow.restarting = false;
+      updateFlow.active = false;
+      updateInProgress = false;
+      stopUpdatePolling();
+      var failure = formatUpdateFailure(value, '更新失败');
+      appendUpdateFlowLog(failure);
+      setUpdateFlowButton('重试更新', false);
+      showUpdateManualButton(true);
+      try { toast(failure, true, root); } catch (_) {}
+    }
+    function handleNonWindowsStatus(status) {
+      if (!status || isWindowsUpdatePlatform()) return;
+      var plan = normalizeUpdatePlan(status);
+      if (updateStatusSucceeded(status, plan)) return;
+      var st = status.status || 'idle';
+      if (st === 'installing') {
+        appendUpdateFlowLog('正在安装新版本');
+        setUpdateFlowButton('安装中', true);
+        fireLegacyApply(status);
+      } else if (st === 'idle' && status.downloaded && updateFlow.legacy.needApply) {
+        appendUpdateFlowLog('下载完成 准备安装');
+        fireLegacyApply(status);
+      } else if (st === 'error') {
+        handleLegacyApplyFailure(status);
+      } else if (st === 'downloading' || st === 'verifying') {
+        updateFlow.active = true;
+        updateInProgress = true;
+      }
     }
 
     function syncWallpaperCardVisibility(themeId) {
