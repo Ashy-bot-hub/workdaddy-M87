@@ -3631,6 +3631,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   var WBS_GROWTH_PLAN_HOVER_KEY = 'workdaddy.account.growthPlanHover.' + PROFILE_ID;
   var WBS_CREDIT_DETAIL_HOVER_KEY = 'workdaddy.account.creditDetailHover.' + PROFILE_ID;
   var WBS_TOKEN_DETAIL_HOVER_KEY = 'workdaddy.account.tokenDetailHover.' + PROFILE_ID;
+  var WBS_MODEL_RATE_LIMIT_HOVER_KEY = 'workdaddy.account.modelRateLimitHover.' + PROFILE_ID;
   var WBS_I18N_EN = {
     '搜索全部账号的会话内容': 'Search sessions across all accounts…',
     '搜索全部账号的会话内容': 'Search sessions across all accounts',
@@ -4460,7 +4461,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '开启后 {brand} 需要你决策时会用弹窗提问 写入全局自定义指令 所有会话生效': 'When enabled, {brand} asks with a dialog when your decision is needed (written to the global custom prompt; affects all sessions)',
     '已自动睡眠 当前为允许电脑睡眠': 'Auto-slept; now set to Allow computer sleep',
     '进行中的会话': 'active session(s)', '预计剩余': 'Estimated remaining', ' 秒': ' seconds', ' 分': ' minutes',
-    '预计重置 ': 'Reset in: ', '预计重置 时间未知': 'Reset in: unknown', '预计重置': 'Reset in', '时间未知': 'Time unknown', '模型限流': 'Model rate limited', '模型限流 ': 'Model rate limited ·', '模型限制': 'Model limit', '模型限制 ': 'Model limit ·', '模型频率限制': 'Model rate limit', '频率限制': 'Frequency limit', '用量限制': 'Usage limit', '账号状态': 'Account status', '当前没有有效的模型限制记录': 'No active model limit records',
+    '预计重置 ': 'Reset in: ', '预计重置 时间未知': 'Reset in: unknown', '预计重置': 'Reset in', '时间未知': 'Time unknown', '模型限流': 'Model rate limited', '模型限流 ': 'Model rate limited ·', '模型限制': 'Model limit', '模型限制 ': 'Model limit ·', '模型频率限制': 'Model rate limit', '频率限制': 'Frequency limit', '用量限制': 'Usage limit', '免费额度限流': 'Free allowance limited', ' 项限制': ' limits', '账号状态': 'Account status', '当前没有有效的模型限制记录': 'No active model limit records', '剩余 {n} 分钟': 'In {n} min', '剩余 {n} 小时': 'In {n} hr', '剩余 {n} 天': 'In {n} d',
     '当前模型已触发频率限制 已停止自动发送': 'This model is rate limited; automatic sending stopped', '当前模型用量已达限制 已停止自动发送': 'This model has reached its usage limit; automatic sending stopped', '当前账号积分已耗尽': 'This account has no credits left', '模型 ': 'Model: ',
     // —— 模型额度（官方模型目录的免费额度与按用量反推的额度）——
     '模型额度': 'Model quota', '剩余 {n}%': 'Remaining {n}%',
@@ -20208,6 +20209,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     function tokenDetailHoverEnabled() {
       try { return localStorage.getItem(WBS_TOKEN_DETAIL_HOVER_KEY) !== '0'; } catch (_) { return true; }
     }
+    function modelRateLimitHoverEnabled() {
+      try { return localStorage.getItem(WBS_MODEL_RATE_LIMIT_HOVER_KEY) !== '0'; } catch (_) { return true; }
+    }
+    var closeModelRateLimitHover = null;
+    var refreshModelRateLimitPopoverIfOpen = null;
     // 关闭「鼠标悬浮显示自动续期」后，有效期格恢复默认光标且不再弹出续期详情。
     function applyTokenHoverState() {
       if (!root) return;
@@ -21046,7 +21052,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       function show(badge, shouldPin) {
         clearTimeout(hideTimer);
-        if (!badge) return;
+        if (!badge || (!shouldPin && !modelRateLimitHoverEnabled())) return;
         if (activeBadge && activeBadge !== badge) activeBadge.setAttribute('aria-expanded', 'false');
         activeBadge = badge;
         pinned = !!shouldPin;
@@ -21055,6 +21061,27 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         var account = state.accounts.filter(function (item) { return String(item.uid) === String(uid); })[0];
         popup = showStatusPopover(badge, modelRateLimitPopoverHtml(account), 'rate-limit', 'side');
       }
+      // 卡片徽标在 render/updateCheckinCells 中会被替换，已打开的浮层同步换新属主并刷新内容。
+      refreshModelRateLimitPopoverIfOpen = function () {
+        if (!activeBadge || activeBadge === summaryButton || !statusPopover || statusPopover.hidden) return;
+        if (!activeBadge.isConnected) {
+          var uid = activeBadge.getAttribute('data-uid');
+          var nextBadge = null;
+          var cards = accountsPane.querySelectorAll('.wbs-card');
+          for (var i = 0; i < cards.length; i++) {
+            if (cards[i].getAttribute('data-uid') === String(uid)) {
+              nextBadge = cards[i].querySelector('.wbs-health-model-limit');
+              break;
+            }
+          }
+          if (!nextBadge) { hide(true); return; }
+          activeBadge.setAttribute('aria-expanded', 'false');
+          activeBadge = nextBadge;
+          activeBadge.setAttribute('aria-expanded', 'true');
+        }
+        var nextAccount = state.accounts.filter(function (item) { return String(item.uid) === String(activeBadge.getAttribute('data-uid')); })[0];
+        popup = showStatusPopover(activeBadge, modelRateLimitPopoverHtml(nextAccount), 'rate-limit', 'side');
+      };
       var summaryButton = accountsPane.querySelector('[data-act="model-rate-limit-summary"]');
       function showSummary(shouldPin) {
         if (!summaryButton) return;
@@ -21067,7 +21094,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       listen(accountsPane, 'mouseover', function (event) {
         var badge = findBadge(event.target);
-        if (!badge || badge === activeBadge) return;
+        if (!modelRateLimitHoverEnabled() || !badge || badge === activeBadge) return;
         show(badge, false);
       });
       listen(accountsPane, 'mouseout', function (event) {
@@ -21077,7 +21104,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       });
       listen(accountsPane, 'focusin', function (event) {
         var badge = findBadge(event.target);
-        if (badge) show(badge, false);
+        if (badge && modelRateLimitHoverEnabled()) show(badge, false);
       });
       listen(accountsPane, 'focusout', function (event) {
         if (findBadge(event.target)) deferHide();
@@ -21124,7 +21151,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       listen(window, 'resize', function () { hide(true); });
       listen(accountsPane, 'scroll', function () { hide(true); }, true);
       listen(document, 'keydown', function (event) { if (event.key === 'Escape') hide(true); });
-      registerDisposer(function () { hide(true); });
+      closeModelRateLimitHover = function () { hide(true); };
+      registerDisposer(function () {
+        hide(true);
+        closeModelRateLimitHover = null;
+        refreshModelRateLimitPopoverIfOpen = null;
+      });
     }
 
     function closeSecureTransferModal(mask) {
@@ -21573,6 +21605,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       try { if (typeof growthPlanHoverEnabled === 'function') prefs.growthPlanHover = !!growthPlanHoverEnabled(); } catch (_) {}
       try { if (typeof creditDetailHoverEnabled === 'function') prefs.creditDetailHover = !!creditDetailHoverEnabled(); } catch (_) {}
       try { if (typeof tokenDetailHoverEnabled === 'function') prefs.tokenDetailHover = !!tokenDetailHoverEnabled(); } catch (_) {}
+      try { if (typeof modelRateLimitHoverEnabled === 'function') prefs.modelRateLimitHover = !!modelRateLimitHoverEnabled(); } catch (_) {}
       return prefs;
     }
 
@@ -21598,10 +21631,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (typeof prefs.tokenDetailHover === 'boolean') {
         try { localStorage.setItem(WBS_TOKEN_DETAIL_HOVER_KEY, prefs.tokenDetailHover ? '1' : '0'); } catch (_) {}
       }
+      if (typeof prefs.modelRateLimitHover === 'boolean') {
+        try { localStorage.setItem(WBS_MODEL_RATE_LIMIT_HOVER_KEY, prefs.modelRateLimitHover ? '1' : '0'); } catch (_) {}
+      }
       try { if (typeof applyAccountNoteHoverState === 'function') applyAccountNoteHoverState(); } catch (_) {}
       try { if (typeof applyTokenHoverState === 'function') applyTokenHoverState(); } catch (_) {}
       if (prefs.tokenDetailHover === false) {
         try { if (typeof hideTokenTooltip === 'function') hideTokenTooltip(); } catch (_) {}
+      }
+      if (prefs.modelRateLimitHover === false) {
+        try { if (typeof closeModelRateLimitHover === 'function') closeModelRateLimitHover(); } catch (_) {}
       }
     }
 
@@ -44900,55 +44939,129 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       return tag ? '<span class="wbs-checkin-slot">' + tag + '</span>' : '';
     }
 
+    // 免费额度是账号级独立限流记录（scope=free，哨兵 modelId），在模型限制弹窗中
+    // 与模型维度 429 记录并列展示，但用「免费额度限流」标签区分，不冒充某个模型。
+    function isFreeQuotaLimitRecord(record) {
+      return !!(record && (record.scope === 'free' || record.modelId === '__free_quota__'));
+    }
+
     function modelLimitKind(record) {
+      if (isFreeQuotaLimitRecord(record)) return wbsTranslateString('免费额度限流', WBS_LANGUAGE);
       return Number(record && record.reasonCode) === 6004
         ? wbsTranslateString('用量限制', WBS_LANGUAGE)
         : wbsTranslateString('频率限制', WBS_LANGUAGE);
+    }
+
+    function modelLimitTargetName(record) {
+      if (isFreeQuotaLimitRecord(record)) {
+        return String((record && record.modelName || '').trim() || wbsTranslateString('免费额度', WBS_LANGUAGE));
+      }
+      return String((record && (record.modelName || record.modelId)) || '未知模型');
     }
 
     function modelLimitResetLabel(record, unknown) {
       return wbsTranslateString('预计重置' + (unknown ? ' 时间未知' : ' '), WBS_LANGUAGE);
     }
 
+    // 圆环倒计时跟随主题主色：弧长=剩余/24h、环内写剩余时长，右侧给绝对恢复时间；
+    // 免费额度只挂一枚绿色「免费额度」标签（与账号健康标签同源），不做独立红环。
+    var MODEL_LIMIT_RING_RADIUS = 14;
+    var MODEL_LIMIT_RING_CIRCUMFERENCE = 2 * Math.PI * MODEL_LIMIT_RING_RADIUS;
+    var MODEL_LIMIT_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+    function modelLimitCountdownLabel(record, now) {
+      var reset = record && record.resetAt ? Number(record.resetAt) : 0;
+      if (!reset || !isFinite(reset) || reset <= now) return wbsTranslateString('时间未知', WBS_LANGUAGE);
+      var diff = reset - now;
+      var minute = 60 * 1000, hour = 60 * minute, day = 24 * hour;
+      if (diff < hour) return wbsTranslateString('剩余 {n} 分钟', WBS_LANGUAGE).replace('{n}', Math.max(1, Math.ceil(diff / minute)));
+      if (diff < day) return wbsTranslateString('剩余 {n} 小时', WBS_LANGUAGE).replace('{n}', Math.ceil(diff / hour));
+      return wbsTranslateString('剩余 {n} 天', WBS_LANGUAGE).replace('{n}', Math.ceil(diff / day));
+    }
+
+    function modelLimitAbsTime(ts, now) {
+      var d = new Date(ts), base = new Date(now);
+      var p = function (n) { return String(n).padStart(2, '0'); };
+      var hm = p(d.getHours()) + ':' + p(d.getMinutes());
+      var dayMs = 24 * 60 * 60 * 1000;
+      var diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) -
+        new Date(base.getFullYear(), base.getMonth(), base.getDate())) / dayMs);
+      if (diff === 0) return wbsTranslateString('今天', WBS_LANGUAGE) + ' ' + hm;
+      if (diff === 1) return wbsTranslateString('明天', WBS_LANGUAGE) + ' ' + hm;
+      if (diff === 2) return wbsTranslateString('后天', WBS_LANGUAGE) + ' ' + hm;
+      return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + hm;
+    }
+
+    function modelLimitRingHtml(record, now) {
+      var reset = record && record.resetAt ? Number(record.resetAt) : 0;
+      var hasReset = !!reset && isFinite(reset) && reset > now;
+      var left = hasReset ? reset - now : 0;
+      var ratio = hasReset ? Math.max(0.02, Math.min(1, left / MODEL_LIMIT_WINDOW_MS)) : 0;
+      var offset = MODEL_LIMIT_RING_CIRCUMFERENCE * (1 - ratio);
+      var center = !hasReset ? '?'
+        : left < 3600000 ? Math.max(1, Math.ceil(left / 60000)) + 'm'
+        : left < MODEL_LIMIT_WINDOW_MS ? Math.ceil(left / 3600000) + 'h'
+        : Math.ceil(left / MODEL_LIMIT_WINDOW_MS) + 'd';
+      var tipLines = [modelLimitTargetName(record), modelLimitKind(record),
+        hasReset ? modelLimitCountdownLabel(record, now) : wbsTranslateString('时间未知', WBS_LANGUAGE)];
+      if (hasReset) tipLines.push(fmtDateTimeSeconds(reset));
+      var tip = esc(tipLines.join('\n')).replace(/"/g, '&quot;');
+      return '<svg class="wbs-limit-ring" viewBox="0 0 40 40" role="img" title="' + tip + '" aria-label="' + tip + '">' +
+        '<circle class="wbs-limit-ring-track" cx="20" cy="20" r="' + MODEL_LIMIT_RING_RADIUS + '"></circle>' +
+        '<circle class="wbs-limit-ring-arc" cx="20" cy="20" r="' + MODEL_LIMIT_RING_RADIUS +
+        '" stroke-dasharray="' + MODEL_LIMIT_RING_CIRCUMFERENCE.toFixed(2) + '" stroke-dashoffset="' + offset.toFixed(2) +
+        '" transform="rotate(-90 20 20)"></circle>' +
+        '<text class="wbs-limit-ring-text" x="20" y="23" text-anchor="middle">' + esc(center) + '</text></svg>';
+    }
+
+    function modelLimitKindTag(record) {
+      return isFreeQuotaLimitRecord(record)
+        ? '<span class="wbs-limit-kind-tag is-free">' + wbsTranslateString('免费额度', WBS_LANGUAGE) + '</span>'
+        : '';
+    }
+
+    function modelLimitRowHtml(record, now, cls) {
+      var name = modelLimitTargetName(record);
+      var reset = record && record.resetAt ? Number(record.resetAt) : 0;
+      var hasReset = !!reset && isFinite(reset) && reset > now;
+      var abs = hasReset ? modelLimitAbsTime(reset, now) : wbsTranslateString('时间未知', WBS_LANGUAGE);
+      var tip = hasReset
+        ? fmtDateTimeSeconds(reset) + '\n' + modelLimitCountdownLabel(record, now)
+        : wbsTranslateString('时间未知', WBS_LANGUAGE);
+      return '<div class="' + cls + '">' +
+        modelLimitRingHtml(record, now) +
+        '<div class="wbs-model-rate-limit-row-info"><div class="wbs-model-rate-limit-summary-head"><b class="wbs-model-rate-limit-model">' + esc(name) + '</b>' + modelLimitKindTag(record) + '</div></div>' +
+        '<div class="wbs-model-rate-limit-when" title="' + esc(tip).replace(/"/g, '&quot;') + '">' + esc(abs) + '</div>' +
+        '</div>';
+    }
+
     function modelRateLimitPopoverHtml(account) {
+      var now = Date.now();
       var records = account && Array.isArray(account.modelRateLimits) ? account.modelRateLimits.filter(function (record) {
-        return record && record.modelId;
+        return record && (record.modelId || isFreeQuotaLimitRecord(record));
       }) : [];
       var rows = records.map(function (record) {
-        var name = String(record.modelName || record.modelId || '未知模型');
-        var reset = record.resetAt ? Number(record.resetAt) : 0;
-        var resetText = reset && isFinite(reset) ? fmtDateTimeSeconds(reset) : wbsTranslateString('时间未知', WBS_LANGUAGE);
-        var remaining = reset && isFinite(reset) ? ' ' + wbsTranslateString(fmtCreditExpiry(reset), WBS_LANGUAGE) + '' : '';
-        return '<div class="wbs-daily-detail wbs-model-rate-limit-detail"><i class="rate-limit"></i>' +
-          '<span>' + modelLimitKind(record) + '</span><b class="wbs-model-rate-limit-model">' + esc(name) + '</b>' +
-          '<span>' + modelLimitResetLabel(record, !reset) + '</span><b class="wbs-model-rate-limit-reset">' + esc(reset ? resetText + remaining : wbsTranslateString('时间未知', WBS_LANGUAGE)) + '</b></div>';
+        return modelLimitRowHtml(record, now, 'wbs-daily-detail wbs-model-rate-limit-detail');
       }).join('');
       return '<div class="wbs-daily-popover-head"><strong>' + wbsTranslateString('模型限制', WBS_LANGUAGE) + '</strong><span>' + wbsTranslateString('账号状态', WBS_LANGUAGE) + '</span></div>' +
         (rows || '<div class="wbs-daily-popover-empty">' + wbsTranslateString('当前没有有效的模型限制记录', WBS_LANGUAGE) + '</div>');
     }
 
     function modelRateLimitSummaryPopoverHtml(accounts) {
+      var now = Date.now();
       var groups = [];
       (Array.isArray(accounts) ? accounts : []).forEach(function (account) {
         var records = account && Array.isArray(account.modelRateLimits) ? account.modelRateLimits.filter(function (record) {
-          return record && record.modelId;
+          return record && (record.modelId || isFreeQuotaLimitRecord(record));
         }) : [];
         if (!records.length) return;
         var accountName = accountDisplayName(account, state.mask);
         var rows = records.map(function (record) {
-          var name = String(record.modelName || record.modelId || '未知模型');
-          var reset = record.resetAt ? Number(record.resetAt) : 0;
-          var hasReset = !!reset && isFinite(reset);
-          var resetText = reset && isFinite(reset) ? fmtDateTimeSeconds(reset) : wbsTranslateString('时间未知', WBS_LANGUAGE);
-          var remaining = reset && isFinite(reset) ? ' ' + wbsTranslateString(fmtCreditExpiry(reset), WBS_LANGUAGE) + '' : '';
-          // 弹层只有 360px：模型名与解封时间必须分两行，否则长模型名会被右列
-          // 的完整时间挤成 0 宽并溢出到相邻单元格上（视觉重叠）。
-          return '<div class="wbs-model-rate-limit-summary-row">' +
-            '<div class="wbs-model-rate-limit-summary-head"><b class="wbs-model-rate-limit-model">' + esc(name) + '</b><span class="wbs-model-rate-limit-kind">' + modelLimitKind(record) + '</span></div>' +
-            '<div class="wbs-model-rate-limit-summary-meta"><span class="wbs-model-rate-limit-reset-label">' + modelLimitResetLabel(record, false) + '</span><b class="wbs-model-rate-limit-reset">' + esc(hasReset ? resetText + remaining : wbsTranslateString('时间未知', WBS_LANGUAGE)) + '</b></div>' +
-            '</div>';
+          return modelLimitRowHtml(record, now, 'wbs-model-rate-limit-summary-row');
         }).join('');
-        groups.push('<section class="wbs-model-rate-limit-account-group"><div class="wbs-model-rate-limit-account-head"><strong>' + esc(accountName) + '</strong><span>' + records.length + wbsTranslateString(' 个模型', WBS_LANGUAGE) + '</span></div>' + rows + '</section>');
+        var hasFree = records.some(isFreeQuotaLimitRecord);
+        var countLabel = records.length + wbsTranslateString(hasFree ? ' 项限制' : ' 个模型', WBS_LANGUAGE);
+        groups.push('<section class="wbs-model-rate-limit-account-group"><div class="wbs-model-rate-limit-account-head"><strong>' + esc(accountName) + '</strong><span>' + esc(countLabel) + '</span></div>' + rows + '</section>');
       });
       return '<div class="wbs-daily-popover-head"><strong>' + wbsTranslateString('模型限制', WBS_LANGUAGE) + '</strong><span>' + wbsTranslateString('{n} 个账号', WBS_LANGUAGE).replace('{n}', groups.length) + '</span></div>' +
         (groups.join('') || '<div class="wbs-daily-popover-empty">' + wbsTranslateString('当前没有有效的模型限制记录', WBS_LANGUAGE) + '</div>');
@@ -46104,7 +46217,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         return { level: 'bad', label: '身份过期', detail: '需要重新登录' };
       }
       var rateLimits = a && Array.isArray(a.modelRateLimits) ? a.modelRateLimits.filter(function (record) {
-        return record && record.modelId;
+        return record && (record.modelId || isFreeQuotaLimitRecord(record));
       }) : [];
       var reasons = [];
       // 积分缓存过期（creditsStale）时余额不是当前事实，不能再据此宣称「积分不足」，
@@ -46113,7 +46226,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (creditLow) reasons.push('积分不足 剩余 ' + a.credits + ' 低于 100');
       if (rateLimits.length) {
         var lines = rateLimits.map(function (record) {
-          var name = String(record.modelName || record.modelId || '未知模型');
+          var name = modelLimitTargetName(record);
           var reset = record.resetAt ? Number(record.resetAt) : 0;
           var hasReset = !!reset && isFinite(reset);
           var when = hasReset
@@ -46160,6 +46273,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     function render(data) {
       var previous = state.accounts;
       state.accountRendered = true;
+      if (Number(data.accountsRevision) > 0) state.accountsRevision = Number(data.accountsRevision);
       var currentChanged = previous.length > 0 && (state.current && state.current.uid) !== (data.current && data.current.uid);
       state.sharedPoolEnabled = !!data.sharedPoolEnabled;
       state.tokenRefreshAdvanceDays = tokenAdvanceDays(data.tokenRefresh && data.tokenRefresh.advanceDays);
@@ -46180,6 +46294,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         updateCheckinCells(state.accounts);
         updateDailyProgressCells();
         state.accounts.forEach(function (account) { updateCreditCell(account.uid, account.credits, account.creditSegments); });
+        if (typeof refreshModelRateLimitPopoverIfOpen === 'function') refreshModelRateLimitPopoverIfOpen();
         return;
       }
       state.accountLayoutKey = layoutKey;
@@ -46237,7 +46352,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         list.appendChild(card);
       });
       applyAccountMask();
-      // 身份失效的账号只给复制入口：把账号复制出来，再用「登录新账号」重新授权。
+      if (typeof refreshModelRateLimitPopoverIfOpen === 'function') refreshModelRateLimitPopoverIfOpen();
+      // 身份失效的账号提供重新登录入口（走宿主登录页签发带设备绑定的新链）与复制账号入口。
+      list.querySelectorAll('.wbs-acc-relogin').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (btn.disabled) return;
+          openLoginChoice({ uid: btn.getAttribute('data-uid') || '', name: btn.getAttribute('data-name') || '' });
+        });
+      });
       list.querySelectorAll('.wbs-acc-copy').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var text = btn.getAttribute('data-copy') || '';
@@ -46722,12 +46844,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }).catch(function () {}).then(function () { accountCreditRefreshPromise = null; });
       return accountCreditRefreshPromise;
     }
-    listen(window, 'workdaddy:accounts-updated', function () {
+    function requestAccountSnapshotRefresh() {
       if (!alive || !state.open || accountRefreshPending) return;
       accountRefreshPending = true;
       setBuildTimeout(function () {
         accountRefreshPending = false;
-        if (!state.open) return;
+        if (!alive || !state.open) return;
         api('/api/accounts').then(function (data) {
           if (!alive || !state.open) return;
           // 状态变化（如另一产品重新登录后 authRejected 恢复）必须和布局键一起走 render：
@@ -46736,6 +46858,49 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           return refreshCurrentAccountCredits();
         }).catch(function () {});
       }, 150);
+    }
+    listen(window, 'workdaddy:accounts-updated', requestAccountSnapshotRefresh);
+    // 独立应用由 daemon 直接托管页面：长轮询 /api/accounts/watch 接收模型限流、免费额度限流与账号状态变更推送。
+    // 本地 window 事件与 daemon 推送共用 requestAccountSnapshotRefresh 的 150ms 合并，不会重复重绘账号列表。
+    var accountWatchStopped = false;
+    var accountWatchTimer = null;
+    var accountWatchAbort = null;
+    function scheduleAccountWatch(delay) {
+      if (accountWatchStopped || !alive) return;
+      if (accountWatchTimer) clearTimeout(accountWatchTimer);
+      accountWatchTimer = setBuildTimeout(watchAccountUpdates, Math.max(0, Number(delay) || 0));
+    }
+    function watchAccountUpdates() {
+      accountWatchTimer = null;
+      if (accountWatchStopped || !alive) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        scheduleAccountWatch(2000);
+        return;
+      }
+      if (accountWatchAbort) { try { accountWatchAbort.abort(); } catch (_) {} }
+      var controller = typeof AbortController === 'function' ? new AbortController() : null;
+      accountWatchAbort = controller;
+      var since = Number(state.accountsRevision) > 0 ? String(state.accountsRevision) : '';
+      api('/api/accounts/watch?since=' + encodeURIComponent(since) + '&timeout=25000', controller ? { signal: controller.signal } : undefined)
+        .then(function (result) {
+          if (accountWatchAbort === controller) accountWatchAbort = null;
+          if (accountWatchStopped || !alive) return;
+          var changed = !!(result && result.changed);
+          if (Number(result && result.revision) > 0) state.accountsRevision = Number(result.revision);
+          if (changed && state.open) requestAccountSnapshotRefresh();
+          scheduleAccountWatch(0);
+        })
+        .catch(function (error) {
+          if (accountWatchAbort === controller) accountWatchAbort = null;
+          if (error && (error.name === 'AbortError' || error.code === 'ABORT_ERR')) return;
+          scheduleAccountWatch(3000);
+        });
+    }
+    setBuildTimeout(watchAccountUpdates, 300);
+    registerDisposer(function () {
+      accountWatchStopped = true;
+      if (accountWatchTimer) { clearTimeout(accountWatchTimer); accountWatchTimer = null; }
+      if (accountWatchAbort) { try { accountWatchAbort.abort(); } catch (_) {} accountWatchAbort = null; }
     });
     // 面板保持展开时从其它产品切回（例如在 WorkDaddy 重新登录后回到 CodeDaddy）：
     // 窗口重新获得焦点补一次快照，及时恢复身份状态与切换按钮，不必手动重新打开面板。
@@ -47959,7 +48124,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '.wbs-credit-segment:hover{z-index:3;filter:brightness(1.12);transform:scaleY(1.35)}',
     /* 积分越接近到期透明度越高，1 天内只保留很轻的颜色痕迹。 */
     // 保留浅色、深色、毛玻璃的积分配色；官方皮肤与其他接管主题跟随发送按钮。
-    ':is(html[data-skin]:not([data-skin=""]):not([data-wbs-theme-id="dark"]):not([data-wbs-theme-id="nebula"]),html[data-wbs-theme-id]:not([data-wbs-theme-id="default"]):not([data-wbs-theme-id="dark"]):not([data-wbs-theme-id="nebula"])) :is(.wbs-root,.wbs-credit-summary-popover){--wbs-credit-theme-color:var(--wb-button-primary-bg)}',
+    ':is(html[data-skin]:not([data-skin=""]):not([data-wbs-theme-id="dark"]):not([data-wbs-theme-id="nebula"]),html[data-wbs-theme-id]:not([data-wbs-theme-id="default"]):not([data-wbs-theme-id="dark"]):not([data-wbs-theme-id="nebula"])) :is(.wbs-root,.wbs-status-popover,.wbs-credit-summary-popover){--wbs-credit-theme-color:var(--wb-button-primary-bg)}',
     '.wbs-credit-segment,.wbs-credit-summary-fill{background:color-mix(in srgb,var(--wbs-credit-theme-color,var(--wbs-primary)) calc(var(--wbs-credit-alpha,1) * 100%),transparent);border-color:color-mix(in srgb,var(--wbs-credit-theme-color,var(--wbs-primary)) calc(var(--wbs-credit-alpha,1) * 100%),transparent)}',
     '.wbs-credit-empty{height:auto;min-height:0;padding:6px 0;border-radius:6px;background:color-mix(in srgb,var(--wb-bg-tertiary,#e8e8eb) 60%,transparent);color:var(--wb-color-text-secondary,#666);font-size:12px;line-height:1.5;text-align:center}',
     '.wbs-credit-hint{color:var(--wb-color-text-secondary,#666);font-size:12px;line-height:1.5;margin-top:2px;overflow-wrap:anywhere;text-wrap:pretty}',
@@ -47992,7 +48157,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // 积分明细浮层：每段一行（来源 / 金额 / 剩余有效期），底部给合计。
     '.wbs-credit-detail-row{grid-template-columns:8px auto minmax(0,1fr) auto}.wbs-credit-detail-row>em{font-style:normal;color:var(--wb-color-text-secondary,#5f6368);font-size:10px;white-space:nowrap}.wbs-credit-detail-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;padding-top:8px;border-top:1px solid var(--wb-border-subtle,rgba(20,24,32,.12));color:var(--wb-color-text-secondary,#5f6368);font-size:10px}.wbs-credit-detail-foot b{color:var(--wb-color-text-primary,#1f1f1f);font-size:12px;font-weight:650;font-variant-numeric:tabular-nums}',
     '.wbs-model-rate-limit-slot{display:inline-flex;align-items:center;min-width:0}.wbs-model-rate-limit{appearance:none;-webkit-appearance:none;font:inherit;cursor:pointer;transition:background-color .15s,box-shadow .15s,color .15s}.wbs-model-rate-limit:hover,.wbs-model-rate-limit[aria-expanded="true"]{background:color-mix(in srgb,var(--wbs-badge-bg) 84%,white);box-shadow:0 2px 8px rgba(0,0,0,.14)}.wbs-model-rate-limit:focus-visible{outline:2px solid color-mix(in srgb,var(--wbs-badge-bg) 45%,transparent);outline-offset:2px}',
-    '.wbs-status-popover.is-rate-limit{width:500px;max-width:calc(100vw - 16px);overflow-x:auto}.wbs-status-popover.is-rate-limit-summary{width:360px;max-width:calc(100vw - 16px);overflow-x:auto}.wbs-model-rate-limit-detail{grid-template-columns:8px auto minmax(0,1fr) auto auto;gap:7px}.wbs-model-rate-limit-detail b{white-space:nowrap;overflow-wrap:normal}.wbs-model-rate-limit-detail .wbs-model-rate-limit-model{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wbs-model-rate-limit-detail i.rate-limit{color:var(--wb-color-text-primary,#1f1f1f)}.wbs-model-rate-limit-account-group{padding:7px 0 2px;border-top:1px solid var(--wb-border-subtle,rgba(20,24,32,.1))}.wbs-model-rate-limit-account-group:first-of-type{padding-top:0;border-top:0}.wbs-model-rate-limit-account-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 2px 2px}.wbs-model-rate-limit-account-head strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}.wbs-model-rate-limit-account-head span{flex:0 0 auto;color:var(--wb-icon-tertiary,#7c818b);font-size:10px;white-space:nowrap}.wbs-model-rate-limit-summary-row{display:flex;flex-direction:column;gap:4px;min-height:28px;margin-top:5px;padding:6px 8px;border:1px solid var(--wb-border-subtle,rgba(20,24,32,.1));border-radius:8px;background:color-mix(in srgb,var(--wb-bg-secondary,#f6f7f8) 72%,transparent)}.wbs-model-rate-limit-summary-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}.wbs-model-rate-limit-summary-head .wbs-model-rate-limit-model{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:650;text-align:left}.wbs-model-rate-limit-summary-head .wbs-model-rate-limit-kind{flex:0 0 auto;color:var(--wb-color-text-secondary,#5f6368);font-size:10px;white-space:nowrap}.wbs-model-rate-limit-summary-meta{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px;font-size:11px;line-height:1.4;color:var(--wb-color-text-secondary,#5f6368)}.wbs-model-rate-limit-summary-meta .wbs-model-rate-limit-reset-label{white-space:nowrap}.wbs-model-rate-limit-summary-meta .wbs-model-rate-limit-reset{margin-left:auto;min-width:0;font-weight:650;color:var(--wb-color-text-primary,#1f1f1f);font-variant-numeric:tabular-nums;white-space:nowrap}',
+    '.wbs-status-popover.is-rate-limit{width:420px;max-width:calc(100vw - 16px);overflow-x:auto}.wbs-status-popover.is-rate-limit-summary{width:340px;max-width:calc(100vw - 16px);overflow-x:auto}.wbs-model-rate-limit-detail,.wbs-model-rate-limit-summary-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:9px}.wbs-model-rate-limit-summary-row{min-height:40px;margin-top:4px;padding:5px 8px;border:1px solid var(--wb-border-subtle,rgba(20,24,32,.1));border-radius:8px;background:color-mix(in srgb,var(--wb-bg-secondary,#f6f7f8) 72%,transparent)}.wbs-limit-ring{display:block;width:36px;height:36px;flex:0 0 36px}.wbs-limit-ring-track{fill:none;stroke:var(--wb-bg-tertiary,#e8e8eb);stroke-width:3.5}.wbs-limit-ring-arc{fill:none;stroke:var(--wb-button-primary-bg,var(--wbs-credit-theme-color,var(--wbs-primary)));stroke-width:3.5;stroke-linecap:round}.wbs-limit-ring-text{fill:var(--wb-color-text-primary,#1f1f1f);font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}.wbs-model-rate-limit-row-info{display:flex;min-width:0}.wbs-model-rate-limit-when{font-size:12px;font-weight:650;color:var(--wb-color-text-primary,#1f1f1f);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}.wbs-limit-kind-tag.is-free{display:inline-flex;align-items:center;flex:0 0 auto;height:18px;padding:0 7px;border-radius:999px;color:#1f7a45;background:rgba(52,168,83,.14);border:1px solid rgba(52,168,83,.22);font-size:10px;line-height:1;font-weight:600;white-space:nowrap}html.cb-dark .wbs-limit-kind-tag.is-free:not(:where([data-wbs-appearance="light"] *,.wbs-panel-light *)),html[data-theme="dark"] .wbs-limit-kind-tag.is-free:not(:where([data-wbs-appearance="light"] *,.wbs-panel-light *)){color:#7ad39a;background:rgba(52,168,83,.2);border-color:rgba(52,168,83,.3)}.wbs-model-rate-limit-detail b{white-space:nowrap;overflow-wrap:normal}.wbs-model-rate-limit-detail .wbs-model-rate-limit-model{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wbs-model-rate-limit-account-group{padding:6px 0 2px;border-top:1px solid var(--wb-border-subtle,rgba(20,24,32,.1))}.wbs-model-rate-limit-account-group:first-of-type{padding-top:0;border-top:0}.wbs-model-rate-limit-account-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 2px 2px}.wbs-model-rate-limit-account-head strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}.wbs-model-rate-limit-account-head span{flex:0 0 auto;color:var(--wb-icon-tertiary,#7c818b);font-size:10px;white-space:nowrap}.wbs-model-rate-limit-summary-head{display:flex;align-items:center;gap:5px;min-width:0}.wbs-model-rate-limit-summary-head .wbs-model-rate-limit-model{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:650;text-align:left}',
     ':is(html.cb-dark,html[data-theme="dark"],body[data-vscode-theme-name*="dark" i]) .wbs-model-rate-limit:hover,:is(html.cb-dark,html[data-theme="dark"],body[data-vscode-theme-name*="dark" i]) .wbs-model-rate-limit[aria-expanded="true"]{background:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 3px 10px rgba(0,0,0,.12)}',
     '.wbs-ck.pending{color:var(--wb-icon-tertiary,#999)}',
     '.wbs-ck.fail{color:#f53f3f}',

@@ -241,7 +241,12 @@ const { extractCreditSegments, sortCreditSegments, mergeCreditSegments, parseEnt
 const { buildCreditResourceBody } = require('./credit-resource-queries.js');
 const { fetchUsageSinceAnchor, startOfLocalDay } = require('./credit-request-usage.js');
 const { createCreditHistorySync, historyRange, rangeFromDates } = require('./credit-history-sync.js');
-const { createCreditUsageStore } = require('./credit-usage-store.js');
+const {
+  createCreditUsageStore,
+  FREE_QUOTA_LIMIT_MODEL_ID,
+  FREE_QUOTA_LIMIT_NAME,
+  RATE_LIMIT_SCOPE_FREE,
+} = require('./credit-usage-store.js');
 const { mergeCreditDaily, attributeCreditsToSessions, buildSessionDirectory, buildSpaceArchive } = require('./usage-insights.js');
 const { getUsageExportPack } = require('./usage-export-pack.js');
 const { createModelIconService } = require('./model-icons.js');
@@ -7839,7 +7844,19 @@ let mainFrameNavigationSerial = 0;
 const automationEventKeys = new Set();
 let pendingAutomationAccountSwitch = null;
 function cdpSend() { return Promise.reject(new Error('独立应用模式不连接宿主调试端口')); }
-function notifyAccountsUpdated() { return Promise.resolve(); }
+// 账号快照与限流状态在守护进程侧变化时递增修订号并即时唤醒长轮询。
+// 四产品统一为独立应用后不连接宿主 CDP，不能再靠页面内 window 事件跨进程通知。
+let accountsRevision = 1;
+const accountsWatchWaiters = new Set();
+function notifyAccountsUpdated() {
+  accountsRevision += 1;
+  const waiters = Array.from(accountsWatchWaiters);
+  accountsWatchWaiters.clear();
+  for (const wake of waiters) {
+    try { wake(); } catch (_) {}
+  }
+  return Promise.resolve();
+}
 function reloadIdeWorkbenchWindows() { return 0; }
 
 /* ================= 自定义头像光栅化 =================
@@ -19671,8 +19688,8 @@ const MODEL_QUOTA_PROGRESS_BATCH_SIZE = 20;
 const MODEL_QUOTA_LOW_PERCENT = 20;
 const MODEL_QUOTA_TIMEOUT_MS = 8000;
 // 模型目录按账号缓存：个人版与企业版拿到的额度行和倍率不同，不能跨账号复用。
-let modelQuotaCatalogCache = { at: 0, retryAt: 0, key: '', lines: [], models: [] };
-let modelQuotaCatalogPending = null;
+const modelQuotaCatalogCache = new Map();
+const modelQuotaCatalogPending = new Map();
 const modelQuotaProgressCache = new Map();
 const modelQuotaProgressPending = new Map();
 
@@ -19991,21 +20008,30 @@ function normalizeModelQuotaRecord(record) {
   const model = String(record.model || '').trim();
   if (!model) return null;
   const percent = Number(record.percent);
-  if (!Number.isFinite(percent) || percent < 0) return null;
-  const usedPercent = Math.min(100, Math.max(0, Math.floor(percent)));
-  const remainPercent = 100 - usedPercent;
+  const rawStatus = String(record.status || '').trim();
+  const statusKey = rawStatus.toLowerCase();
+  // 5.14.2 官方进度状态为 normal / exhausted / pending_auth / authorized：
+  // exhausted 与 pending_auth 都表示免费额度已耗尽（percent 可能未满 100），
+  // authorized 表示已授权可用且 percent 可以缺失，不能因缺 percent 丢弃整条记录。
+  const exhaustedStatus = statusKey === 'exhausted' || statusKey === 'pending_auth' || statusKey === 'creditusing';
+  const authorizedStatus = statusKey === 'authorized';
+  const hasPercent = Number.isFinite(percent) && percent >= 0;
+  if (!hasPercent && !exhaustedStatus && !authorizedStatus) return null;
+  const usedPercent = hasPercent ? Math.min(100, Math.max(0, Math.floor(percent))) : (authorizedStatus ? 0 : 100);
+  const remainPercent = exhaustedStatus ? 0 : (hasPercent ? 100 - usedPercent : 100);
   const rawReset = record.reset_at === undefined ? record.resetAt : record.reset_at;
   const resetSeconds = Number(rawReset);
-  const rawStatus = String(record.status || '').trim();
   const shared = Array.isArray(record.shared_models) ? record.shared_models
     : Array.isArray(record.sharedModels) ? record.sharedModels : [];
   return {
     models: [model, ...shared.map((value) => String(value || '').trim()).filter(Boolean)],
     remainPercent,
     resetAt: Number.isFinite(resetSeconds) && resetSeconds > 0 ? Math.round(resetSeconds * 1000) : 0,
-    status: rawStatus === 'creditUsing'
+    status: (rawStatus === 'creditUsing' || statusKey === 'pending_auth')
       ? 'creditUsing'
-      : (usedPercent >= 100 ? 'exhausted' : (remainPercent <= MODEL_QUOTA_LOW_PERCENT ? 'low' : 'normal')),
+      : (usedPercent >= 100 || statusKey === 'exhausted'
+        ? 'exhausted'
+        : (remainPercent <= MODEL_QUOTA_LOW_PERCENT ? 'low' : 'normal')),
   };
 }
 
@@ -20018,6 +20044,181 @@ function pickModelQuotaRecord(records, freeId) {
     }
   }
   return null;
+}
+
+// 免费额度是账号级共享额度：官方进度耗尽或免费行撞 6004 时，落一条 scope=free 的
+// 独立限流记录，与模型维度 429 记录并存；官方恢复后清除，解封时间到或超时自动兜底过期。
+function freeQuotaExhaustedProgress(records, now) {
+  for (const record of records || []) {
+    if (!record) continue;
+    const resetAt = Number(record.resetAt) || 0;
+    if (resetAt > 0 && resetAt <= now) continue;
+    // creditUsing / exhausted / pending_auth 都表示官方「免费额度已用完」，同样触发账号级限流记录。
+    if (record.status === 'exhausted' || record.status === 'pending_auth' ||
+        record.status === 'creditUsing' || record.status === 'creditusing' ||
+        (Number.isFinite(record.remainPercent) && record.remainPercent <= 0)) return record;
+  }
+  return null;
+}
+
+// 官方目录里有免费行的展示名（如 hy4.1-flash → Hy4.1 flash），限流记录要写清楚是哪个模型，
+// 不能只留「免费额度」四个字；目录缺失时退回模型 ID。
+function freeQuotaModelLabel(uid, models) {
+  const cache = modelQuotaCatalogCache.get(uid) || null;
+  const lines = (cache && cache.lines) || [];
+  const catalogModels = (cache && cache.models) || [];
+  const names = [];
+  for (const raw of (Array.isArray(models) ? models : [])) {
+    const id = String(raw || '').trim();
+    if (!id) continue;
+    const key = modelQuotaMatchKey(id);
+    let label = '';
+    for (const line of lines) {
+      if (modelQuotaMatchKey(line && line.freeId) === key || modelQuotaMatchKey(line && line.paidId) === key) {
+        label = String((line && line.displayName) || '').trim() || id;
+        break;
+      }
+    }
+    if (!label) {
+      for (const model of catalogModels) {
+        if (!model) continue;
+        const aliases = Array.isArray(model.aliases) ? model.aliases : [];
+        if (modelQuotaMatchKey(model.id) === key || aliases.some((a) => modelQuotaMatchKey(a) === key)) {
+          label = String(model.name || '').trim() || id;
+          break;
+        }
+      }
+    }
+    if (!label) label = id;
+    if (!names.includes(label)) names.push(label);
+  }
+  return names.join('、').slice(0, 256) || FREE_QUOTA_LIMIT_NAME;
+}
+
+async function syncFreeQuotaRateLimitFromProgress(uid, records, now = Date.now()) {
+  if (!uid || !records || !records.length) return;
+  const exhausted = freeQuotaExhaustedProgress(records, now);
+  if (exhausted) {
+    const resetAt = Number(exhausted.resetAt) > now ? Number(exhausted.resetAt) : null;
+    const modelName = freeQuotaModelLabel(uid, exhausted.models);
+    // 只有新增限流或解封时刻/模型标签变化才推账号页刷新，周期复读同一耗尽状态不反复重绘。
+    const existing = await CREDIT_USAGE_STORE.listModelRateLimits([uid], now)
+      .then((all) => ((all && all[uid]) || []).find((record) => record && record.scope === RATE_LIMIT_SCOPE_FREE))
+      .catch(() => null);
+    const changed = !existing || Number(existing.resetAt || 0) !== Number(resetAt || 0) ||
+      String(existing.modelName || '') !== String(modelName || '');
+    await CREDIT_USAGE_STORE.saveModelRateLimit({
+      uid,
+      modelId: FREE_QUOTA_LIMIT_MODEL_ID,
+      modelName,
+      resetAt,
+      observedAt: now,
+      source: 'official-quota',
+      reasonCode: MODEL_QUOTA_EXHAUST_REASON,
+      scope: RATE_LIMIT_SCOPE_FREE,
+    });
+    if (changed) notifyAccountsUpdated();
+    return;
+  }
+  // 6004 现场上报（renderer/IDE 日志）比已缓存的旧进度更新时，不能用旧进度把真实限流抹掉；
+  // 进度接口处于重试态时官方数据不可信，同样不能清除既有记录。
+  try {
+    const cached = modelQuotaProgressCache.get(uid);
+    if (cached && cached.retryAt && cached.retryAt > now) return;
+    const progressAt = (cached && cached.at) || 0;
+    if (progressAt > 0) {
+      const current = await CREDIT_USAGE_STORE.listModelRateLimits([uid], now);
+      const freshError = ((current && current[uid]) || []).some((record) =>
+        record && record.scope === RATE_LIMIT_SCOPE_FREE &&
+        (record.source === 'renderer-error' || record.source === 'ide-log') &&
+        Number(record.observedAt) >= progressAt);
+      if (freshError) return;
+    }
+  } catch (_) {}
+  const removed = await CREDIT_USAGE_STORE.clearModelRateLimit({ uid, scope: RATE_LIMIT_SCOPE_FREE, clearedAt: now });
+  if (removed > 0) notifyAccountsUpdated();
+}
+
+async function modelBelongsToFreeQuota(uid, modelId) {
+  const key = modelQuotaMatchKey(modelId);
+  if (!key || key === modelQuotaMatchKey(FREE_QUOTA_LIMIT_MODEL_ID)) return false;
+  if (!modelQuotaCatalogCache.has(uid)) {
+    try {
+      const token = typeof readAccountBackupToken === 'function' ? readAccountBackupToken(uid).token : '';
+      if (token) await loadModelQuotaCatalog(uid, token);
+    } catch (_) {}
+  }
+  for (const line of ((modelQuotaCatalogCache.get(uid) || {}).lines) || []) {
+    if (line && modelQuotaMatchKey(line.freeId) === key) return true;
+  }
+  const cached = modelQuotaProgressCache.get(uid);
+  for (const record of (cached && cached.records) || []) {
+    for (const name of (record && record.models) || []) {
+      if (modelQuotaMatchKey(name) === key) return true;
+    }
+  }
+  return false;
+}
+
+async function saveFreeQuotaRateLimitFromModel({ uid, modelId, resetAt, observedAt, source, reasonCode }) {
+  if (!uid || reasonCode !== MODEL_QUOTA_EXHAUST_REASON) return false;
+  if (!await modelBelongsToFreeQuota(uid, modelId)) return false;
+  const modelName = freeQuotaModelLabel(uid, [modelId]);
+  const at = Number(observedAt) > 0 ? Number(observedAt) : Date.now();
+  const existing = await CREDIT_USAGE_STORE.listModelRateLimits([uid], at)
+    .then((all) => ((all && all[uid]) || []).find((record) => record && record.scope === RATE_LIMIT_SCOPE_FREE))
+    .catch(() => null);
+  const changed = !existing || Number(existing.resetAt || 0) !== Number(resetAt || 0) ||
+    String(existing.modelName || '') !== modelName;
+  await CREDIT_USAGE_STORE.saveModelRateLimit({
+    uid,
+    modelId: FREE_QUOTA_LIMIT_MODEL_ID,
+    modelName,
+    resetAt,
+    observedAt,
+    source,
+    reasonCode,
+    scope: RATE_LIMIT_SCOPE_FREE,
+  });
+  if (changed) notifyAccountsUpdated();
+  return true;
+}
+
+// 「模型限制」汇总弹窗展示所有账号：官方免费额度进度必须覆盖全部账号，
+// 否则只有打开模型额度页的当前账号才会落 scope=free 记录，其余账号额度耗尽仍然显示 0 个账号。
+const FREE_QUOTA_ACCOUNTS_SYNC_MS = 3 * 60 * 1000;
+let freeQuotaAccountsSyncAt = 0;
+let freeQuotaAccountsSyncPending = null;
+
+function syncFreeQuotaRateLimitForAccounts(uids, now = Date.now()) {
+  if (now - freeQuotaAccountsSyncAt < FREE_QUOTA_ACCOUNTS_SYNC_MS) return Promise.resolve();
+  if (freeQuotaAccountsSyncPending) return freeQuotaAccountsSyncPending;
+  freeQuotaAccountsSyncAt = now;
+  const accountUids = Array.from(new Set((Array.isArray(uids) ? uids : [])
+    .map((uid) => String(uid || '').trim()).filter(Boolean)));
+  const task = (async () => {
+    // 串行执行：减少官方接口并发，模型目录与进度缓存本身也按账号隔离。
+    for (const uid of accountUids) {
+      try {
+        if (typeof isTokenRejected === 'function' && isTokenRejected(uid)) continue;
+        let token = '';
+        try { token = readAccountBackupToken(uid).token; } catch (_) {}
+        if (!token) continue;
+        const catalog = await loadModelQuotaCatalog(uid, token);
+        const freeIds = ((catalog && catalog.lines) || []).map((line) => line && line.freeId).filter(Boolean);
+        if (!freeIds.length) continue;
+        let progressToken = token;
+        try { progressToken = readAccountBackupToken(uid).token || token; } catch (_) {}
+        const records = await loadModelQuotaProgress(uid, progressToken, freeIds).catch(() => null);
+        if (!records) continue;
+        await syncFreeQuotaRateLimitFromProgress(uid, records, Date.now());
+      } catch (error) {
+        log(`[model-rate-limit] 账号免费额度同步失败: ${uid.slice(0, 8)} ${String(error && error.message || error).slice(0, 120)}`);
+      }
+    }
+  })().finally(() => { freeQuotaAccountsSyncPending = null; });
+  freeQuotaAccountsSyncPending = task;
+  return task;
 }
 
 async function fetchModelQuotaCatalog(token) {
@@ -20061,33 +20262,31 @@ async function fetchModelQuotaCatalog(token) {
 
 async function loadModelQuotaCatalog(uid, token) {
   const now = Date.now();
-  const cache = modelQuotaCatalogCache;
-  const keep = { lines: cache.key === uid ? cache.lines || [] : [], models: cache.key === uid ? cache.models || [] : [] };
-  if (cache.key === uid && cache.at && now - cache.at < MODEL_QUOTA_CATALOG_TTL_MS) return { lines: cache.lines || [], models: cache.models || [] };
-  if (cache.key === uid && cache.retryAt && now < cache.retryAt) return keep;
-  if (modelQuotaCatalogPending && modelQuotaCatalogPending.key === uid) return modelQuotaCatalogPending.task.catch(() => keep);
+  const cache = modelQuotaCatalogCache.get(uid) || { at: 0, retryAt: 0, lines: [], models: [] };
+  const keep = { lines: cache.lines || [], models: cache.models || [] };
+  if (cache.at && now - cache.at < MODEL_QUOTA_CATALOG_TTL_MS) return keep;
+  if (cache.retryAt && now < cache.retryAt) return keep;
+  const pending = modelQuotaCatalogPending.get(uid);
+  if (pending) return pending.catch(() => keep);
   // 401/403（token 被注销或网关拒绝）先走一次与账号查询同源的强制续期重试，不能只记日志
   // 后把空目录缓存 60 秒——否则额度悬浮/免费额度一直读不到（issue #117）。
   const fetchTask = typeof withAccountAuthRetry === 'function'
     ? withAccountAuthRetry(uid, token, (currentToken) => fetchModelQuotaCatalog(currentToken))
     : fetchModelQuotaCatalog(token);
   const task = fetchTask.then((catalog) => {
-    modelQuotaCatalogCache = { at: Date.now(), retryAt: 0, key: uid, lines: catalog.lines, models: catalog.models };
+    modelQuotaCatalogCache.set(uid, { at: Date.now(), retryAt: 0, lines: catalog.lines, models: catalog.models });
     return catalog;
   }).catch((error) => {
     log(`[quota] 模型目录读取失败: ${error.message}`);
-    modelQuotaCatalogCache = {
-      at: cache.key === uid ? cache.at : 0,
+    modelQuotaCatalogCache.set(uid, {
+      at: cache.at || 0,
       retryAt: Date.now() + MODEL_QUOTA_RETRY_TTL_MS,
-      key: uid,
       lines: keep.lines,
       models: keep.models,
-    };
+    });
     throw error;
-  }).finally(() => {
-    if (modelQuotaCatalogPending && modelQuotaCatalogPending.key === uid) modelQuotaCatalogPending = null;
-  });
-  modelQuotaCatalogPending = { key: uid, task };
+  }).finally(() => { modelQuotaCatalogPending.delete(uid); });
+  modelQuotaCatalogPending.set(uid, task);
   return task;
 }
 
@@ -20421,6 +20620,13 @@ async function resolveModelQuotaForCurrentAccount() {
     }
   } catch (_) {}
   const records = freeIds.length ? await loadModelQuotaProgress(uid, progressToken, freeIds).catch(() => []) : [];
+  // 官方免费额度进度耗尽/恢复同步成账号级限流记录，面板「模型限制」弹窗据此显示
+  // 「免费额度限流」标签；只读官方数据，接口失败时保留既有记录不误清。
+  try {
+    await syncFreeQuotaRateLimitFromProgress(uid, records, now);
+  } catch (error) {
+    log(`[model-rate-limit] 免费额度限流同步失败: ${String(error && error.message || error).slice(0, 160)}`);
+  }
   const day = todayStr();
   const limits = await CREDIT_USAGE_STORE.listModelRateLimits([uid])
     .then((all) => (all && all[uid]) || [])
@@ -23309,6 +23515,7 @@ function handleApi(req, res) {
             source: String(body && body.source || 'renderer-error').slice(0, 80),
             reasonCode,
           });
+          notifyAccountsUpdated();
         }
         if (reasonCode === MODEL_QUOTA_EXHAUST_REASON) {
           // 撞到今日用量上限就当场反推额度并落库：账单此刻最完整，也免得必须切过去
@@ -23319,6 +23526,15 @@ function handleApi(req, res) {
             await saveModelQuotaEstimateForLimit({ uid, modelId, observedAt, resetAt });
           } catch (error) {
             log('[quota] 上报时反推额度失败: ' + String(error && error.message || error).slice(0, 160));
+          }
+          // 免费行撞 6004 也落一条账号级免费额度限流记录，与模型维度记录并存；
+          // 判断只认官方免费行目录/进度，失败不影响模型限流记录本身。
+          try {
+            await saveFreeQuotaRateLimitFromModel({
+              uid, modelId, resetAt, observedAt, source: 'renderer-error', reasonCode,
+            });
+          } catch (error) {
+            log('[model-rate-limit] 免费额度限流记录失败: ' + String(error && error.message || error).slice(0, 160));
           }
         }
         return json(res, 200, duplicateElsewhere
@@ -23634,8 +23850,44 @@ function handleApi(req, res) {
     });
   }
 
+  // 账号状态长轮询：模型限流、免费额度限流或账号状态变化时由 notifyAccountsUpdated 即时唤醒，
+  // 无变化最长挂起 25 秒。since 为空只回当前修订号，客户端从该修订号开始等待。
+  if (req.method === 'GET' && p === '/api/accounts/watch') {
+    const since = String(url.searchParams.get('since') || '');
+    const requested = Number(url.searchParams.get('timeout'));
+    const timeoutMs = Number.isFinite(requested) && requested > 0 ? Math.max(1000, Math.min(requested, 30000)) : 25000;
+    let stopped = false, finished = false, timer = null;
+    const cleanup = () => {
+      if (timer) { clearTimeout(timer); timer = null; }
+      accountsWatchWaiters.delete(onNotify);
+    };
+    const finish = (changed) => {
+      if (finished || stopped || res.writableEnded || res.destroyed) return;
+      finished = true;
+      cleanup();
+      json(res, 200, { ok: true, changed: !!changed, revision: String(accountsRevision) });
+    };
+    function onNotify() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      finish(true);
+    }
+    if (since && since !== String(accountsRevision)) return finish(true);
+    res.on('close', () => { stopped = true; cleanup(); });
+    if (!since) return finish(false);
+    accountsWatchWaiters.add(onNotify);
+    timer = setTimeout(() => finish(false), timeoutMs);
+    if (timer.unref) timer.unref();
+    return;
+  }
+
   if (req.method === 'GET' && p === '/api/accounts') {
+    // 在触发后台免费额度同步与异步读库之前记录修订号，期间产生的通知必定大于快照修订号，长轮询不会漏推。
+    const snapshotAccountsRevision = accountsRevision;
     const accounts = listAccountsWithRuntimeTokenCache();
+    // 后台按账号节流同步官方免费额度进度，不阻塞本次响应；新增或解除限流通过 notifyAccountsUpdated 即时推送。
+    syncFreeQuotaRateLimitForAccounts(accounts.map((a) => a.uid), Date.now()).catch((error) => {
+      log('[model-rate-limit] 全账号免费额度同步失败: ' + String(error && error.message || error).slice(0, 160));
+    });
     const tokenRefresh = readTokenRefreshSettings(sharedDataDir());
     const checkinAutomationEnabled = readCurrentAutomations().some(task => task.enabled && stepsContainCheckin(task.steps));
     const sharedPoolEnabled = !!(PROFILE.capabilities && PROFILE.capabilities.sharedPool) && readSharedSessionPool(DATA_DIR).enabled;
@@ -23680,11 +23932,11 @@ function handleApi(req, res) {
             const withUsage = withLimits.map((account) => summaries[account.uid]
               ? Object.assign({}, account, { todayUsage: summaries[account.uid] })
               : account);
-            return json(res, 200, { ok: true, checkinAutomationEnabled, sharedPoolEnabled, current: currentAccount(), primaryUid: primaryAccountStore.get(), accountOrder: getAccountOrder(DATA_DIR), accounts: withUsage, tokenRefresh, tokenKeepalive: accountTokenKeepaliveState });
+            return json(res, 200, { ok: true, checkinAutomationEnabled, sharedPoolEnabled, current: currentAccount(), primaryUid: primaryAccountStore.get(), accountOrder: getAccountOrder(DATA_DIR), accounts: withUsage, tokenRefresh, tokenKeepalive: accountTokenKeepaliveState, accountsRevision: snapshotAccountsRevision });
           })
           .catch((error) => {
             log('[credits-usage] 读取本地今日用量失败: ' + error.message);
-            return json(res, 200, { ok: true, checkinAutomationEnabled, sharedPoolEnabled, current: currentAccount(), primaryUid: primaryAccountStore.get(), accountOrder: getAccountOrder(DATA_DIR), accounts: withLimits, tokenRefresh, tokenKeepalive: accountTokenKeepaliveState });
+            return json(res, 200, { ok: true, checkinAutomationEnabled, sharedPoolEnabled, current: currentAccount(), primaryUid: primaryAccountStore.get(), accountOrder: getAccountOrder(DATA_DIR), accounts: withLimits, tokenRefresh, tokenKeepalive: accountTokenKeepaliveState, accountsRevision: snapshotAccountsRevision });
           });
         });
       });
@@ -28861,6 +29113,20 @@ async function handleIdeRateLimitEvent(event) {
       await saveModelQuotaEstimateForLimit({ uid, modelId, observedAt, resetAt: event.resetAt, now: Date.now() });
     } catch (error) {
       log('[quota] IDE 日志上报反推额度失败: ' + String(error && error.message || error).slice(0, 160));
+    }
+  }
+  // 免费行撞 6004 同步落账号级免费额度限流记录，与 renderer 路径同源。
+  if (typeof saveFreeQuotaRateLimitFromModel === 'function') {
+    try {
+      await saveFreeQuotaRateLimitFromModel({
+        uid, modelId,
+        resetAt: Number.isFinite(event.resetAt) ? event.resetAt : null,
+        observedAt,
+        source: 'ide-log',
+        reasonCode: RATE_LIMIT_REASON_CODE,
+      });
+    } catch (error) {
+      log('[model-rate-limit] IDE 免费额度限流记录失败: ' + String(error && error.message || error).slice(0, 160));
     }
   }
   notifyAccountsUpdated();
