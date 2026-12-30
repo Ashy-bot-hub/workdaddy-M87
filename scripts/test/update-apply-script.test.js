@@ -91,7 +91,7 @@ function readAttempts(logPath, attemptId) {
 }
 
 test('能力标记、参数与互斥校验保持旧调用兼容', () => {
-  assert.match(apply, /^\$WbsApplyCapabilities = 'deltaPatch,recoverOnly,receiptBeforeRestart'$/m);
+  assert.match(apply, /^\$WbsApplyCapabilities = 'deltaPatch,recoverOnly,receiptBeforeRestart'$/m); assert.doesNotMatch(apply, /(^|\n)\s*Expand-Archive\s/m, '解包不得调用 Expand-Archive（旧版 .NET 缺少三参 ExtractToDirectory 重载）');
   assert.ok(apply.indexOf('$WbsApplyCapabilities') > apply.indexOf('\n)\n'), '能力标记必须在 param 块之后');
   assert.match(apply, /\[Parameter\(Mandatory = \$false\)\]\[Alias\('SrcZip'\)\]\[string\]\$SrcPackage = ''/);
   for (const token of ['[switch]$DeltaPatch', "[string]$DeltaFromVersion = ''", '[switch]$RecoverOnly', '[switch]$RuntimePatch']) {
@@ -245,7 +245,7 @@ test('真实 PowerShell：安装根归属与 WorkBuddy-app.exe 实体进程隔�
   assert.equal(r.cnByAi, false, '不得把国内版安装根的 WorkBuddy-app.exe 判给 AI 版');
   assert.equal(r.aiByCn, false, '不得把 AI 版安装根的 WorkBuddy-app.exe 判给国内版');
   assert.equal(r.bareShared, false, '无独占文件证据的共用实体名不得误杀');
-  assert.equal(r.installRoot.toLowerCase(), cnRoot.toLowerCase());
+  assert.equal(fs.realpathSync.native(r.installRoot).toLowerCase(), fs.realpathSync.native(cnRoot).toLowerCase());
 });
 
 test('真实 PowerShell：增量预检拒绝重复、越界、双向清单、sha256 与受保护 removed', (t) => {
@@ -298,7 +298,7 @@ test('真实 PowerShell：增量预检拒绝重复、越界、双向清单、sha
     '$script:DeltaMaxTotalBytes = [int64]209715200',
     extractPsFunction(apply, 'Test-ApplySafeScriptRelativePath'),
     extractPsFunction(apply, 'Test-ApplyProtectedRemovedPath'),
-    extractPsFunction(apply, 'Get-ApplyZipEntrySha256'),
+    extractPsFunction(apply, 'Get-ApplyZipEntrySha256'), extractPsFunction(apply, 'Expand-ApplyZipArchive'),
     extractPsFunction(apply, 'Test-DeltaPatchPackage'),
     'Add-Type -AssemblyName System.IO.Compression',
     'Add-Type -AssemblyName System.IO.Compression.FileSystem',
