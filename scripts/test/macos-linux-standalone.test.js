@@ -106,6 +106,13 @@ test('macOS 与 Linux 独立应用优先启动原生窗口壳 缺失或失败时
     assert.ok(deb.includes('native-shell/build.sh') && deb.includes('COMMON_SCRIPTS/workdaddy-shell'), 'Linux 打包需编译原生窗口壳');
     const workflow = fs.readFileSync(path.join(ROOT, '..', '.github', 'workflows', 'release-windows.yml'), 'utf8');
     assert.ok(workflow.includes('libgtk-3-dev') && workflow.includes('libwebkit2gtk-4.1-dev'), 'Linux 构建需安装 GTK/WebKit 开发包');
+    assert.match(deb, /SHELL_RECOMMENDS="libgtk-3-0"/, '原生壳运行库只能声明为 Recommends，缺库时回退浏览器窗口');
+    assert.doesNotMatch(deb, /SHELL_RUNTIME_DEPS/, '原生壳运行库不能写成 Depends，否则 dpkg -i 覆盖更新会因缺库失败');
+    assert.match(deb, /Recommends: \$SHELL_RECOMMENDS/, 'deb control 必须写入 Recommends 字段');
+    assert.match(workflow, /apt-get install -y -qq "\$PWD\/artifacts\/WorkDaddy-CN_\$\{VERSION\}_amd64\.deb"/, 'Linux 冒烟必须走 apt 安装本地 deb 解析依赖');
+    const linuxApply = read('apply-update-linux.sh');
+    assert.match(linuxApply, /DEBIAN_FRONTEND=noninteractive "\$apt_bin" install -y "\$stage\/package\.deb"/, 'Linux 自动更新需优先 apt 安装以补齐依赖');
+    assert.match(linuxApply, /"\$dpkg_bin" -i "\$stage\/package\.deb"/, 'apt 不可用或失败时需回退 dpkg 覆盖安装');
     assert.ok((workflow.match(/Setup Go for native shell/g) || []).length >= 2, 'macOS 与 Linux 构建任务需安装 Go');
   } finally {
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {}

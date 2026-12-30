@@ -102,6 +102,12 @@ test('macOS DMG 创建对 hdiutil Resource busy 抖动做有限重试', () => {
   assert.doesNotMatch(mac, /^hdiutil create /m, '不能保留无重试的裸 hdiutil create');
 });
 
+test('macOS DMG 校验卸载失败不阻断发布', () => {
+  assert.match(workflow, /detach_dmg\(\) \{/, '校验步骤必须集中封装 DMG 卸载');
+  assert.match(workflow, /hdiutil detach -force "\$target" >\/dev\/null 2>&1 && return 0/, '普通卸载失败后要强制卸载');
+  assert.match(workflow, /忽略清理失败继续校验/, '重试仍失败时不能把已通过的校验判成失败');
+});
+
 test('发布后核对 Release 资产数量与名单', () => {
   assert.match(workflow, /Verify published release assets/);
   assert.match(workflow, /expectedReleaseAssetCounts/, '资产总数必须集中由 expectedReleaseAssetCounts 给出');
