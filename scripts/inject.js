@@ -5020,6 +5020,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '已清理 {n} 个旧备份 释放 {size}': 'Cleaned {n} old backups, freed {size}',
     '已清理 {n} 个临时项目 释放 {size}': 'Cleaned {n} temporary items, freed {size}',
     '上次清理 {time} 释放 {size}': 'Last cleaned {time}, freed {size}',
+    // —— 安装备份清理（仅 Windows 非便携安装版，严格白名单与活跃回滚点保留）——
+    '安装备份': 'Install backups',
+    '安装备份 {n}': 'Install backup {n}',
+    ' 保留活跃回滚点 {n} 个': ' Keeps {n} active rollback points',
+    ' 失败 {n} 个': ' {n} failed',
+    '清理安装备份': 'Clean install backups',
+    '没有可清理的安装备份': 'No install backups to clean',
+    '清理安装备份失败 请重试': 'Could not clean install backups. Try again.',
+    '仅清理本产品的旧安装回滚点 活跃回滚点和其它产品的备份会保留': 'Cleans only old install rollback points of this product. Active rollback points and backups of other products are kept.',
+    '已清理 {n} 个安装备份 释放 {size}': 'Cleaned {n} install backups, freed {size}',
     ' 跳过 {n} 个': ', skipped {n}',
     ' 保留 {m} 份待恢复备份': ', kept {m} recovery backup(s)',
     '统计失败 请重新刷新': 'Could not calculate. Refresh again.',
@@ -37575,6 +37585,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
                 '<button type="button" class="wbs-storage-retry" id="wbs-storage-row-backups-retry" style="display:none">重试</button>' +
                 '<button type="button" class="wbs-modal-btn wbs-storage-clean" id="wbs-storage-row-backups-clean" disabled>清理</button>' +
               '</li>' +
+              '<li class="wbs-storage-row" id="wbs-storage-row-setup-backup" style="display:none">' +
+                '<span class="wbs-storage-ico wbs-ico-backups">' + storageIcons.backups + '</span>' +
+                '<span class="wbs-storage-row-main"><span class="wbs-storage-row-name">安装备份</span>' +
+                '<span class="wbs-storage-row-sub" id="wbs-storage-row-setup-backup-sub"></span></span>' +
+                '<span class="wbs-storage-row-size" id="wbs-storage-row-setup-backup-val">计算中</span>' +
+                '<button type="button" class="wbs-modal-btn wbs-storage-clean" id="wbs-storage-row-setup-backup-clean" disabled>清理</button>' +
+              '</li>' +
               '<li class="wbs-storage-row" id="wbs-storage-client-data">' +
                 '<span class="wbs-storage-ico wbs-ico-client">' + storageIcons.client + '</span>' +
                 '<span class="wbs-storage-row-main"><span class="wbs-storage-row-name">客户端数据</span>' +
@@ -37884,6 +37901,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       var clientVal = card.querySelector('#wbs-storage-client-val');
       var clientRetry = card.querySelector('#wbs-storage-client-retry');
       var gotoBtn = card.querySelector('#wbs-storage-goto-sessions');
+      var setupBackupRow = card.querySelector('#wbs-storage-row-setup-backup');
+      var setupBackupSub = card.querySelector('#wbs-storage-row-setup-backup-sub');
+      var setupBackupVal = card.querySelector('#wbs-storage-row-setup-backup-val');
+      var setupBackupClean = card.querySelector('#wbs-storage-row-setup-backup-clean');
       var pollTimer = null;
       var autoTimer = null;
       var refreshBusy = false;
@@ -38131,6 +38152,36 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         if (r.clean) r.clean.disabled = false;
         showRetry(r.retry, false);
       }
+      // 安装备份行只在后台确认支持时显示，展示总量、可清理体积与活跃回滚点保留数量
+      function renderSetupBackupRow() {
+        if (!setupBackupRow) return;
+        var categories = lastData && lastData.categories || null;
+        var data = categories && categories.setupBackup;
+        if (!data || data.supported !== true) {
+          setupBackupRow.style.display = 'none';
+          if (setupBackupClean) setupBackupClean.disabled = true;
+          return;
+        }
+        setupBackupRow.style.display = '';
+        if (calculating || (data.scanning && !data.updatedAt)) {
+          setText(setupBackupVal, wbsCleanupTr('计算中'));
+          setText(setupBackupSub, '');
+          if (setupBackupClean) setupBackupClean.disabled = true;
+          return;
+        }
+        if (data.error && !data.updatedAt) {
+          setText(setupBackupVal, wbsCleanupTr('统计失败'));
+          setText(setupBackupSub, '');
+          if (setupBackupClean) setupBackupClean.disabled = true;
+          return;
+        }
+        setText(setupBackupVal, size(data.bytes));
+        var line = wbsCleanupTr('可清理 ' + size(data.cleanableBytes) + ' 共 ' + (Number(data.cleanableCount) || 0) + ' 项');
+        line += wbsCleanupTr(' 保留活跃回滚点 ' + (Number(data.activeCount) || 0) + ' 个');
+        line += lastResultText(data.lastResult);
+        setText(setupBackupSub, line);
+        if (setupBackupClean) setupBackupClean.disabled = false;
+      }
       function renderRows() {
         var categories = lastData && lastData.categories || null;
         CLEAN_ROWS.forEach(function (row) {
@@ -38146,6 +38197,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           var data = categories[row.category];
           renderCategoryRow(row, data, row.kind === 'temp' && !!data && data.supported === false);
         });
+        renderSetupBackupRow();
       }
       function renderRowsFailure() {
         CLEAN_ROWS.forEach(function (row) {
@@ -38164,7 +38216,75 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           if (r.clean) r.clean.disabled = true;
           showRetry(r.retry, true);
         });
+        renderSetupBackupRow();
       }
+      // 安装备份两步确认：先取不含路径与目录名的预览，确认后再执行清理
+      function openSetupBackupConfirm(button) {
+        if (!button || button.disabled) return;
+        var endpoint = '/api/storage/setup-backup/cleanup';
+        var original = (button.textContent || '').trim() || wbsCleanupTr('清理');
+        button.disabled = true;
+        button.textContent = wbsCleanupTr('核对中');
+        api(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ preview: true }) }).then(function (result) {
+          button.textContent = original;
+          var items = Array.isArray(result && result.items) ? result.items : [];
+          var count = Number(result && result.cleanableCount) || 0;
+          var bytes = Number(result && result.cleanableBytes) || 0;
+          if (!count && !bytes) {
+            button.disabled = false;
+            toast(wbsCleanupTr('没有可清理的安装备份'), false, root);
+            return;
+          }
+          var shown = items.slice(0, 100);
+          var list = shown.map(function (item, index) {
+            var modified = wbsFormatListTime(item && item.modifiedAt);
+            return {
+              title: wbsCleanupTr('安装备份 ' + (index + 1)),
+              sub: entrySize(item && item.bytes || 0) + (modified ? ' ' + wbsCleanupTr('修改于') + ' ' + modified : ''),
+            };
+          });
+          var lines = [
+            wbsCleanupTr('仅清理本产品的旧安装回滚点 活跃回滚点和其它产品的备份会保留'),
+            wbsCleanupTr('本次可清理 ' + count + ' 项 共 ' + size(bytes)),
+            wbsCleanupTr(' 保留活跃回滚点 ' + (Number(result && result.activeCount) || 0) + ' 个'),
+          ];
+          wbsConfirm({
+            title: wbsCleanupTr('清理安装备份'),
+            lines: lines,
+            list: list,
+            listMore: count > shown.length ? wbsCleanupTr('仅列出前 ' + shown.length + ' 个 共 ' + count + ' 个') : '',
+            okText: wbsCleanupTr('清理'),
+            onCancel: function () { button.disabled = false; button.textContent = original; },
+            onConfirm: function () {
+              button.disabled = true;
+              button.textContent = wbsCleanupTr('清理中');
+              return api(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: true }) }).then(function (done) {
+                var removed = Number(done && done.removed) || 0;
+                var freed = size(done && done.removedBytes);
+                var skipped = Number(done && done.skipped) || 0;
+                var suffix = skipped > 0 ? ' 跳过 ' + skipped + ' 个' : '';
+                var failed = Number(done && done.failed) || 0;
+                if (failed > 0) suffix += ' 失败 ' + failed + ' 个';
+                toast(wbsCleanupTr('已清理 ' + removed + ' 个安装备份 释放 ' + freed + suffix), false, root);
+                button.disabled = false;
+                button.textContent = original;
+                load(true);
+              }).catch(function (error) {
+                button.disabled = false;
+                button.textContent = original;
+                toast((error && error.message) || wbsCleanupTr('清理安装备份失败 请重试'), true, root);
+              });
+            },
+          });
+        }).catch(function (error) {
+          button.disabled = false;
+          button.textContent = original;
+          toast((error && error.message) || wbsCleanupTr('清理安装备份失败 请重试'), true, root);
+        });
+      }
+      if (setupBackupClean) setupBackupClean.addEventListener('click', function () {
+        openSetupBackupConfirm(setupBackupClean);
+      });
       // 三行清理与重试按钮在卡内直接绑定 openStorageConfirm 不再弹出管理弹窗
       function openStorageConfirm(kind, button) {
         if (!button || button.disabled) return;

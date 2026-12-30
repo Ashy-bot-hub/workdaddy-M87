@@ -617,6 +617,7 @@ const storageUsage = createStorageUsageService({
   profile: PROFILE,
   platform: process.platform,
   sharedDataDir: () => sharedDataDir(),
+  ...(SETUP_BACKUP_APP_DIR_WIN ? { appDir: SETUP_BACKUP_APP_DIR_WIN, activeBackupDir: SETUP_BACKUP_ACTIVE_DIR_WIN } : {}),
 });
 // 启动后后台预热存储统计缓存，用户打开电脑页与点击清理核对时直接命中缓存毫秒返回。
 try {
@@ -1126,6 +1127,7 @@ const USAGE_ROUTE_FEATURES = Object.freeze({
   'POST api/storage/logs/cleanup': 'storage_cleanup',
   'POST api/storage/backups/cleanup': 'storage_cleanup',
   'POST api/storage/client-temp/cleanup': 'storage_cleanup',
+  'POST api/storage/setup-backup/cleanup': 'storage_cleanup',
   'POST api/update-apply': 'update_install',
   'POST api/update-install': 'update_install',
   'POST api/sleep-mode': 'sleep_mode',
@@ -23317,7 +23319,7 @@ function handleApi(req, res) {
     try {
       const refresh = url.searchParams.get('refresh') === '1';
       const category = String(url.searchParams.get('category') || '');
-      const refreshable = ['clientTemp', 'logs', 'backups', 'clientData'];
+      const refreshable = ['clientTemp', 'logs', 'backups', 'clientData', 'setupBackup'];
       if (refresh && refreshable.includes(category) && typeof storageUsage.refresh === 'function') {
         // 单项重试：立即重扫指定分类；其余分类在缓存有效期内继续复用。
         storageUsage.refresh(category);
@@ -23382,6 +23384,24 @@ function handleApi(req, res) {
       return Promise.resolve(storageUsage.runClientTempCleanup())
         .then((result) => json(res, 200, { ok: true, ...result }));
     }).catch((error) => json(res, 500, { ok: false, error: error && error.message || '清理临时文件失败 请重试' }));
+  }
+  if (req.method === 'POST' && p === '/api/storage/setup-backup/cleanup') {
+    return readBody(req).then((body) => {
+      if (!body || (body.preview !== true && body.confirm !== true)) {
+        return json(res, 400, { ok: false, error: '清理请求无效' });
+      }
+      if (process.platform !== 'win32' ||
+          (typeof SETUP_BACKUP_APP_DIR_WIN !== 'undefined' && !SETUP_BACKUP_APP_DIR_WIN) ||
+          typeof storageUsage.previewSetupBackupCleanup !== 'function' ||
+          typeof storageUsage.runSetupBackupCleanup !== 'function') {
+        return json(res, 400, { ok: false, error: '当前客户端不支持此清理请求' });
+      }
+      if (body.preview === true) {
+        return json(res, 200, { ok: true, preview: true, ...storageUsage.previewSetupBackupCleanup() });
+      }
+      return Promise.resolve(storageUsage.runSetupBackupCleanup())
+        .then((result) => json(res, 200, { ok: true, ...result }));
+    }).catch((error) => json(res, 500, { ok: false, error: error && error.message || '清理安装备份失败 请重试' }));
   }
 
   if (req.method === 'GET' && p === '/api/client-launch-settings') {
