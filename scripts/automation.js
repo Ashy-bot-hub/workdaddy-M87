@@ -43,7 +43,7 @@ function profileCapabilities(profileId) {
   return (profile && profile.capabilities) || {};
 }
 
-// 自动化能力清单跟随产品能力矩阵：国际版没有签到与成长服务，
+// 自动化能力清单跟随产品能力矩阵：国际版没有成长服务（签到已开放），
 // 不能把无法执行的 op 或状态字段写进协议、能力接口与任务校验。
 function supportsAutomationCapability(id, profileId) {
   if (id === 'account.checkin') return profileCapabilities(profileId).checkin !== false;

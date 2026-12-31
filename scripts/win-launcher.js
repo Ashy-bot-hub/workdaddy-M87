@@ -1138,25 +1138,74 @@ function launchWorkBuddyHost(wb) {
   return state;
 }
 
+// 宿主运行状态：window=有可见主窗口 windowless=只有进程没有可见主窗口 stopped=没有进程。
+// 带 --window 让原生层额外确认存在可见宿主主窗口，区分正常打开的宿主与关窗后残留的无窗口进程。
+function nativeWorkBuddyHostState() {
+  const result = runNativeHelper(['--check-workbuddy', '--window', '--profile', PROFILE.id]);
+  if (result.status === 10) return 'window';
+  if (result.status === 16) return 'windowless';
+  // 11 = 权限不足：按运行中处理，与 nativeWorkBuddyRunning 一致。
+  if (result.status === 11) return 'window';
+  if (result.status !== 0) throw new Error('原生 ' + PROFILE.name + ' 进程检测失败（错误码 ' + result.status + '）');
+  return 'stopped';
+}
+
+// 宿主已有进程但主窗口还没出现时：有界等待窗口出现或进程退出（冷启动时窗口可能晚于进程）。
+// 检测本身失败时按 window 处理，宁可跳过重复启动也不结束无法确认的宿主进程。
+async function waitForNativeWorkBuddyWindow(timeoutMs) {
+  const deadline = Date.now() + Math.max(0, Number(timeoutMs) || 0);
+  for (;;) {
+    let state;
+    try {
+      state = nativeWorkBuddyHostState();
+    } catch (_) {
+      return 'window';
+    }
+    if (state !== 'windowless') return state;
+    if (Date.now() >= deadline) return 'windowless';
+    await sleep(500);
+  }
+}
+
 async function ensureHostClientForStandalone() {
-  let running = false;
+  let state = 'stopped';
   try {
-    running = nativeWorkBuddyRunning();
+    state = nativeWorkBuddyHostState();
   } catch (e) {
     log('检测宿主运行状态失败: ' + (e && e.message || e));
+    state = 'window';
   }
-  if (running) {
-    // 更新/回滚重启后旧宿主可能仍在收尾退出：有界等待 8 秒后重试启动一次 不直接跳过。
-    log(PROFILE.name + ' 检测到宿主残留进程 等待退出后重试启动');
-    try { await waitForNativeWorkBuddyGone(8000); } catch (_) {}
+  if (state === 'windowless') {
+    // 宿主只剩无可见主窗口的残留进程时：只按「进程在」跳过启动会让用户双击 CodeDaddy 后
+    // 看不到 CodeBuddy。先等窗口出现（冷启动），仍无窗口则结束残留进程再重新启动。
+    log(PROFILE.name + ' 检测到无主窗口的宿主进程 等待窗口出现后重试启动');
     try {
-      running = nativeWorkBuddyRunning();
+      state = await waitForNativeWorkBuddyWindow(8000);
     } catch (_) {
-      running = false;
+      state = 'window';
     }
-    if (!running) log(PROFILE.name + ' 旧宿主已退出 重新启动宿主');
+    if (state === 'windowless' && PROFILE.kind === 'codebuddy') {
+      log(PROFILE.name + ' 宿主进程没有可见主窗口 结束残留进程后重新启动');
+      try {
+        await stopNativeWorkBuddy();
+      } catch (e) {
+        log('结束无窗口宿主失败: ' + (e && e.message || e));
+      }
+      try { await waitForNativeWorkBuddyGone(8000); } catch (_) {}
+      let stillRunning = true;
+      try {
+        stillRunning = nativeWorkBuddyRunning();
+      } catch (_) {
+        stillRunning = true;
+      }
+      if (stillRunning) {
+        log(PROFILE.name + ' 残留宿主进程仍未退出 跳过重复启动');
+        return;
+      }
+      state = 'stopped';
+    }
   }
-  if (running) {
+  if (state !== 'stopped') {
     log(PROFILE.name + ' 已在运行 无需重复启动');
     return;
   }

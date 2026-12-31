@@ -7905,6 +7905,37 @@ function dispatchAutomationEvent(type, detail = {}) {
   });
 }
 
+// 跨天后如果还有账号今天没有任何签到记录（面板页面没有重新打开，panelOpened 事件没发出），
+// 刷新账号列表时补触发一次已启用的签到任务，避免非当前账号一直停在「读取中」。
+// 节流 5 分钟；只补发任务本来就响应 panelOpened 的场景，不强行运行纯定时任务。
+let lastCheckinCatchupAt = 0;
+function maybeTriggerCheckinCatchup(accounts, dbCheckins, cache, today) {
+  const now = Date.now();
+  if (now - lastCheckinCatchupAt < 5 * 60 * 1000) return false;
+  const list = Array.isArray(accounts) ? accounts : [];
+  if (!list.length) return false;
+  const missing = list.some((account) => {
+    const record = (dbCheckins && dbCheckins[account.uid]) || (cache && cache[account.uid]);
+    return !(record && record.date === today);
+  });
+  if (!missing) return false;
+  if (Array.from(automationRuns.values()).some((run) => run.status === 'running' && run.taskId === 'daily-account-checkin')) return false;
+  const tasks = readCurrentAutomations().filter((task) => task && task.enabled && stepsContainCheckin(task.steps)
+    && taskMatchesEvent(task, 'panelOpened', { source: 'accounts-refresh' }));
+  if (!tasks.length) return false;
+  lastCheckinCatchupAt = now;
+  const account = currentAccount();
+  tasks.forEach((task) => {
+    try {
+      startAutomationRun(task, { type: 'panelOpened', source: 'accounts-refresh', account: account ? { uid: account.uid, nickname: account.nickname } : null });
+      log('[automation] 账号列表存在今日没有签到记录的账号 补触发任务 ' + task.id);
+    } catch (error) {
+      log('[automation] 补触发签到任务失败: ' + error.message);
+    }
+  });
+  return true;
+}
+
 function safeClientRunning() {
   try {
     // workBuddyRunning() deliberately treats a failed non-Windows probe as
@@ -12333,7 +12364,14 @@ function claimDailyForUid(uid) {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(String(uid || ''))) throw new Error('账号 ID 无效');
   const resolvedUid = canonicalCheckinUid(uid);
   if (checkinClaims.has(resolvedUid)) return checkinClaims.get(resolvedUid);
-  const promise = performAccountCheckin(resolvedUid).finally(() => checkinClaims.delete(resolvedUid));
+  const promise = performAccountCheckin(resolvedUid).catch((error) => {
+    // 任何未预期的签到异常也要落当天失败记录：没有记录时 /api/accounts 不下发 checkin，
+    // 账号卡片会一直停在「读取中」，看起来像永远没开始签到。
+    const reasonText = String(error && error.message || '').slice(0, 120) || '签到失败 请稍后重试';
+    const failed = { date: todayStr(), ok: false, already: false, inactive: false, code: -1, message: reasonText, at: Date.now(), verified: false };
+    saveCheckinCache(Object.assign(loadCheckinCache(), { [resolvedUid]: failed }));
+    throw error;
+  }).finally(() => checkinClaims.delete(resolvedUid));
   checkinClaims.set(resolvedUid, promise);
   return promise;
 }
@@ -12364,7 +12402,13 @@ async function performAccountCheckin(uid) {
   const refreshed = await refreshAccountBackupToken(uid);
   const accountRoot = refreshed.root;
   const refreshError = refreshed.error || '';
-  if (!accountRoot) return { uid, ok: false, reason: refreshed.error || 'no-backup' };
+  if (!accountRoot) {
+    // 备份缺失/读不出时同样落当天失败记录，否则该账号今天在 /api/accounts 里没有 checkin，
+    // 面板会永久停在「读取中」而不是提示需要重新登录。
+    const failed = { date: today, ok: false, already: false, inactive: false, code: -1, message: '账号凭据不可用 请重新登录', at: Date.now(), verified: false };
+    saveCheckinCache(Object.assign(loadCheckinCache(), { [uid]: failed }));
+    return { uid, ...failed, reason: refreshed.error || 'no-backup' };
+  }
   // 已被服务端吊销的凭据不再拿去打卡：既不会刷新成功，也不该再用死 token 打扰签到接口。
   if (refreshed.rejected === true) {
     const failed = { date: today, ok: false, already: false, inactive: false, code: 401, message: '登录身份过期', at: Date.now(), verified: false };
@@ -12373,7 +12417,11 @@ async function performAccountCheckin(uid) {
   }
   const auth = accountRoot.auth && typeof accountRoot.auth === 'object' ? accountRoot.auth : {};
   const tk = wdCompatAuthToken(auth);
-  if (!tk) return { uid, ok: false, reason: 'no-accessToken' };
+  if (!tk) {
+    const failed = { date: today, ok: false, already: false, inactive: false, code: -1, message: '账号凭据缺少 accessToken 请重新登录', at: Date.now(), verified: false };
+    saveCheckinCache(Object.assign(loadCheckinCache(), { [uid]: failed }));
+    return { uid, ...failed, reason: 'no-accessToken' };
+  }
   const account = { uid, domain: auth.domain || '' };
   let r;
   try {
@@ -22106,8 +22154,8 @@ function handleApi(req, res) {
   if (req.method === 'GET' && p === '/api/automations/capabilities') {
     // session.create 的说明与示例按当前产品能力动态生成：不支持工作区选择器的
     // 产品不能宣称支持 cwd/workspace，否则会把实际被 validateTask 拒绝的字段发出去。
-    // 国际版没有签到与成长服务，account.checkin 不能出现在能力列表里；
-    // account.status 的示例字段也要按能力收窄，不能引导模型生成注定被拒的任务。
+    // 国际版没有成长服务，account.checkin 与 checkin.today 跟随 checkin 能力（四产品已开放）；
+    // account.status 的示例字段按能力收窄，不能引导模型生成注定被拒的任务。
     const capabilities = AUTOMATION_CAPABILITIES.filter(item => item.available !== false && automationSupportsCapability(item.id, PROFILE.id)).map((item) => {
       if (item.id === 'session.create') {
         const descriptions = automationSessionCreateDescriptions(PROFILE.id);
@@ -22495,6 +22543,8 @@ function handleApi(req, res) {
         writeAutomations(DATA_DIR, allTasks);
         invalidateAutomationsCache();
         wakeAutomationScheduler();
+        // 签到自动化开关由任务步骤推导 保存任务后通知面板重拉账号快照 避免卡片状态停在旧开关
+        try { if (typeof notifyAccountsUpdated === 'function') notifyAccountsUpdated(); } catch (_) {}
         const blockingOps = STANDALONE_WINDOW && typeof blockingOpsForStandalone === 'function' ? blockingOpsForStandalone(stored) : [];
         const repair = standaloneRepairInfo(stored, blockingOps);
         return json(res, 200, {
@@ -22617,6 +22667,8 @@ function handleApi(req, res) {
         } else return json(res, 400, { ok: false, error: '不支持的批量操作' });
         invalidateAutomationsCache();
         wakeAutomationScheduler();
+        // 启停或删除签到任务会改变 checkinAutomationEnabled 账号卡片据此从读取中切到未查询 需要即时通知面板
+        if (action !== 'run') { try { if (typeof notifyAccountsUpdated === 'function') notifyAccountsUpdated(); } catch (_) {} }
         // 返回与面板一致的展示集：用严格集会让刚批量操作过的跨账号任务瞬间“消失”，
         // 下一次长轮询再冒出来，看起来像数据丢失。
         return json(res, 200, { ok: true, action, count: selected.length, tasks: readDisplayAutomations().tasks, accountContext: buildAutomationAccountContext(readDisplayAutomations()) });
@@ -23816,6 +23868,9 @@ function handleApi(req, res) {
         return {};
       })
       .then((dbCheckins) => {
+        // 跨天后面板刷新时兜底触发一次签到任务：即使页面的 panelOpened 事件没有发出
+        // （或事件早于本次跨天），其他账号也不会一直停在「读取中」。
+        try { maybeTriggerCheckinCatchup(accounts, dbCheckins, cache, today); } catch (_) {}
         const enriched = accounts.map((a) => {
           const c = dbCheckins[a.uid] || cache[a.uid];
           const checked = c && c.ok && (c.verified === true || classifyCheckinResult({ httpOk: true, code: c.code, message: c.message }).ok)

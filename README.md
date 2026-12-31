@@ -122,7 +122,7 @@ GitHub 访问不畅时，可将地址中的 `raw.githubusercontent.com` 换成 `
 
 - **四个产品可以同时安装吗**：可以，数据目录相互独立；国内版与国际版登录互不通用，各产品账号池独立，同一官方账号需在每个产品分别登录一次
 
-- **WorkBuddy AI 国际版能自动领每日积分吗**：可以。国际版已上线每日签到领积分
+- **WorkBuddy AI / WorkBuddy Code 国际版能自动领每日积分吗**：可以。两个国际版均已上线每日签到领积分，面板显示已签到标签与签到自动化开关
 
 - **命令行如何使用账号积分**：全局安装的 `codebuddy` 可直接运行；复用 CodeDaddy 登录态时，设置 `CODEBUDDY_AUTH_FILE_PATH=%APPDATA%\WorkDaddy\profiles\codebuddy-cn\native-current.info` 后再启动 `codebuddy`；需要长期并行使用时请在 CLI 内执行 `/login` 独立登录
 

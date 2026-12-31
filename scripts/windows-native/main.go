@@ -25,14 +25,15 @@ const (
 	profileCodeCN   = "codebuddy-cn"
 	profileCodeIntl = "codebuddy-intl"
 
-	exitFailure           = 4
-	exitElevated          = 5
-	exitWorkBuddyRunning  = 10
-	exitAccessDenied      = 11
-	exitIdentityMismatch  = 12
-	exitPreserveLifecycle = 13
-	exitUsage             = 20
-	exitMaintenanceLock   = 21
+	exitFailure             = 4
+	exitElevated            = 5
+	exitWorkBuddyRunning    = 10
+	exitAccessDenied        = 11
+	exitIdentityMismatch    = 12
+	exitPreserveLifecycle   = 13
+	exitWorkBuddyWindowless = 16
+	exitUsage               = 20
+	exitMaintenanceLock     = 21
 
 	processTerminate               = 0x0001
 	processQueryLimitedInformation = 0x1000
@@ -750,6 +751,8 @@ const (
 	recoverOnlyWaitLimit      = 180 * time.Second
 	recoverOnlyPollInterval   = 500 * time.Millisecond
 	createNoWindowFlag        = 0x08000000
+	detachedProcessFlag       = 0x00000008
+	createProcessGroupFlag    = 0x00000200
 	manualRecoveryMessage     = "上次更新未完成 已保留恢复所需文件。请手动运行安装包完成恢复。"
 	manualRecoveryNoBackup    = "上次更新中断且没有可用备份。请手动运行安装包完成恢复。"
 	manualRecoveryUnsupported = "检测到未完成的更新备份 当前更新脚本不支持自动恢复。请手动运行安装包完成恢复。"
@@ -2080,6 +2083,62 @@ func appendLog(dir string, args ...any) *os.File {
 	return file
 }
 
+// writeHostRestartHold 与 scripts/daemon-exit.js 的 host-restart.json 格式一致：
+// 独立应用在宿主重启期间暂停「宿主退出后自动退出」，避免确认宿主进程的这几秒里窗口先被关掉。
+func writeHostRestartHold(dir string, hold time.Duration) {
+	if dir == "" || hold <= 0 {
+		return
+	}
+	payload := fmt.Sprintf(`{"pid":%d,"until":%d}`, os.Getpid(), time.Now().Add(hold).UnixMilli())
+	tmp := filepath.Join(dir, "host-restart.json.tmp."+strconv.Itoa(os.Getpid()))
+	if os.WriteFile(tmp, []byte(payload), 0600) != nil || os.Rename(tmp, filepath.Join(dir, "host-restart.json")) != nil {
+		_ = os.Remove(tmp)
+	}
+}
+
+// spawnHostClientEnsure 派发后台宿主启动任务（win-launcher.js --standalone-host-only）。
+// 重复点击启动器或激活独立应用面板时，即使后台服务与面板已经存在，也要确保宿主客户端打开；
+// 宿主只剩没有可见窗口的残留进程时由 JS 侧按产品规则收敛后重启。
+func spawnHostClientEnsure(appDir, profile string) bool {
+	dir, err := dataDir(profile)
+	if err != nil {
+		return false
+	}
+	launcher := filepath.Join(appDir, "scripts", "win-launcher.js")
+	if _, err := os.Stat(launcher); err != nil {
+		return false
+	}
+	node := filepath.Join(appDir, "scripts", "runtime", "node", "node.exe")
+	if _, err := os.Stat(node); err != nil {
+		fallback := sourceTreeFallbackNode(appDir)
+		if fallback == "" {
+			if file := appendLog(dir, "spawn host client ensure failed: node runtime not found"); file != nil {
+				file.Close()
+			}
+			return false
+		}
+		node = fallback
+	}
+	writeHostRestartHold(dir, 30*time.Second)
+	cmd := exec.Command(node, launcher, "--standalone-host-only")
+	cmd.Dir = filepath.Join(appDir, "scripts")
+	cmd.Env = append(os.Environ(), "WBSWITCH_NATIVE_LAUNCHER=1", "WBSWITCH_NATIVE_WINDOW=1",
+		"WBSWITCH_PROFILE="+profile, "WBSWITCH_APP_DIR="+appDir)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: detachedProcessFlag | createProcessGroupFlag}
+	if err := cmd.Start(); err != nil {
+		if file := appendLog(dir, "spawn host client ensure failed:", err); file != nil {
+			file.Close()
+		}
+		return false
+	}
+	pid := cmd.Process.Pid
+	_ = cmd.Process.Release()
+	if file := appendLog(dir, "spawn host client ensure", "profile="+profile, "pid="+strconv.Itoa(pid)); file != nil {
+		file.Close()
+	}
+	return true
+}
+
 func startupFailureMessage(code int) string {
 	var detail string
 	switch code {
@@ -2272,6 +2331,11 @@ func helperMain(appDir, profile string) (bool, int) {
 			return true, exitFailure
 		}
 		if len(matches) > 0 {
+			// --window 额外要求存在可见宿主主窗口：只有残留进程没有窗口时返回 16，
+			// 启动器据此结束残留进程并重新打开宿主客户端。
+			if hasArgument("--window") && standaloneHostWindow(profile) == 0 {
+				return true, exitWorkBuddyWindowless
+			}
 			return true, exitWorkBuddyRunning
 		}
 		return true, 0

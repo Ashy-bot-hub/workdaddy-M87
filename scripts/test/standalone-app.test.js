@@ -297,6 +297,12 @@ test('启动器带动宿主客户端启动 且不阻塞独立应用窗口', () =
   assert.ok(!hostBlock.includes('remote-debugging-port'), '独立应用模式不需要给宿主加远程调试端口');
   assert.ok(hostBlock.includes("args.push('--inspect=127.0.0.1:' + PROFILE.nativeDebugPort)"), 'CodeDaddy 主进程需带原生认证端口 WorkBuddy 不带');
   assert.ok(src.includes('nativeWorkBuddyRunning()'), '宿主已在运行时不重复启动');
+  assert.ok(src.includes("runNativeHelper(['--check-workbuddy', '--window', '--profile', PROFILE.id])") && src.includes('function waitForNativeWorkBuddyWindow('), '宿主检测区分进程与可见主窗口并等待窗口出现');
+  assert.ok(src.includes("PROFILE.kind === 'codebuddy'") && src.includes('stopNativeWorkBuddy()') && src.includes('waitForNativeWorkBuddyGone(8000)'), 'CodeBuddy 无主窗口残留进程结束后重启宿主');
+  const goMain = fs.readFileSync(path.join(ROOT, 'windows-native', 'main.go'), 'utf8');
+  assert.ok(goMain.includes('exitWorkBuddyWindowless') && goMain.includes('hasArgument("--window") && standaloneHostWindow(profile) == 0') && goMain.includes('func spawnHostClientEnsure(') && goMain.includes('func writeHostRestartHold('), '原生层 --check-workbuddy --window 返回无窗口状态并可派发宿主启动');
+  const goWindow = fs.readFileSync(path.join(ROOT, 'windows-native', 'window.go'), 'utf8');
+  assert.ok(goWindow.includes('func standaloneEnsureHostOnActivate()') && goWindow.includes('standaloneEnsureHostOnActivate()\n\tstandaloneMinimizedToTray = false') && goWindow.includes('standaloneEnsureHostOnActivate()\n\t// 展开瞬间焦点可能') && goWindow.includes('// 点击任务栏固定图标等激活已有面板时，确保宿主客户端也处于打开状态。'), '从托盘 机器人或任务栏激活面板都会确保宿主打开');
 });
 
 test('构建清单登记独立应用与悬浮窗模块', () => {

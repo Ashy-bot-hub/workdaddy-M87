@@ -211,6 +211,11 @@ const CAPABILITY_MATRIX = {
     models: true,
     stashPrompt: true,
     enhance: true,
+    // 每日签到四产品一致：WorkBuddy / WorkBuddy AI / WorkBuddy Code 国内版 / WorkBuddy Code 国际版
+    // 官方均开放每日签到领积分（国际站见 codebuddy.ai/docs/zh/ide/Account/check-in-credits，
+    // 客户端内置 /v2/billing/meter/checkin-status 与 /v2/billing/meter/daily-checkin 调用）。
+    // 2026-12 之前曾只对 codebuddy-intl 关闭，理由是误判国际版没有签到活动。
+    checkin: true,
     sharedPool: true,
     theme: true,
     // 悬浮机器人外观曾登记为差异项，但四个产品取值完全相同（黑色），
@@ -234,11 +239,6 @@ const CAPABILITY_MATRIX = {
       defaultValue: true,
       overrides: { 'codebuddy-cn': false, 'codebuddy-intl': false },
       reason: 'WorkDaddy 会话归属存放在本地数据库 可在启动时无损对齐 WorkBuddy Code 需移动会话目录 只允许在账号切换的受控流程中执行',
-    },
-    checkin: {
-      defaultValue: true,
-      overrides: { 'codebuddy-intl': false },
-      reason: 'WorkBuddy AI 国际版已上线每日签到领积分 与国内版共用同一签到接口；WorkBuddy Code 国际版官方未提供签到活动 不能伪造签到入口或成功状态',
     },
     modelRateLimitSource: {
       defaultValue: 'renderer',

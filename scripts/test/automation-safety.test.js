@@ -109,7 +109,7 @@ test('连续登录奖励任务结构合法，只装有两个国产产品，带�
     ['close-buddy-popups.json', 'buddy-travel.json', 'daily-account-checkin.json', 'daily-growth-streak-claim.json', 'keep-accounts-active-hy3-skip-active-today.json']);
   assert.deepEqual(automation.builtinAutomationPresetFiles(PROFILES['codebuddy-cn']), automation.builtinAutomationPresetFiles(PROFILES['workbuddy-cn']));
   assert.deepEqual(automation.builtinAutomationPresetFiles(PROFILES['workbuddy-ai']), ['daily-account-checkin.json']);
-  assert.deepEqual(automation.builtinAutomationPresetFiles(PROFILES['codebuddy-intl']), []);
+  assert.deepEqual(automation.builtinAutomationPresetFiles(PROFILES['codebuddy-intl']), ['daily-account-checkin.json']);
 
   for (const [name, gateKey, retryKey] of [
     ['daily-account-checkin.json', '{{runtime.time.localDate}}', '{{vars.checkinRetryAt}}'],
@@ -171,7 +171,7 @@ test('CodeDaddy 拒绝为 session.create 指定工作目录，协议文案按产
   assert.match(capabilityText('zh', 'workbuddy-cn'), /"cwd": "\/Users\/me\/project"/);
   assert.ok(CAPABILITIES.find((entry) => entry.id === 'session.create').example.cwd, '能力清单示例保留 cwd');
 });
-test('国际版协议按能力矩阵裁剪：WorkBuddy AI 保留签到，CodeDaddy 国际版不宣称签到与成长', () => {
+test('国际版协议按能力矩阵裁剪：两个国际版保留签到，CodeDaddy 国际版不宣称成长', () => {
   const task = (steps) => ({
     schemaVersion: 3, id: 'capability-gate-test', name: '能力门禁测试', enabled: true, trigger: { type: 'manual' }, steps, onSuccess: [], onFailure: [],
   });
@@ -186,16 +186,17 @@ test('国际版协议按能力矩阵裁剪：WorkBuddy AI 保留签到，CodeDad
   assert.doesNotMatch(JSON.stringify(automation.agentExamples(ai)), /活跃天数|连续活跃|activity streak|active days/i);
 
   const intl = 'codebuddy-intl';
-  assert.throws(() => validateTask(task([{ op: 'account.checkin' }]), intl), /当前客户端不支持账号签到/);
-  assert.throws(() => validateTask(task([{ op: 'account.status', fields: ['checkin.today'] }]), intl), /当前客户端不支持账号签到/);
+  assert.doesNotThrow(() => validateTask(task([{ op: 'account.checkin' }]), intl));
+  assert.doesNotThrow(() => validateTask(task([{ op: 'account.status', fields: ['checkin.today'] }]), intl));
   assert.throws(() => validateTask(task([{ op: 'account.status', fields: ['activity.today'] }]), intl), /当前客户端不支持成长活跃查询/);
   assert.doesNotThrow(() => validateTask(task([{ op: 'account.status', fields: ['credits'] }]), intl));
   for (const lang of ['zh', 'en']) {
     const text = capabilityText(lang, intl);
-    assert.doesNotMatch(text, /account\.checkin/);
-    assert.doesNotMatch(text, /checkin\.today|activity\.today|activity\.streak/);
+    assert.match(text, /account\.checkin/);
+    assert.match(text, /checkin\.today/);
+    assert.doesNotMatch(text, /activity\.today|activity\.streak/);
   }
-  assert.deepEqual(automation.accountStatusCapability(intl).example.fields, ['credits']);
+  assert.deepEqual(automation.accountStatusCapability(intl).example.fields, ['checkin.today']);
   assert.match(automation.agentExamples(intl)[0].titleZh, /积分/);
   assert.doesNotMatch(JSON.stringify(automation.agentExamples(intl)), /活跃天数|连续活跃|activity streak|active days/i);
 

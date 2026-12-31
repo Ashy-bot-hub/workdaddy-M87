@@ -4262,7 +4262,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     "请选择将来的执行日期和时间": "Choose a future date and time",
     "请选择有效的执行日期和时间": "Choose a valid date and time",
     "每月日期必须是 1–31": "Day of month must be 1\u201331",
-    '产物索引已变化 请重试同步': 'Artifact index changed; retry synchronization', '已到期': 'Expired', ' 个未获取余额': ' balances unavailable', ' 个不限量': ' unlimited', '无效的账号排序设置': 'Invalid account order settings', '产物索引超过 16MB 未覆盖目标索引': 'Artifact index exceeds 16MB; target index was preserved', '产物索引格式不受支持': 'Unsupported artifact index format', '积分汇总': 'Credit summary', '更多账号设置': 'More account settings', '积分到期分布': 'Credit expiry distribution', '剩余天数 积分': 'Days left · Credits', '按剩余天数汇总积分': 'Credits by days remaining', '未知有效期': 'Unknown expiry', '暂无可汇总积分': 'No credits to summarize', '拖拽调整顺序 也可聚焦拖拽按钮后按 ↑ ↓ 调整 新增账号排在最后': 'Drag to reorder, or focus a handle and press ↑ ↓. New accounts appear last.', '拖拽排序 或按上下方向键调整': 'Drag or use arrow keys to reorder', '调整账号顺序': 'Reorder account', '固定账号顺序': 'Fixed account order', '保存排序失败': 'Failed to save order', '暂无账号': 'No accounts', '{n} 个账号': '{n} accounts', '{n} 个未获取余额': '{n} balances unavailable', '{n} 个不限量': '{n} unlimited', '今日未签到': 'Not checked in today', '浅色': 'Light', '深色': 'Dark', '更多': 'More', '汇总': 'Summary', '账号排序': 'Account order', '按积分临近时间': 'Nearest credit expiry', '固定顺序': 'Fixed order', '今日签到': 'Daily check-in', '今日已签到': 'Checked in today', '今日尚未签到': 'Not checked in today', '已签': 'Checked in', '未签': 'Not checked in', '已签到': 'Checked in', '未签到': 'Not checked in', '读取中': 'Loading', '正在读取签到状态': 'Reading check-in status', '读取失败': 'Read failed', '账号凭据不可读 请重新登录': 'Account credential is unreadable. Sign in again.', '积分明细': 'Credit details', '鼠标悬浮显示积分明细': 'Show credit details on hover', '鼠标悬浮在账号卡片上时显示的内容': 'What to show when hovering an account card', '连登 ': 'Streak ', '客户端加载': 'Client loaded', '打开面板': 'Panel opened', '事件触发 可多选': 'Event triggers (select any)', '定时间隔 分钟': 'Interval (minutes)', '定时': 'Scheduled', '每 ': 'Every ', '定时间隔必须是 1–10080 分钟的整数': 'Interval must be an integer from 1 to 10080 minutes', '不支持的面板事件': 'Unsupported panel event', '无签到活动': 'No check-in activity', '登录身份过期': 'Login expired', '刚刚': 'Just now', '分钟前': ' minutes ago', '小时前': ' hours ago', '天前': ' days ago',
+    '产物索引已变化 请重试同步': 'Artifact index changed; retry synchronization', '已到期': 'Expired', ' 个未获取余额': ' balances unavailable', ' 个不限量': ' unlimited', '无效的账号排序设置': 'Invalid account order settings', '产物索引超过 16MB 未覆盖目标索引': 'Artifact index exceeds 16MB; target index was preserved', '产物索引格式不受支持': 'Unsupported artifact index format', '积分汇总': 'Credit summary', '更多账号设置': 'More account settings', '积分到期分布': 'Credit expiry distribution', '剩余天数 积分': 'Days left · Credits', '按剩余天数汇总积分': 'Credits by days remaining', '未知有效期': 'Unknown expiry', '暂无可汇总积分': 'No credits to summarize', '拖拽调整顺序 也可聚焦拖拽按钮后按 ↑ ↓ 调整 新增账号排在最后': 'Drag to reorder, or focus a handle and press ↑ ↓. New accounts appear last.', '拖拽排序 或按上下方向键调整': 'Drag or use arrow keys to reorder', '调整账号顺序': 'Reorder account', '固定账号顺序': 'Fixed account order', '保存排序失败': 'Failed to save order', '暂无账号': 'No accounts', '{n} 个账号': '{n} accounts', '{n} 个未获取余额': '{n} balances unavailable', '{n} 个不限量': '{n} unlimited', '今日未签到': 'Not checked in today', '浅色': 'Light', '深色': 'Dark', '更多': 'More', '汇总': 'Summary', '账号排序': 'Account order', '按积分临近时间': 'Nearest credit expiry', '固定顺序': 'Fixed order', '今日签到': 'Daily check-in', '今日已签到': 'Checked in today', '今日尚未签到': 'Not checked in today', '已签': 'Checked in', '未签': 'Not checked in', '已签到': 'Checked in', '未签到': 'Not checked in', '读取中': 'Loading', '正在读取签到状态': 'Reading check-in status', '读取失败': 'Read failed', '未查询': 'Not queried', '签到自动化已关闭 只同步当前账号': 'Check-in automation is off. Only the current account is synced', '账号凭据不可读 请重新登录': 'Account credential is unreadable. Sign in again.', '积分明细': 'Credit details', '鼠标悬浮显示积分明细': 'Show credit details on hover', '鼠标悬浮在账号卡片上时显示的内容': 'What to show when hovering an account card', '连登 ': 'Streak ', '客户端加载': 'Client loaded', '打开面板': 'Panel opened', '事件触发 可多选': 'Event triggers (select any)', '定时间隔 分钟': 'Interval (minutes)', '定时': 'Scheduled', '每 ': 'Every ', '定时间隔必须是 1–10080 分钟的整数': 'Interval must be an integer from 1 to 10080 minutes', '不支持的面板事件': 'Unsupported panel event', '无签到活动': 'No check-in activity', '登录身份过期': 'Login expired', '刚刚': 'Just now', '分钟前': ' minutes ago', '小时前': ' hours ago', '天前': ' days ago',
     '发现新版本': 'New version available', '立即更新': 'Update now', '有新版本可用 点击更新': 'A new version is available. Click Update.', '有新版': 'New version', '新版': 'New version', '更新': 'Update', '任务已更新': 'Task updated', '更新自动化任务': 'Update automation task?', '确认用公开仓库中的新版覆盖本地任务': 'Replace the local task with the newer public version?', '覆盖': 'Replace', '用量统计会随会话完成逐步更新': 'Usage totals update as sessions finish.', '下载中': 'Downloading…', '正在打开': 'Opening…', '安装程序已打开': 'Installer opened', '打开安装程序': 'Open installer', '安装中': 'Installing…', '重启中': 'Restarting…', '已完成': 'Completed', '重试更新': 'Retry update', '手动下载': 'Manual download', '无法打开发布页': 'Could not open release page', '自动下载失败 可点手动下载从发布页获取安装包': 'Automatic download failed. Use Manual download to get the installer from the release page',
     '安全传输': 'Secure transfer', '选择内容': 'Select content', '选择账号': 'Select accounts', '选择目标账号': 'Select target account', '选择目标账号': 'Select a target account…', '密码': 'Password', '请输入密码': 'Enter password', '密码不能为空': 'Password cannot be empty', '请至少选择一项': 'Select at least one item', '处理中': 'Processing…', '新版文件请输入密码': 'Enter the password for the new file', '新版文件必须输入密码 旧版导出文件可留空': 'New files require a password; older exports may be left blank.',
     '多设备使用请各自官方登录 不要共用迁移导出': 'Sign in officially on each device. Do not share a migration export.',
@@ -5449,7 +5449,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   var accountMaskEnabled = false;
   try { accountMaskEnabled = localStorage.getItem(WBS_ACCOUNT_MASK_KEY) === '1'; } catch (_) {}
-  var state = { accounts: [], current: null, open: false, batchRunning: false, sharedPoolEnabled: false, tokenRefreshAdvanceDays: 7, creditRunId: 0, creditRefreshGeneration: {}, activityRunId: 0, dailyProgressRunId: 0, dailyProgressForceNext: false, dailyProgressRefreshing: {}, dailyProgressRefreshErrors: {}, dailyClaimedExpanded: {}, streakClaiming: {}, creditRemaining: 0, creditSummaryValue: null, mask: accountMaskEnabled, sessionCopyNotice: null, sessionCopyDetailsModal: null, sessionCopyNoticePollTimer: null, sessionCopyNoticeChecked: false, sessionCopyNoticeActiveAttempts: 0 };
+  var state = { accounts: [], current: null, open: false, batchRunning: false, sharedPoolEnabled: false, checkinAutomationEnabled: true, tokenRefreshAdvanceDays: 7, creditRunId: 0, creditRefreshGeneration: {}, activityRunId: 0, dailyProgressRunId: 0, dailyProgressForceNext: false, dailyProgressRefreshing: {}, dailyProgressRefreshErrors: {}, dailyClaimedExpanded: {}, streakClaiming: {}, creditRemaining: 0, creditSummaryValue: null, mask: accountMaskEnabled, sessionCopyNotice: null, sessionCopyDetailsModal: null, sessionCopyNoticePollTimer: null, sessionCopyNoticeChecked: false, sessionCopyNoticeActiveAttempts: 0 };
   var currentBuild = null;
   // 当前注入的 daemon 版本号（由 daemon.js 注入时把 __WBS_VERSION__ 替换为 DAEMON_VERSION）
   // 「关于」tab 直接展示，升级 daemon 后这里自动同步
@@ -5545,6 +5545,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // 读取失败：感叹号圆环，与已签/未签/读取中同尺寸，不再旋转
   var CHECKIN_FAIL_SVG =
     '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.6v5.2"/><path d="M12 16.4h.01"/></svg>';
+  // 未查询：空心圆环，与已签/未签/读取中/读取失败同尺寸，表示签到自动化关闭后该账号今天没有签到查询
+  var CHECKIN_OFF_SVG =
+    '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/></svg>';
   // 账号排序：上下箭头，悬浮文字说明当前排序口径
   var ACCOUNT_SORT_ICON =
     '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/></svg>';
@@ -5772,13 +5775,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     };
   }
 
-  // 签到标签的三种状态：已签到 / 未签到 / 读取中（还没有签到数据时不能谎报未签到）。
+  // 签到标签状态：已签到 / 未签到 / 读取中 / 未查询 / 读取失败（还没有签到数据时不能谎报未签到）。
   // 判定靠 daemon：今天没查过签到的账号不下发 checkin 键，查过但没签到才发 null。
-  // 三种状态都带同尺寸图标，并把全部文案铺在同一格里占位，切换状态时标签宽度不变。
+  // 各状态都带同尺寸图标，并把全部文案铺在同一格里占位，切换状态时标签宽度不变。
   var CHECKIN_STATES = {
     ok: { label: '已签到', title: '今日已签到' },
     pending: { label: '未签到', title: '今日未签到' },
     loading: { label: '读取中', title: '正在读取签到状态' },
+    // 签到自动化已关闭且该账号今天没有查询记录：不会有任务补查，不能一直停在「读取中」。
+    off: { label: '未查询', title: '签到自动化已关闭 只同步当前账号' },
     // 凭据本地解不开或服务端刚拒过：签到查不了，不能一直停在「读取中」。
     fail: { label: '读取失败', title: '账号凭据不可读 请重新登录' },
   };
@@ -5788,20 +5793,21 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // 今天已确认签到时照常显示已签到；只有拿不到结论（凭据不可读 / 服务端刚拒过）才落到读取失败。
     var confirmed = isCheckedInToday(a);
     var blocked = !confirmed && !!(a && (a.checkinUnavailable === true || a.authRejected === true));
-    var state = blocked ? 'fail' : (a && a.checkin === undefined ? 'loading' : (confirmed ? 'ok' : 'pending'));
-    var current = CHECKIN_STATES[state];
-    var titleText = (state === 'fail' && a && a.authRejected === true)
+    var untracked = !confirmed && a && a.checkin === undefined && state.checkinAutomationEnabled === false;
+    var key = blocked ? 'fail' : untracked ? 'off' : (a && a.checkin === undefined ? 'loading' : (confirmed ? 'ok' : 'pending'));
+    var current = CHECKIN_STATES[key];
+    var titleText = (key === 'fail' && a && a.authRejected === true)
       ? (a.authRejectedReason === 'foreign-chain'
         ? '同一登录态已在其它产品使用 请在本产品重新登录该账号'
         : a.authRejectedReason === 'seamless-unbound'
           ? '旧版无感登录签发的凭据缺少设备绑定 已失效 请重新登录该账号'
           : '刷新凭据已被服务端吊销 可能另一台设备正在使用同一份导出备份 请在各设备分别官方登录 当前设备需要重新登录该账号')
       : current.title;
-    var icon = state === 'ok' ? CHECKIN_OK_SVG : state === 'pending' ? CHECKIN_NO_SVG : state === 'fail' ? CHECKIN_FAIL_SVG : CHECKIN_LOADING_SVG;
-    var ghosts = Object.keys(CHECKIN_STATES).map(function (key) {
-      return '<span class="wbs-checkin-ghost" aria-hidden="true">' + CHECKIN_STATES[key].label + '</span>';
+    var icon = key === 'ok' ? CHECKIN_OK_SVG : key === 'pending' ? CHECKIN_NO_SVG : key === 'fail' ? CHECKIN_FAIL_SVG : key === 'off' ? CHECKIN_OFF_SVG : CHECKIN_LOADING_SVG;
+    var ghosts = Object.keys(CHECKIN_STATES).map(function (name) {
+      return '<span class="wbs-checkin-ghost" aria-hidden="true">' + CHECKIN_STATES[name].label + '</span>';
     }).join('');
-    return '<span class="wbs-ck wbs-checkin-tag ' + state + '" title="' + escAttr(titleText) + '">' +
+    return '<span class="wbs-ck wbs-checkin-tag ' + key + '" title="' + escAttr(titleText) + '">' +
       '<span class="wbs-checkin-ico">' + icon + '</span>' +
       '<span class="wbs-checkin-text"><span class="wbs-checkin-label">' + current.label + '</span>' + ghosts + '</span>' +
       '</span>';
@@ -46247,6 +46253,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (Number(data.accountsRevision) > 0) state.accountsRevision = Number(data.accountsRevision);
       var currentChanged = previous.length > 0 && (state.current && state.current.uid) !== (data.current && data.current.uid);
       state.sharedPoolEnabled = !!data.sharedPoolEnabled;
+      // 签到自动化关闭时不会有任务补查其他账号，卡片据此把无记录状态显示为「未查询」而不是一直「读取中」。
+      state.checkinAutomationEnabled = data.checkinAutomationEnabled !== false;
       state.tokenRefreshAdvanceDays = tokenAdvanceDays(data.tokenRefresh && data.tokenRefresh.advanceDays);
       state.current = data.current;
       state.accounts = mergeAccountSnapshot(previous, data.accounts || []);
@@ -48091,7 +48099,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     // 图标固定 11px；三种状态的文案铺在同一格里占位，标签宽度不随状态变化。
     '.wbs-checkin-ico{display:inline-flex;align-items:center;justify-content:center;width:11px;height:11px;flex:0 0 11px}.wbs-checkin-ico svg{display:block;width:11px;height:11px}.wbs-checkin-text{display:inline-grid;align-items:center;justify-items:center}.wbs-checkin-text>*{grid-area:1/1}.wbs-checkin-ghost{visibility:hidden;height:0;overflow:hidden;pointer-events:none}',
     '.wbs-checkin-tag.loading .wbs-checkin-ico svg{animation:wbs-daily-spin .72s linear infinite}',
-    '.wbs-checkin-tag.pending,.wbs-checkin-tag.loading{background:var(--wb-bg-tertiary,#f0f0f0);color:var(--wb-icon-tertiary,#999)}',
+    '.wbs-checkin-tag.pending,.wbs-checkin-tag.loading,.wbs-checkin-tag.off{background:var(--wb-bg-tertiary,#f0f0f0);color:var(--wb-icon-tertiary,#999)}',
+    '.wbs-checkin-tag.off{border-style:dashed;border-color:var(--wb-border-subtle,rgba(20,24,32,.12))}',
     '.wbs-daily-rings,.wbs-checkin-tag.ok{--wbs-badge-bg:var(--wb-color-text-primary,#1f1f1f);--wbs-badge-fg:var(--wb-bg-popover,#fff);background:var(--wbs-badge-bg);border-color:transparent;color:var(--wbs-badge-fg);box-shadow:none}:is(.wbs-daily-rings,.wbs-daily-cat-status-icon){--wbs-liquid-fill:color-mix(in srgb,var(--wb-button-primary-bg) 55%,var(--wb-button-primary-fg));--wbs-liquid-bg:rgba(255,255,255,.14);--wbs-liquid-ink:#fff}.wbs-daily-rings .wbs-daily-streak-label.is-loading,.wbs-daily-rings .wbs-daily-streak-label.is-fail{color:inherit}.wbs-daily-rings:hover,.wbs-daily-rings[aria-expanded="true"]{background:color-mix(in srgb,var(--wbs-badge-bg) 84%,white);box-shadow:0 2px 8px rgba(0,0,0,.14)}',
     // Keep the theme hue, but lift dark fills above the empty gray vessel.
     '@supports (color:oklch(from black l c h)){:is(.wbs-daily-rings,.wbs-daily-cat-status-icon){--wbs-liquid-fill:oklch(from var(--wb-button-primary-bg) max(l,.62) c h / 1)}}',

@@ -83,3 +83,23 @@ test('独立应用放行纯 HTTP 内置签到与猫猫旅行 拦截页面操作�
   assert.equal(taskRunsWithoutHostPage({ steps: [{ op: 'notify.dismiss', id: 'progress' }] }), true);
   assert.equal(taskRunsWithoutHostPage({ steps: [{ op: 'account.forEach', switch: true, steps: [] }] }), false);
 });
+
+test('签到早退与异常都落当天失败记录 避免账号卡片永久停在读取中', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const daemon = fs.readFileSync(path.join(__dirname, '..', 'daemon.js'), 'utf8');
+  assert.ok(daemon.includes("message: '账号凭据不可用 请重新登录'"), '无备份凭据的账号要写当天失败记录');
+  assert.ok(daemon.includes("message: '账号凭据缺少 accessToken 请重新登录'"), '缺 accessToken 的账号要写当天失败记录');
+  assert.ok(daemon.includes('performAccountCheckin(resolvedUid).catch((error) => {'), '未预期异常也要兜底写当天失败记录');
+  assert.ok(daemon.includes('saveCheckinCache(Object.assign(loadCheckinCache(), { [resolvedUid]: failed }))'), '异常兜底落缓存');
+});
+
+test('跨天刷新账号列表时补触发已启用的签到任务', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const daemon = fs.readFileSync(path.join(__dirname, '..', 'daemon.js'), 'utf8');
+  assert.ok(daemon.includes('function maybeTriggerCheckinCatchup('), '存在跨天补触发函数');
+  assert.ok(daemon.includes('record && record.date === today'), '按当天签到记录判断缺失账号');
+  assert.ok(daemon.includes("taskMatchesEvent(task, 'panelOpened', { source: 'accounts-refresh' })"), '只补触发本来响应 panelOpened 的任务');
+  assert.ok(daemon.includes("try { maybeTriggerCheckinCatchup(accounts, dbCheckins, cache, today); } catch (_) {}"), '/api/accounts 刷新时调用补触发');
+});

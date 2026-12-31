@@ -239,6 +239,8 @@ const (
 	// 进程探测节流到每 500ms 一次，避免每 100ms 轮询都枚举进程。
 	standaloneHostExitGrace     = 5 * time.Second
 	standaloneHostProbeInterval = 500 * time.Millisecond
+	// 重复点击启动器或激活面板时确保宿主已打开：同一实例的派发节流，避免每次切换窗口都拉起探测任务。
+	standaloneHostEnsureInterval = 10 * time.Second
 	// CodeBuddy 关窗后可能留下父进程已退出、自己还活着的子进程，导致「还有进程」而误判宿主未退出。
 	// 宿主主窗口消失超过这段缓冲后，强制结束已验证归属且父进程已消失的残留进程，再走正常跟随退出；
 	// 缓冲留给宿主自己的优雅收尾，避免抢在保存消息/会话之前动手。
@@ -342,6 +344,9 @@ var (
 	standaloneHostWindowHandle    uintptr
 	standaloneHostActivatePending bool
 	standaloneHostActivateUntil   time.Time
+	// 独立应用所在目录与最近一次派发宿主启动任务的时间（重复点击图标时确保宿主打开）。
+	standaloneWindowAppDir string
+	standaloneHostEnsureAt time.Time
 	// 启动后的短时间内机器人保持显示：前台切换可能被系统拒绝 这期间前台没变过就重试把宿主带到前台。
 	standaloneStartupShowUntil      time.Time
 	standaloneStartupRetryAt        time.Time
@@ -2174,6 +2179,7 @@ func standaloneExpandWindow() {
 		}
 		return
 	}
+	standaloneEnsureHostOnActivate()
 	// 展开瞬间焦点可能先切到宿主或托盘 短时保护避免刚展开就被失焦检查收起
 	standaloneExpandGuardUntil = time.Now().Add(standaloneExpandGuard)
 	standaloneSetRobotDocked(false)
@@ -2514,6 +2520,10 @@ func standaloneWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			return 0
 		}
 	case wmActivate:
+		if isPanel && wParam&0xffff != waInactive {
+			// 点击任务栏固定图标等激活已有面板时，确保宿主客户端也处于打开状态。
+			standaloneEnsureHostOnActivate()
+		}
 		// 面板失去激活时等前台切换完成再判断：用户点击别处（其他窗口或桌面）也收起面板 只留悬浮机器人
 		if isPanel && wParam&0xffff == waInactive && standalonePanelVisible && !standaloneTrayMenuOpen {
 			procPostMessageW.Call(hwnd, wmStandaloneBlurCheck, 0, 0)
@@ -2716,6 +2726,36 @@ func standaloneHandleTrayEvent(hwnd, lParam uintptr) {
 	}
 }
 
+// standaloneEnsureHostOnActivate 用户再次点击图标、展开面板或激活面板时，确保宿主客户端已经打开：
+// 宿主已有可见主窗口时什么都不做；找不到宿主窗口（未启动或只剩无窗口的残留进程）就派发后台宿主启动任务，
+// 宿主窗口出现后再由激活轮询把它带到前台。派发有节流，避免短时间内重复拉起探测进程。
+func standaloneEnsureHostOnActivate() {
+	profile := standaloneWindowProfile
+	if profile == "" || standaloneWindowAppDir == "" {
+		return
+	}
+	now := time.Now()
+	if !standaloneHostEnsureAt.IsZero() && now.Sub(standaloneHostEnsureAt) < standaloneHostEnsureInterval {
+		return
+	}
+	standaloneHostEnsureAt = now
+	if standaloneHostWindow(profile) != 0 {
+		return
+	}
+	standaloneHostExitQuit = false
+	standaloneHostExitTrack = standaloneHostExitState{}
+	standaloneHostWindowGoneSince = time.Time{}
+	standaloneHostActivatePending = true
+	standaloneHostActivateUntil = now.Add(30 * time.Second)
+	if spawnHostClientEnsure(standaloneWindowAppDir, profile) {
+		if dir, err := dataDir(profile); err == nil {
+			if file := appendLog(dir, "ensure host on activate", "profile="+profile); file != nil {
+				file.Close()
+			}
+		}
+	}
+}
+
 // standaloneShowPanelFromTray 从托盘或重复点击启动器打开面板：先把对应宿主窗口带到前台 再展开面板。
 func standaloneShowPanelFromTray() {
 	if standalonePanelHwnd == 0 {
@@ -2729,6 +2769,7 @@ func standaloneShowPanelFromTray() {
 		}
 		return
 	}
+	standaloneEnsureHostOnActivate()
 	standaloneMinimizedToTray = false
 	// 先把对应宿主窗口带到前台 再展开面板 短时保护覆盖焦点从托盘切到宿主再切到面板的过渡
 	standaloneExpandGuardUntil = time.Now().Add(standaloneExpandGuard)
@@ -3221,6 +3262,9 @@ func runStandaloneAppWindow(appDir, profile string) int {
 	standalonePanelShow = nil
 	standaloneRobotShow = nil
 	standaloneWindowProfile = profile
+	standaloneWindowAppDir = appDir
+	// 启动阶段宿主由启动器后台派发，这里的首次激活不再重复派发，超过节流间隔后才兜底补发。
+	standaloneHostEnsureAt = time.Now()
 	standalonePanelVisible = false
 	standaloneWindowMode = standaloneModeRobot
 	standaloneRobotStyle = robotSharedStyle(loadRobotSharedState().Style)

@@ -34,12 +34,12 @@ const REVOKED_DETAIL = '刷新凭据已被服务端吊销 可能另一台设备�
 function cardSandbox(overrides) {
   return runInSandbox(TAG_SOURCE + '\n' + RINGS_SOURCE, Object.assign({
     CAPS: { checkin: true, growthDaily: true },
-    WBS_PROFILE_IS_AI: false,
+    WBS_PROFILE_IS_AI: false, state: { checkinAutomationEnabled: true },
     WORKBUDDY_CAT_MARK: '__WBS_BUDDY_MARK__',
     CHECKIN_OK_SVG: '<svg data-icon="ok"></svg>',
     CHECKIN_NO_SVG: '<svg data-icon="no"></svg>',
     CHECKIN_LOADING_SVG: '<svg data-icon="loading"></svg>',
-    CHECKIN_FAIL_SVG: '<svg data-icon="fail"></svg>',
+    CHECKIN_FAIL_SVG: '<svg data-icon="fail"></svg>', CHECKIN_OFF_SVG: '<svg data-icon="off"></svg>',
     escAttr: (value) => String(value == null ? '' : value).replace(/"/g, '&quot;'),
   }, overrides || {}));
 }
