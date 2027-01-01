@@ -29,16 +29,21 @@ function decorateCatalog(catalog, favorites) {
   };
 }
 
+/** actor 头同时带新旧两个名字：远端仍在读旧头时兼容，新服务忽略未知头。 */
+function actorHeadersFor(getActorId) {
+  const actor = String((typeof getActorId === 'function' ? getActorId() : getActorId) || '').trim().toLowerCase();
+  return actor ? { 'X-WorkBabby-Actor': actor, 'X-WorkDaddy-Actor': actor } : {};
+}
+
 function createAutomationLikesClient(options = {}) {
-  const endpoint = String(options.endpoint || process.env.WORKDADDY_AUTOMATION_LIKES_ENDPOINT || DEFAULT_ENDPOINT).replace(/\/+$/, '');
+  const endpoint = String(options.endpoint || process.env.WORKBABBY_AUTOMATION_LIKES_ENDPOINT || DEFAULT_ENDPOINT).replace(/\/+$/, '');
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const getActorId = options.getActorId || (() => null);
   let cache = null;
   let lastFavorites = {};
 
   function actorHeaders() {
-    const actor = String(getActorId() || '').trim().toLowerCase();
-    return actor ? { 'X-WorkDaddy-Actor': actor } : {};
+    return actorHeadersFor(getActorId);
   }
 
   async function request(url, init = {}) {
@@ -83,4 +88,4 @@ function createAutomationLikesClient(options = {}) {
   return { getFavorites, decorate, toggle, normalizeKeys };
 }
 
-module.exports = { CACHE_TTL_MS, createAutomationLikesClient, decorateCatalog, normalizeKeys };
+module.exports = { CACHE_TTL_MS, createAutomationLikesClient, decorateCatalog, normalizeKeys, actorHeadersFor };

@@ -5,22 +5,38 @@ const path = require('path');
 const { readAutomations, writeAutomations } = require('./automation.js');
 
 const SETTINGS_FILE = 'automation-sync.json';
-const ACCOUNT_SCOPE_KEY = 'x-workdaddy-account-uids';
+const ACCOUNT_SCOPE_KEY = 'x-workbabby-account-uids';
+const LEGACY_ACCOUNT_SCOPE_KEY = 'x-workdaddy-account-uids';
 
 function cleanUid(value) {
   const uid = String(value || '').trim();
   return /^[A-Za-z0-9_-]{1,128}$/.test(uid) ? uid : '';
 }
 
+/** 读取账号范围原始数组：新键优先；新键不是数组时兼容旧键，避免旧任务的账号约束退化成全局。 */
+function rawAccountScope(task) {
+  if (!task || typeof task !== 'object') return null;
+  if (Array.isArray(task[ACCOUNT_SCOPE_KEY])) return task[ACCOUNT_SCOPE_KEY];
+  if (Array.isArray(task[LEGACY_ACCOUNT_SCOPE_KEY])) return task[LEGACY_ACCOUNT_SCOPE_KEY];
+  return null;
+}
+
+/** 写新键的任务对象一律清理旧键，避免两份范围字段并存。 */
+function withoutLegacyAccountScope(task) {
+  const result = { ...task };
+  delete result[LEGACY_ACCOUNT_SCOPE_KEY];
+  return result;
+}
+
 function taskAccountUids(task) {
-  const raw = task && task[ACCOUNT_SCOPE_KEY];
+  const raw = rawAccountScope(task);
   if (!Array.isArray(raw)) return null;
   return [...new Set(raw.map(cleanUid).filter(Boolean))];
 }
 
 /** legacy：历史任务没有范围字段；global：显式 [] 表示不限账号；scoped：限定账号列表。 */
 function taskAccountScopeKind(task) {
-  const raw = task && task[ACCOUNT_SCOPE_KEY];
+  const raw = rawAccountScope(task);
   if (!Array.isArray(raw)) return 'legacy';
   return taskAccountUids(task).length ? 'scoped' : 'global';
 }
@@ -56,10 +72,14 @@ function scopeTaskToAccount(task, uid) {
   const accountUid = cleanUid(uid);
   if (!accountUid) return task;
   const scope = taskAccountUids(task);
+  // 只带旧键的任务在不变更范围时也迁移到新键，不能把旧键删掉后丢失范围。
+  const normalized = Array.isArray(task && task[ACCOUNT_SCOPE_KEY])
+    ? withoutLegacyAccountScope(task)
+    : withoutLegacyAccountScope({ ...task, [ACCOUNT_SCOPE_KEY]: Array.isArray(rawAccountScope(task)) ? rawAccountScope(task).slice() : [] });
   // 显式 [] 是用户选择的全局任务，不能被同步或默认保存逻辑改成绑定账号。
-  if (scope && !scope.length) return task;
-  if (scope && scope.includes(accountUid)) return task;
-  return { ...task, [ACCOUNT_SCOPE_KEY]: [...(scope || []), accountUid] };
+  if (scope && !scope.length) return normalized;
+  if (scope && scope.includes(accountUid)) return normalized;
+  return withoutLegacyAccountScope({ ...task, [ACCOUNT_SCOPE_KEY]: [...(scope || []), accountUid] });
 }
 
 /**
@@ -69,14 +89,15 @@ function scopeTaskToAccount(task, uid) {
  * - 未传且新建任务：沿用旧行为绑定当前账号，账号未知时不写入范围。
  */
 function applyTaskAccountScopeForSave(task, existingTask, currentUid, scopeInput) {
-  const result = { ...task };
+  const result = withoutLegacyAccountScope(task);
   if (scopeInput && scopeInput.provided) {
     result[ACCOUNT_SCOPE_KEY] = scopeInput.uids.slice();
     return result;
   }
   if (existingTask) {
-    if (Array.isArray(existingTask[ACCOUNT_SCOPE_KEY])) {
-      result[ACCOUNT_SCOPE_KEY] = existingTask[ACCOUNT_SCOPE_KEY].slice();
+    const existingScope = rawAccountScope(existingTask);
+    if (Array.isArray(existingScope)) {
+      result[ACCOUNT_SCOPE_KEY] = existingScope.slice();
     } else {
       delete result[ACCOUNT_SCOPE_KEY];
     }
@@ -227,7 +248,7 @@ function moveAutomationsToAccount(dataDir, targetUid) {
     if (!scope || !scope.length) return task;
     if (scope.length === 1 && scope[0] === target) return task;
     moved++;
-    return { ...task, [ACCOUNT_SCOPE_KEY]: [target] };
+    return withoutLegacyAccountScope({ ...task, [ACCOUNT_SCOPE_KEY]: [target] });
   });
   if (moved) writeAutomations(dataDir, next);
   return { moved, total: tasks.length };
@@ -262,6 +283,7 @@ function selectScheduledTaskAccount(task, currentUid, accounts = []) {
 
 module.exports = {
   ACCOUNT_SCOPE_KEY,
+  LEGACY_ACCOUNT_SCOPE_KEY,
   cleanUid,
   taskAccountUids,
   taskAccountScopeKind,

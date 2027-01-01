@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "id": "daily-growth-and-buddy",
-  "revision": 3,
+  "revision": 6,
   "name": "派猫猫旅行",
-  "description": "自动选择已拥有的 Buddy 派出旅行并领取旅行礼物 未领养 Buddy 的账号需先在官网同意协议并解锁 此任务会跳过 需要 WorkDaddy 1.2.66 或更新版本",
+  "description": "自动选择已拥有的 Buddy 派出旅行并领取旅行礼物 按旅行到达时间自动检测归来 领取后立即再次派出 未领养 Buddy 的账号自动触发领取 Buddy 无需固定间隔",
   "enabled": true,
   "concurrency": {
     "policy": "skip"
@@ -17,8 +17,7 @@
     "oncePerNavigation": false
   },
   "schedule": {
-    "type": "interval",
-    "minutes": 60
+    "type": "detect"
   },
   "variables": {},
   "steps": [
@@ -30,190 +29,185 @@
         {
           "op": "state.get",
           "scope": "account",
-          "key": "catSettledDay",
-          "saveAs": "catSettledDay"
+          "key": "detectNextAt",
+          "saveAs": "detectNextAt"
         },
         {
           "op": "logic.if",
           "condition": {
-            "left": "{{vars.catSettledDay}}",
-            "operator": "notEquals",
-            "right": "{{runtime.time.localDate}}"
+            "left": "{{runtime.time.epochMs}}",
+            "operator": "lt",
+            "right": "{{vars.detectNextAt}}"
           },
           "then": [
             {
-              "op": "state.get",
-              "scope": "account",
-              "key": "catNextCheckAt",
-              "saveAs": "catNextCheckAt"
+              "op": "log.write",
+              "message": "账号 {account} 未到下次 Buddy 旅行检测时间 跳过本次检查",
+              "params": {
+                "account": "{{account.uid}}"
+              }
+            }
+          ],
+          "else": [
+            {
+              "op": "vars.set",
+              "key": "buddySelected",
+              "value": false
             },
             {
-              "op": "logic.if",
-              "condition": {
-                "left": "{{runtime.time.epochMs}}",
-                "operator": "lt",
-                "right": "{{vars.catNextCheckAt}}"
-              },
-              "then": [
+              "op": "vars.set",
+              "key": "skipTravel",
+              "value": false
+            },
+            {
+              "op": "vars.set",
+              "key": "accountError",
+              "value": false
+            },
+            {
+              "op": "log.write",
+              "message": "账号 {account} 开始检查猫猫旅行",
+              "params": {
+                "account": "{{account.uid}}"
+              }
+            },
+            {
+              "op": "logic.catch",
+              "steps": [
                 {
-                  "op": "log.write",
-                  "message": "账号 {account} 距上次检查不足 55 分钟 跳过本次猫猫旅行检查",
-                  "params": {
-                    "account": "{{account.uid}}"
-                  }
-                }
-              ],
-              "else": [
-                {
-                  "op": "vars.set",
-                  "key": "buddySelected",
-                  "value": false
+                  "op": "http.requestAsAccount",
+                  "method": "GET",
+                  "url": "https://www.workbuddy.cn/activity/growth/buddy/info",
+                  "timeoutMs": 15000,
+                  "throwOnHttpError": true,
+                  "saveAs": "buddyInfo"
                 },
                 {
-                  "op": "vars.set",
-                  "key": "skipTravel",
-                  "value": false
+                  "op": "logic.assert",
+                  "condition": {
+                    "left": "{{vars.buddyInfo.json.code}}",
+                    "operator": "equals",
+                    "right": 0
+                  },
+                  "message": "当前 Buddy 查询失败"
                 },
                 {
-                  "op": "log.write",
-                  "message": "账号 {account} 开始检查猫猫旅行",
-                  "params": {
-                    "account": "{{account.uid}}"
-                  }
+                  "op": "http.requestAsAccount",
+                  "method": "GET",
+                  "url": "https://www.workbuddy.cn/activity/growth/buddy/list",
+                  "timeoutMs": 15000,
+                  "throwOnHttpError": true,
+                  "saveAs": "buddyList"
                 },
                 {
-                  "op": "logic.catch",
-                  "steps": [
-                    {
-                      "op": "http.requestAsAccount",
-                      "method": "GET",
-                      "url": "https://www.workbuddy.cn/activity/growth/buddy/info",
-                      "timeoutMs": 15000,
-                      "throwOnHttpError": true,
-                      "saveAs": "buddyInfo"
-                    },
-                    {
-                      "op": "logic.assert",
-                      "condition": {
-                        "left": "{{vars.buddyInfo.json.code}}",
-                        "operator": "equals",
-                        "right": 0
-                      },
-                      "message": "当前 Buddy 查询失败"
-                    },
-                    {
-                      "op": "http.requestAsAccount",
-                      "method": "GET",
-                      "url": "https://www.workbuddy.cn/activity/growth/buddy/list",
-                      "timeoutMs": 15000,
-                      "throwOnHttpError": true,
-                      "saveAs": "buddyList"
-                    },
-                    {
-                      "op": "logic.assert",
-                      "condition": {
-                        "left": "{{vars.buddyList.json.code}}",
-                        "operator": "equals",
-                        "right": 0
-                      },
-                      "message": "Buddy 列表查询失败"
-                    },
+                  "op": "logic.assert",
+                  "condition": {
+                    "left": "{{vars.buddyList.json.code}}",
+                    "operator": "equals",
+                    "right": 0
+                  },
+                  "message": "Buddy 列表查询失败"
+                },
+                {
+                  "op": "logic.if",
+                  "condition": {
+                    "left": "{{vars.buddyInfo.json.data.buddy}}",
+                    "operator": "falsy"
+                  },
+                  "then": [
                     {
                       "op": "logic.if",
                       "condition": {
-                        "left": "{{vars.buddyInfo.json.data.buddy}}",
-                        "operator": "falsy"
+                        "left": "{{vars.buddyList.json.data.buddies.length}}",
+                        "operator": "equals",
+                        "right": 0
                       },
                       "then": [
                         {
+                          "op": "log.write",
+                          "message": "账号 {account} 尚未领养 Buddy 今日跳过旅行 等待自动领取 Buddy 任务检测",
+                          "params": {
+                            "account": "{{account.uid}}"
+                          }
+                        },
+                        {
+                          "op": "vars.set",
+                          "key": "skipTravel",
+                          "value": true
+                        },
+                        {
+                          "op": "state.set",
+                          "scope": "account",
+                          "key": "catSettledDay",
+                          "value": "{{runtime.time.localDate}}"
+                        },
+                        {
+                          "op": "state.set",
+                          "scope": "account",
+                          "key": "detectNextAt",
+                          "value": "{{runtime.time.nextDayMs}}"
+                        }
+                      ]
+                    },
+                    {
+                      "op": "logic.forEach",
+                      "items": "{{vars.buddyList.json.data.buddies}}",
+                      "steps": [
+                        {
                           "op": "logic.if",
                           "condition": {
-                            "left": "{{vars.buddyList.json.data.buddies.length}}",
-                            "operator": "equals",
-                            "right": 0
+                            "left": "{{vars.buddySelected}}",
+                            "operator": "falsy"
                           },
                           "then": [
                             {
-                              "op": "log.write",
-                              "message": "账号 {account} 尚未领养 Buddy 跳过旅行 请先在官网同意领养协议并解锁",
-                              "params": {
-                                "account": "{{account.uid}}"
-                              }
-                            },
-                            {
-                              "op": "vars.set",
-                              "key": "skipTravel",
-                              "value": true
-                            },
-                            {
-                              "op": "state.set",
-                              "scope": "account",
-                              "key": "catSettledDay",
-                              "value": "{{runtime.time.localDate}}"
-                            }
-                          ]
-                        },
-                        {
-                          "op": "logic.forEach",
-                          "items": "{{vars.buddyList.json.data.buddies}}",
-                          "steps": [
-                            {
                               "op": "logic.if",
                               "condition": {
-                                "left": "{{vars.buddySelected}}",
-                                "operator": "falsy"
+                                "left": "{{vars.item.instance_id}}",
+                                "operator": "matches",
+                                "right": "^[1-9][0-9]{0,14}$"
                               },
                               "then": [
                                 {
-                                  "op": "logic.if",
-                                  "condition": {
-                                    "left": "{{vars.item.instance_id}}",
-                                    "operator": "matches",
-                                    "right": "^[1-9][0-9]{0,14}$"
+                                  "op": "value.number",
+                                  "operator": "add",
+                                  "values": [
+                                    "{{vars.item.instance_id}}",
+                                    0
+                                  ],
+                                  "saveAs": "selectedBuddyId"
+                                },
+                                {
+                                  "op": "http.requestAsAccount",
+                                  "method": "POST",
+                                  "url": "https://www.workbuddy.cn/activity/growth/buddy/switch",
+                                  "body": {
+                                    "instance_id": "{{vars.selectedBuddyId}}"
                                   },
-                                  "then": [
-                                    {
-                                      "op": "value.number",
-                                      "operator": "add",
-                                      "values": [
-                                        "{{vars.item.instance_id}}",
-                                        0
-                                      ],
-                                      "saveAs": "selectedBuddyId"
-                                    },
-                                    {
-                                      "op": "http.requestAsAccount",
-                                      "method": "POST",
-                                      "url": "https://www.workbuddy.cn/activity/growth/buddy/switch",
-                                      "body": {
-                                        "instance_id": "{{vars.selectedBuddyId}}"
-                                      },
-                                      "timeoutMs": 15000,
-                                      "throwOnHttpError": true,
-                                      "saveAs": "actionResult"
-                                    },
-                                    {
-                                      "op": "logic.assert",
-                                      "condition": {
-                                        "left": "{{vars.actionResult.json.code}}",
-                                        "operator": "equals",
-                                        "right": 0
-                                      },
-                                      "message": "选择当前 Buddy 失败"
-                                    },
-                                    {
-                                      "op": "vars.set",
-                                      "key": "buddySelected",
-                                      "value": true
-                                    },
-                                    {
-                                      "op": "log.write",
-                                      "message": "账号 {account} 已选择拥有的 Buddy",
-                                      "params": {
-                                        "account": "{{account.uid}}"
-                                      }
-                                    }
-                                  ]
+                                  "timeoutMs": 15000,
+                                  "throwOnHttpError": true,
+                                  "saveAs": "actionResult"
+                                },
+                                {
+                                  "op": "logic.assert",
+                                  "condition": {
+                                    "left": "{{vars.actionResult.json.code}}",
+                                    "operator": "equals",
+                                    "right": 0
+                                  },
+                                  "message": "选择当前 Buddy 失败"
+                                },
+                                {
+                                  "op": "vars.set",
+                                  "key": "buddySelected",
+                                  "value": true
+                                },
+                                {
+                                  "op": "log.write",
+                                  "message": "账号 {account} 已选择拥有的 Buddy",
+                                  "params": {
+                                    "account": "{{account.uid}}"
+                                  }
                                 }
                               ]
                             }
@@ -221,47 +215,112 @@
                         }
                       ]
                     }
-                  ],
-                  "onError": [
-                    {
-                      "op": "log.write",
-                      "message": "账号 {account} Buddy 查询或选择失败 {reason}",
-                      "params": {
-                        "account": "{{account.uid}}",
-                        "reason": "{{vars.error.message}}"
-                      }
-                    },
-                    {
-                      "op": "vars.set",
-                      "key": "hadError",
-                      "value": true
-                    }
                   ]
+                }
+              ],
+              "onError": [
+                {
+                  "op": "log.write",
+                  "message": "账号 {account} Buddy 查询或选择失败 {reason}",
+                  "params": {
+                    "account": "{{account.uid}}",
+                    "reason": "{{vars.error.message}}"
+                  }
                 },
                 {
-                  "op": "logic.catch",
-                  "steps": [
+                  "op": "vars.set",
+                  "key": "hadError",
+                  "value": true
+                },
+                {
+                  "op": "vars.set",
+                  "key": "accountError",
+                  "value": true
+                }
+              ]
+            },
+            {
+              "op": "logic.catch",
+              "steps": [
+                {
+                  "op": "logic.if",
+                  "condition": {
+                    "left": "{{vars.skipTravel}}",
+                    "operator": "falsy"
+                  },
+                  "then": [
+                    {
+                      "op": "state.get",
+                      "scope": "account",
+                      "key": "catSettledDay",
+                      "saveAs": "catSettledDay"
+                    },
                     {
                       "op": "logic.if",
                       "condition": {
-                        "left": "{{vars.skipTravel}}",
-                        "operator": "falsy"
+                        "left": "{{vars.catSettledDay}}",
+                        "operator": "notEquals",
+                        "right": "{{runtime.time.localDate}}"
                       },
                       "then": [
                         {
-                          "op": "state.get",
-                          "scope": "account",
-                          "key": "catSettledDay",
-                          "saveAs": "catSettledDay"
+                          "op": "http.requestAsAccount",
+                          "method": "GET",
+                          "url": "https://www.workbuddy.cn/activity/growth/buddy/travel/status",
+                          "timeoutMs": 15000,
+                          "throwOnHttpError": true,
+                          "saveAs": "catStatus"
+                        },
+                        {
+                          "op": "logic.assert",
+                          "condition": {
+                            "left": "{{vars.catStatus.json.code}}",
+                            "operator": "equals",
+                            "right": 0
+                          },
+                          "message": "Buddy 旅行状态查询失败"
+                        },
+                        {
+                          "op": "log.write",
+                          "message": "账号 {account} 当前旅行状态 {state}",
+                          "params": {
+                            "account": "{{account.uid}}",
+                            "state": "{{vars.catStatus.json.data.state}}"
+                          }
                         },
                         {
                           "op": "logic.if",
                           "condition": {
-                            "left": "{{vars.catSettledDay}}",
-                            "operator": "notEquals",
-                            "right": "{{runtime.time.localDate}}"
+                            "left": "{{vars.catStatus.json.data.state}}",
+                            "operator": "equals",
+                            "right": "arrived"
                           },
                           "then": [
+                            {
+                              "op": "http.requestAsAccount",
+                              "method": "POST",
+                              "url": "https://www.workbuddy.cn/activity/growth/buddy/travel/claim",
+                              "body": {},
+                              "timeoutMs": 15000,
+                              "throwOnHttpError": true,
+                              "saveAs": "actionResult"
+                            },
+                            {
+                              "op": "logic.assert",
+                              "condition": {
+                                "left": "{{vars.actionResult.json.code}}",
+                                "operator": "equals",
+                                "right": 0
+                              },
+                              "message": "旅行礼物领取失败"
+                            },
+                            {
+                              "op": "log.write",
+                              "message": "账号 {account} 旅行礼物领取成功",
+                              "params": {
+                                "account": "{{account.uid}}"
+                              }
+                            },
                             {
                               "op": "http.requestAsAccount",
                               "method": "GET",
@@ -277,256 +336,319 @@
                                 "operator": "equals",
                                 "right": 0
                               },
-                              "message": "Buddy 旅行状态查询失败"
-                            },
-                            {
-                              "op": "log.write",
-                              "message": "账号 {account} 当前旅行状态 {state}",
-                              "params": {
-                                "account": "{{account.uid}}",
-                                "state": "{{vars.catStatus.json.data.state}}"
-                              }
-                            },
+                              "message": "领取后旅行状态查询失败"
+                            }
+                          ]
+                        },
+                        {
+                          "op": "logic.if",
+                          "condition": {
+                            "left": "{{vars.catStatus.json.data.state}}",
+                            "operator": "equals",
+                            "right": "idle"
+                          },
+                          "then": [
                             {
                               "op": "logic.if",
                               "condition": {
-                                "left": "{{vars.catStatus.json.data.state}}",
+                                "left": "{{vars.catStatus.json.data.daily_limit_reached}}",
                                 "operator": "equals",
-                                "right": "arrived"
+                                "right": true
                               },
                               "then": [
                                 {
-                                  "op": "http.requestAsAccount",
-                                  "method": "POST",
-                                  "url": "https://www.workbuddy.cn/activity/growth/buddy/travel/claim",
-                                  "body": {},
-                                  "timeoutMs": 15000,
-                                  "throwOnHttpError": true,
-                                  "saveAs": "actionResult"
-                                },
-                                {
-                                  "op": "logic.assert",
-                                  "condition": {
-                                    "left": "{{vars.actionResult.json.code}}",
-                                    "operator": "equals",
-                                    "right": 0
-                                  },
-                                  "message": "旅行礼物领取失败"
+                                  "op": "state.set",
+                                  "scope": "account",
+                                  "key": "catSettledDay",
+                                  "value": "{{runtime.time.localDate}}"
                                 },
                                 {
                                   "op": "log.write",
-                                  "message": "账号 {account} 旅行礼物领取成功",
+                                  "message": "账号 {account} 今日旅行次数已用完",
                                   "params": {
                                     "account": "{{account.uid}}"
                                   }
-                                },
+                                }
+                              ],
+                              "else": [
                                 {
                                   "op": "http.requestAsAccount",
                                   "method": "GET",
-                                  "url": "https://www.workbuddy.cn/activity/growth/buddy/travel/status",
+                                  "url": "https://www.workbuddy.cn/activity/growth/buddy/info",
                                   "timeoutMs": 15000,
                                   "throwOnHttpError": true,
-                                  "saveAs": "catStatus"
+                                  "saveAs": "buddyInfo"
                                 },
                                 {
                                   "op": "logic.assert",
                                   "condition": {
-                                    "left": "{{vars.catStatus.json.code}}",
+                                    "left": "{{vars.buddyInfo.json.code}}",
                                     "operator": "equals",
                                     "right": 0
                                   },
-                                  "message": "领取后旅行状态查询失败"
-                                }
-                              ]
-                            },
-                            {
-                              "op": "logic.if",
-                              "condition": {
-                                "left": "{{vars.catStatus.json.data.state}}",
-                                "operator": "equals",
-                                "right": "idle"
-                              },
-                              "then": [
+                                  "message": "派出前当前 Buddy 查询失败"
+                                },
                                 {
                                   "op": "logic.if",
                                   "condition": {
-                                    "left": "{{vars.catStatus.json.data.daily_limit_reached}}",
-                                    "operator": "equals",
-                                    "right": true
+                                    "left": "{{vars.buddyInfo.json.data.buddy}}",
+                                    "operator": "truthy"
                                   },
                                   "then": [
                                     {
-                                      "op": "state.set",
-                                      "scope": "account",
-                                      "key": "catSettledDay",
-                                      "value": "{{runtime.time.localDate}}"
-                                    },
-                                    {
-                                      "op": "log.write",
-                                      "message": "账号 {account} 今日旅行次数已用完",
-                                      "params": {
-                                        "account": "{{account.uid}}"
-                                      }
-                                    }
-                                  ],
-                                  "else": [
-                                    {
                                       "op": "http.requestAsAccount",
                                       "method": "GET",
-                                      "url": "https://www.workbuddy.cn/activity/growth/buddy/info",
+                                      "url": "https://www.workbuddy.cn/v2/activity/growth/buddy/travel/config",
                                       "timeoutMs": 15000,
                                       "throwOnHttpError": true,
-                                      "saveAs": "buddyInfo"
+                                      "saveAs": "catConfig"
                                     },
                                     {
                                       "op": "logic.assert",
                                       "condition": {
-                                        "left": "{{vars.buddyInfo.json.code}}",
+                                        "left": "{{vars.catConfig.json.code}}",
                                         "operator": "equals",
                                         "right": 0
                                       },
-                                      "message": "派出前当前 Buddy 查询失败"
+                                      "message": "旅行地点查询失败"
                                     },
                                     {
                                       "op": "logic.if",
                                       "condition": {
-                                        "left": "{{vars.buddyInfo.json.data.buddy}}",
-                                        "operator": "truthy"
+                                        "left": "{{vars.catConfig.json.data.locations.length}}",
+                                        "operator": "gt",
+                                        "right": 0
                                       },
                                       "then": [
                                         {
                                           "op": "http.requestAsAccount",
-                                          "method": "GET",
-                                          "url": "https://www.workbuddy.cn/v2/activity/growth/buddy/travel/config",
+                                          "method": "POST",
+                                          "url": "https://www.workbuddy.cn/v2/activity/growth/buddy/travel/depart",
+                                          "body": {
+                                            "location_id": "{{vars.catConfig.json.data.locations.0.id}}"
+                                          },
                                           "timeoutMs": 15000,
                                           "throwOnHttpError": true,
-                                          "saveAs": "catConfig"
+                                          "saveAs": "actionResult"
                                         },
                                         {
                                           "op": "logic.assert",
                                           "condition": {
-                                            "left": "{{vars.catConfig.json.code}}",
+                                            "left": "{{vars.actionResult.json.code}}",
                                             "operator": "equals",
                                             "right": 0
                                           },
-                                          "message": "旅行地点查询失败"
+                                          "message": "Buddy 派出失败"
                                         },
                                         {
-                                          "op": "logic.if",
+                                          "op": "log.write",
+                                          "message": "账号 {account} Buddy 已派出旅行",
+                                          "params": {
+                                            "account": "{{account.uid}}"
+                                          }
+                                        },
+                                        {
+                                          "op": "http.requestAsAccount",
+                                          "method": "GET",
+                                          "url": "https://www.workbuddy.cn/activity/growth/buddy/travel/status",
+                                          "timeoutMs": 15000,
+                                          "throwOnHttpError": true,
+                                          "saveAs": "catStatus"
+                                        },
+                                        {
+                                          "op": "logic.assert",
                                           "condition": {
-                                            "left": "{{vars.catConfig.json.data.locations.length}}",
-                                            "operator": "gt",
+                                            "left": "{{vars.catStatus.json.code}}",
+                                            "operator": "equals",
                                             "right": 0
                                           },
-                                          "then": [
-                                            {
-                                              "op": "http.requestAsAccount",
-                                              "method": "POST",
-                                              "url": "https://www.workbuddy.cn/v2/activity/growth/buddy/travel/depart",
-                                              "body": {
-                                                "location_id": "{{vars.catConfig.json.data.locations.0.id}}"
-                                              },
-                                              "timeoutMs": 15000,
-                                              "throwOnHttpError": true,
-                                              "saveAs": "actionResult"
-                                            },
-                                            {
-                                              "op": "logic.assert",
-                                              "condition": {
-                                                "left": "{{vars.actionResult.json.code}}",
-                                                "operator": "equals",
-                                                "right": 0
-                                              },
-                                              "message": "Buddy 派出失败"
-                                            },
-                                            {
-                                              "op": "log.write",
-                                              "message": "账号 {account} Buddy 已派出旅行",
-                                              "params": {
-                                                "account": "{{account.uid}}"
-                                              }
-                                            }
-                                          ],
-                                          "else": [
-                                            {
-                                              "op": "log.write",
-                                              "message": "账号 {account} 暂无可用旅行地点",
-                                              "params": {
-                                                "account": "{{account.uid}}"
-                                              }
-                                            }
-                                          ]
+                                          "message": "派出后旅行状态查询失败"
                                         }
                                       ],
                                       "else": [
                                         {
                                           "op": "log.write",
-                                          "message": "账号 {account} 尚未选择 Buddy 暂不派出",
+                                          "message": "账号 {account} 暂无可用旅行地点",
                                           "params": {
                                             "account": "{{account.uid}}"
                                           }
                                         }
                                       ]
                                     }
+                                  ],
+                                  "else": [
+                                    {
+                                      "op": "log.write",
+                                      "message": "账号 {account} 尚未选择 Buddy 暂不派出",
+                                      "params": {
+                                        "account": "{{account.uid}}"
+                                      }
+                                    }
                                   ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "op": "vars.set",
+                          "key": "nextDetectAt",
+                          "value": 0
+                        },
+                        {
+                          "op": "logic.if",
+                          "condition": {
+                            "left": "{{vars.catStatus.json.data.state}}",
+                            "operator": "equals",
+                            "right": "traveling"
+                          },
+                          "then": [
+                            {
+                              "op": "logic.if",
+                              "condition": {
+                                "left": "{{vars.catStatus.json.data.arrive_at}}",
+                                "operator": "gt",
+                                "right": 0
+                              },
+                              "then": [
+                                {
+                                  "op": "value.number",
+                                  "operator": "multiply",
+                                  "values": [
+                                    "{{vars.catStatus.json.data.arrive_at}}",
+                                    1000
+                                  ],
+                                  "saveAs": "arriveAtMs"
+                                },
+                                {
+                                  "op": "value.number",
+                                  "operator": "add",
+                                  "values": [
+                                    "{{vars.arriveAtMs}}",
+                                    3000
+                                  ],
+                                  "saveAs": "nextDetectAt"
+                                }
+                              ],
+                              "else": [
+                                {
+                                  "op": "value.number",
+                                  "operator": "add",
+                                  "values": [
+                                    "{{runtime.time.epochMs}}",
+                                    3600000
+                                  ],
+                                  "saveAs": "nextDetectAt"
                                 }
                               ]
                             }
                           ],
                           "else": [
                             {
-                              "op": "log.write",
-                              "message": "账号 {account} 今天已经处理过旅行 跳过",
-                              "params": {
-                                "account": "{{account.uid}}"
-                              }
+                              "op": "logic.if",
+                              "condition": {
+                                "left": "{{vars.catStatus.json.data.daily_limit_reached}}",
+                                "operator": "equals",
+                                "right": true
+                              },
+                              "then": [
+                                {
+                                  "op": "vars.set",
+                                  "key": "nextDetectAt",
+                                  "value": "{{runtime.time.nextDayMs}}"
+                                }
+                              ],
+                              "else": [
+                                {
+                                  "op": "value.number",
+                                  "operator": "add",
+                                  "values": [
+                                    "{{runtime.time.epochMs}}",
+                                    300000
+                                  ],
+                                  "saveAs": "nextDetectAt"
+                                }
+                              ]
                             }
                           ]
+                        },
+                        {
+                          "op": "state.set",
+                          "scope": "account",
+                          "key": "detectNextAt",
+                          "value": "{{vars.nextDetectAt}}"
+                        }
+                      ],
+                      "else": [
+                        {
+                          "op": "log.write",
+                          "message": "账号 {account} 今天已经处理过旅行 跳过",
+                          "params": {
+                            "account": "{{account.uid}}"
+                          }
+                        },
+                        {
+                          "op": "state.set",
+                          "scope": "account",
+                          "key": "detectNextAt",
+                          "value": "{{runtime.time.nextDayMs}}"
                         }
                       ]
                     }
-                  ],
-                  "onError": [
-                    {
-                      "op": "log.write",
-                      "message": "账号 {account} 旅行处理失败 {reason}",
-                      "params": {
-                        "account": "{{account.uid}}",
-                        "reason": "{{vars.error.message}}"
-                      }
-                    },
-                    {
-                      "op": "vars.set",
-                      "key": "hadError",
-                      "value": true
-                    }
                   ]
+                }
+              ],
+              "onError": [
+                {
+                  "op": "log.write",
+                  "message": "账号 {account} 旅行处理失败 {reason}",
+                  "params": {
+                    "account": "{{account.uid}}",
+                    "reason": "{{vars.error.message}}"
+                  }
                 },
+                {
+                  "op": "vars.set",
+                  "key": "hadError",
+                  "value": true
+                },
+                {
+                  "op": "vars.set",
+                  "key": "accountError",
+                  "value": true
+                }
+              ]
+            },
+            {
+              "op": "logic.if",
+              "condition": {
+                "left": "{{vars.accountError}}",
+                "operator": "truthy"
+              },
+              "then": [
                 {
                   "op": "value.number",
                   "operator": "add",
                   "values": [
                     "{{runtime.time.epochMs}}",
-                    3300000
+                    300000
                   ],
-                  "saveAs": "catNextCheckAt"
+                  "saveAs": "nextDetectAt"
                 },
                 {
                   "op": "state.set",
                   "scope": "account",
-                  "key": "catNextCheckAt",
-                  "value": "{{vars.catNextCheckAt}}"
+                  "key": "detectNextAt",
+                  "value": "{{vars.nextDetectAt}}"
+                },
+                {
+                  "op": "log.write",
+                  "message": "账号 {account} 本轮 Buddy 检查失败 5 分钟后重试",
+                  "params": {
+                    "account": "{{account.uid}}"
+                  }
                 }
               ]
-            }
-          ],
-          "else": [
-            {
-              "op": "log.write",
-              "message": "账号 {account} 今天已处理过猫猫旅行 跳过",
-              "params": {
-                "account": "{{account.uid}}"
-              }
             }
           ]
         }
@@ -542,6 +664,14 @@
     }
   ],
   "upgradeFromContentHashes": [
-    "91c8e3c57368f05099cfe27c9056c28df9b493e94efa60af99fe06a3b068a4f4"
+    "91c8e3c57368f05099cfe27c9056c28df9b493e94efa60af99fe06a3b068a4f4",
+    "b6f449c73985e4eab4d4bc5775aeb1c8ec81edfe555575fa5d39d6a7f13c8caa",
+    "40977258118d0eb040fc0e9c4e3a030d644f7f522d9a331ef49c2d50487d6b85",
+    "91c8e3c57368f05099cfe27c9056c28df9b493e94efa60af99fe06a3b068a4f4",
+    "8177587fb4a51550b91a821d69fe1d282d63a3bee29df694817a51c5cf0d7570",
+    "e330c49b5221fdd8b0390d8d85820d3ae6e9d382aa45afa2039863fcd4785223",
+    "4491ad1f9a7d656b38456f9475c5d005fa15ec724e5ec27f3ba3845cdee36538",
+    "c4ae4ed4b2bfbe34a37b38322d653dac1319dccdefa05c9d7e1f8dc08b8e0bc6",
+    "bba50ca2d26ae9fb627ebc228ee21e93b9f3076aa3020ddff32be67df0c5debb"
   ]
 }

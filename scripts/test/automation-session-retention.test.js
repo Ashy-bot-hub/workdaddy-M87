@@ -190,7 +190,7 @@ test('空壳清理：索引不完整时跳过未索引会话，完整索引下�
   assert.deepEqual(Array.from(await partial.findShellSessionIds(rows)), ['shell'], '索引不完整时未索引会话保留');
 });
 
-test('daemon 与面板接线：记录、清理、回收站到期删除与 CodeDaddy 直接删除', () => {
+test('daemon 与面板接线：记录、清理、回收站到期删除与 CodeBabby 直接删除', () => {
   assert.match(daemonSource, /markRunResult\(DATA_DIR, \{ taskId: task\.id, runId: id, status: run\.status \}\)/);
   assert.match(daemonSource, /reconcileRunning\(DATA_DIR\)/); assert.match(daemonSource, /pruneAutomationSessionsForTask\(task\.id/);
   assert.match(daemonSource, /p === '\/api\/automations\/session-retention'/); assert.match(daemonSource, /p === '\/api\/sessions\/cleanup-empty'/);
@@ -204,7 +204,7 @@ test('daemon 与面板接线：记录、清理、回收站到期删除与 CodeDa
   const purgeBlock = daemonSource.slice(daemonSource.indexOf('async function purgeSoftDeletedSessions'), daemonSource.indexOf('async function purgeSoftDeletedSessions') + 1600);
   assert.match(purgeBlock, /跳过归属不明的回收站会话[\s\S]{0,160}?continue;/);
   assert.doesNotMatch(injectSource, /wbs-auto-retention-select|wbs-auto-clean-empty/, '注入式自动化会话保留与空壳清理入口已移除');
-  assert.doesNotMatch(injectSource, /retentionIsCodeDaddy/, '不再保留注入式会话保留文案分支');
+  assert.doesNotMatch(injectSource, /retentionIsCodeBabby/, '不再保留注入式会话保留文案分支');
   assert.match(daemonSource, /cleanupRoutineCloudSessionsForRun\(id\)/, '运行结束自动清理本次新建的云端会话');
 });
 
@@ -257,7 +257,7 @@ function cloudCleanupSandbox(initialEntries) {
 test('运行结束自动清理本次新建的云端会话 失败保留账本条目并记录重试元数据', async () => {
   const h = cloudCleanupSandbox();
   const result = await h.sandbox.cleanupRoutineCloudSessionsForRun('run-1');
-  assert.deepEqual(JSON.parse(JSON.stringify(result)), { cleaned: 1, failed: 1, pending: 2 });
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), { cleaned: 1, failed: 1, pending: 2, blocked: 0, dropped: 0 });
   assert.deepEqual(h.calls.deleted.map((c) => [c.apiHost, c.conversationId, c.token]), [
     ['https://www.workbuddy.cn', 'conv-1', 'tk'],
     ['https://www.workbuddy.cn', 'conv-2', 'tk'],
@@ -269,7 +269,7 @@ test('运行结束自动清理本次新建的云端会话 失败保留账本条�
   assert.equal(h.getEntries()[0].cleanupAttempts, 1, '失败次数写入账本');
   assert.ok(h.getEntries()[0].cleanupNextRetryAt > h.calls.marked[0].now, '失败后安排退避重试');
   assert.ok(h.calls.logs.some((line) => /自动清理云端会话失败 第1次/.test(line)) && h.calls.logs.some((line) => /已删除=1 失败=1 待清理=2/.test(line)));
-  assert.deepEqual(JSON.parse(JSON.stringify(await h.sandbox.cleanupRoutineCloudSessionsForRun(''))), { cleaned: 0, failed: 0, pending: 2 }, '未到重试时间不重复请求');
+  assert.deepEqual(JSON.parse(JSON.stringify(await h.sandbox.cleanupRoutineCloudSessionsForRun(''))), { cleaned: 0, failed: 0, pending: 2, blocked: 0, dropped: 0 }, '未到重试时间不重复请求');
   await assert.rejects(() => h.sandbox.deleteRoutineCloudConversation('u1', ''), /云端会话 ID 无效/);
 });
 
@@ -278,15 +278,17 @@ test('运行结束补偿清理历史失败条目并在成功后移除账本', as
     { id: 'u2:conv-2', accountUid: 'u2', conversationId: 'conv-2', runId: 'run-old', cleanupAttempts: 2, cleanupNextRetryAt: 1 },
     { id: 'u4:conv-4', accountUid: 'u4', conversationId: 'conv-4', runId: 'run-old', cleanupAttempts: 1, cleanupNextRetryAt: Date.now() + 600000 },
   ]);
-  const result = await h.sandbox.cleanupRoutineCloudSessionsForRun('run-new');
-  assert.deepEqual(JSON.parse(JSON.stringify(result)), { cleaned: 0, failed: 1, pending: 2 }, '退避到期的旧条目会被重试 其它条目稍后再试');
+  const isolated = await h.sandbox.cleanupRoutineCloudSessionsForRun('run-new');
+  assert.equal(isolated.cleaned, 0, '运行结束只清理本次 run 的条目');
+  const result = await h.sandbox.cleanupRoutineCloudSessionsForRun('');
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), { cleaned: 0, failed: 1, pending: 2, blocked: 0, dropped: 0 }, '后台补偿重试退避到期的旧条目 其它条目稍后再试');
   assert.deepEqual(h.calls.deleted.map((c) => c.conversationId), ['conv-2']);
   assert.equal(h.getEntries().find((e) => e.id === 'u2:conv-2').cleanupAttempts, 3);
   const recovered = cloudCleanupSandbox([
     { id: 'u3:conv-3', accountUid: 'u3', conversationId: 'conv-3', runId: 'run-old', cleanupAttempts: 1, cleanupNextRetryAt: 1 },
   ]);
-  const next = await recovered.sandbox.cleanupRoutineCloudSessionsForRun('run-new');
-  assert.deepEqual(JSON.parse(JSON.stringify(next)), { cleaned: 1, failed: 0, pending: 0 }, '重试成功后账本清空');
+  const next = await recovered.sandbox.cleanupRoutineCloudSessionsForRun('');
+  assert.deepEqual(JSON.parse(JSON.stringify(next)), { cleaned: 1, failed: 0, pending: 0, blocked: 0, dropped: 0 }, '重试成功后账本清空');
   assert.deepEqual(recovered.getEntries(), []);
   assert.deepEqual(recovered.calls.removed, ['u3:conv-3']);
 });

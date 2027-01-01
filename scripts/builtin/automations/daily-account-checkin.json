@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "id": "daily-account-checkin",
-  "revision": 3,
+  "revision": 5,
   "name": "循环账号静默签到",
-  "description": "使用各账号 token 签到 不切换当前账号 跳过今日已签到账号 每小时 客户端加载和打开面板时检查 每天只签到一次",
+  "description": "使用各账号 token 签到 不切换当前账号 跳过今日已签到账号 按账号到期时间自动检测 每天零点立即签到",
   "enabled": true,
   "trigger": {
     "type": "clientLoaded",
@@ -14,8 +14,7 @@
     "oncePerNavigation": true
   },
   "schedule": {
-    "type": "interval",
-    "minutes": 60
+    "type": "detect"
   },
   "variables": {},
   "steps": [
@@ -27,111 +26,200 @@
         {
           "op": "state.get",
           "scope": "account",
-          "key": "checkinDay",
-          "saveAs": "checkinDay"
+          "key": "detectNextAt",
+          "saveAs": "detectNextAt"
         },
         {
           "op": "logic.if",
           "condition": {
-            "left": "{{vars.checkinDay}}",
-            "operator": "notEquals",
-            "right": "{{runtime.time.localDate}}"
+            "left": "{{runtime.time.epochMs}}",
+            "operator": "lt",
+            "right": "{{vars.detectNextAt}}"
           },
           "then": [
             {
-              "op": "state.get",
-              "scope": "account",
-              "key": "checkinRetryAt",
-              "saveAs": "checkinRetryAt"
-            },
-            {
-              "op": "logic.if",
-              "condition": {
-                "left": "{{runtime.time.epochMs}}",
-                "operator": "lt",
-                "right": "{{vars.checkinRetryAt}}"
-              },
-              "then": [
-                {
-                  "op": "log.write",
-                  "message": "账号 {account} 上次签到失败未满 30 分钟 跳过本次检查",
-                  "params": {
-                    "account": "{{account.uid}}"
-                  }
-                }
-              ],
-              "else": [
-                {
-                  "op": "logic.catch",
-                  "steps": [
-                    {
-                      "op": "account.checkin",
-                      "saveAs": "checkin"
-                    },
-                    {
-                      "op": "logic.if",
-                      "condition": {
-                        "left": "{{vars.checkin.skipped}}",
-                        "operator": "falsy"
-                      },
-                      "then": [
-                        {
-                          "op": "logic.delay",
-                          "ms": 250
-                        }
-                      ]
-                    },
-                    {
-                      "op": "logic.assert",
-                      "condition": {
-                        "left": "{{vars.checkin.ok}}",
-                        "operator": "truthy"
-                      },
-                      "message": "该账号签到未成功 请检查登录状态或签到活动"
-                    },
-                    {
-                      "op": "state.set",
-                      "scope": "account",
-                      "key": "checkinDay",
-                      "value": "{{runtime.time.localDate}}"
-                    }
-                  ],
-                  "onError": [
-                    {
-                      "op": "value.number",
-                      "operator": "add",
-                      "values": [
-                        "{{runtime.time.epochMs}}",
-                        1800000
-                      ],
-                      "saveAs": "checkinRetryAt"
-                    },
-                    {
-                      "op": "state.set",
-                      "scope": "account",
-                      "key": "checkinRetryAt",
-                      "value": "{{vars.checkinRetryAt}}"
-                    },
-                    {
-                      "op": "log.write",
-                      "message": "账号 {account} 签到失败 30 分钟内不再重试 {reason}",
-                      "params": {
-                        "account": "{{account.uid}}",
-                        "reason": "{{vars.error.message}}"
-                      }
-                    }
-                  ]
-                }
-              ]
+              "op": "log.write",
+              "message": "账号 {account} 未到下次签到检测时间 跳过本次检查",
+              "params": {
+                "account": "{{account.uid}}"
+              }
             }
           ],
           "else": [
             {
-              "op": "log.write",
-              "message": "账号 {account} 今天已签到检查过 跳过",
-              "params": {
-                "account": "{{account.uid}}"
-              }
+              "op": "state.get",
+              "scope": "account",
+              "key": "checkinDay",
+              "saveAs": "checkinDay"
+            },
+            {
+              "op": "logic.if",
+              "condition": {
+                "left": "{{vars.checkinDay}}",
+                "operator": "notEquals",
+                "right": "{{runtime.time.localDate}}"
+              },
+              "then": [
+                {
+                  "op": "state.get",
+                  "scope": "account",
+                  "key": "checkinRetryAt",
+                  "saveAs": "checkinRetryAt"
+                },
+                {
+                  "op": "logic.if",
+                  "condition": {
+                    "left": "{{runtime.time.epochMs}}",
+                    "operator": "lt",
+                    "right": "{{vars.checkinRetryAt}}"
+                  },
+                  "then": [
+                    {
+                      "op": "log.write",
+                      "message": "账号 {account} 上次签到失败 冷却期内跳过本次检查",
+                      "params": {
+                        "account": "{{account.uid}}"
+                      }
+                    },
+                    {
+                      "op": "state.set",
+                      "scope": "account",
+                      "key": "detectNextAt",
+                      "value": "{{vars.checkinRetryAt}}"
+                    }
+                  ],
+                  "else": [
+                    {
+                      "op": "logic.catch",
+                      "steps": [
+                        {
+                          "op": "account.checkin",
+                          "saveAs": "checkin"
+                        },
+                        {
+                          "op": "logic.if",
+                          "condition": {
+                            "left": "{{vars.checkin.skipped}}",
+                            "operator": "falsy"
+                          },
+                          "then": [
+                            {
+                              "op": "logic.delay",
+                              "ms": 250
+                            }
+                          ]
+                        },
+                        {
+                          "op": "logic.assert",
+                          "condition": {
+                            "left": "{{vars.checkin.ok}}",
+                            "operator": "truthy"
+                          },
+                          "message": "该账号签到未成功 请检查登录状态或签到活动"
+                        },
+                        {
+                          "op": "state.set",
+                          "scope": "account",
+                          "key": "checkinDay",
+                          "value": "{{runtime.time.localDate}}"
+                        },
+                        {
+                          "op": "state.set",
+                          "scope": "account",
+                          "key": "detectNextAt",
+                          "value": "{{runtime.time.nextDayMs}}"
+                        }
+                      ],
+                      "onError": [
+                        {
+                          "op": "logic.if",
+                          "condition": {
+                            "left": "{{vars.checkin.transient}}",
+                            "operator": "truthy"
+                          },
+                          "then": [
+                            {
+                              "op": "value.number",
+                              "operator": "add",
+                              "values": [
+                                "{{runtime.time.epochMs}}",
+                                10000
+                              ],
+                              "saveAs": "checkinRetryAt"
+                            },
+                            {
+                              "op": "state.set",
+                              "scope": "account",
+                              "key": "checkinRetryAt",
+                              "value": "{{vars.checkinRetryAt}}"
+                            },
+                            {
+                              "op": "log.write",
+                              "message": "账号 {account} 签到暂时失败 网络恢复后自动重试 {reason}",
+                              "params": {
+                                "account": "{{account.uid}}",
+                                "reason": "{{vars.error.message}}"
+                              }
+                            },
+                            {
+                              "op": "state.set",
+                              "scope": "account",
+                              "key": "detectNextAt",
+                              "value": "{{vars.checkinRetryAt}}"
+                            }
+                          ],
+                          "else": [
+                            {
+                              "op": "value.number",
+                              "operator": "add",
+                              "values": [
+                                "{{runtime.time.epochMs}}",
+                                1800000
+                              ],
+                              "saveAs": "checkinRetryAt"
+                            },
+                            {
+                              "op": "state.set",
+                              "scope": "account",
+                              "key": "checkinRetryAt",
+                              "value": "{{vars.checkinRetryAt}}"
+                            },
+                            {
+                              "op": "log.write",
+                              "message": "账号 {account} 签到失败 30 分钟内不再重试 {reason}",
+                              "params": {
+                                "account": "{{account.uid}}",
+                                "reason": "{{vars.error.message}}"
+                              }
+                            },
+                            {
+                              "op": "state.set",
+                              "scope": "account",
+                              "key": "detectNextAt",
+                              "value": "{{vars.checkinRetryAt}}"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "else": [
+                {
+                  "op": "log.write",
+                  "message": "账号 {account} 今天已签到检查过 跳过",
+                  "params": {
+                    "account": "{{account.uid}}"
+                  }
+                },
+                {
+                  "op": "state.set",
+                  "scope": "account",
+                  "key": "detectNextAt",
+                  "value": "{{runtime.time.nextDayMs}}"
+                }
+              ]
             }
           ]
         }
@@ -141,6 +229,11 @@
   "onSuccess": [],
   "onFailure": [],
   "upgradeFromContentHashes": [
-    "8d22e91d6533702949332159da5b071eec0d9383dded9ed5c215fe4359f1d6e8"
+    "8d22e91d6533702949332159da5b071eec0d9383dded9ed5c215fe4359f1d6e8",
+    "d75b3d3dc5dc89a93b7cff0b7c0852fee1ec33b724165f305f1b0dd05410b00a",
+    "d75b3d3dc5dc89a93b7cff0b7c0852fee1ec33b724165f305f1b0dd05410b00a",
+    "8d22e91d6533702949332159da5b071eec0d9383dded9ed5c215fe4359f1d6e8",
+    "2dda13af4817c8783ca8cf7e7796ad42e48679f967bb9f30149a381664dec192",
+    "5536bd9cf1b6e9d86f92aa66c4e9f5b00e7f6c1b266b62d1a4fbf65514e5f84c"
   ]
 }

@@ -1,0 +1,343 @@
+{
+  "schemaVersion": 2,
+  "id": "daily-growth-buddy-claim",
+  "revision": 3,
+  "name": "自动领取 Buddy",
+  "description": "自动检测各账号是否已有 Buddy 或新手任务已完成但尚未领取 自动同意首领 Buddy 奖励领取协议并领取新手 Buddy 领取完成后自动派出旅行 已有 Buddy 的账号不再重复检查",
+  "enabled": true,
+  "trigger": {
+    "type": "clientLoaded",
+    "types": [
+      "clientLoaded",
+      "panelOpened"
+    ],
+    "oncePerNavigation": true
+  },
+  "variables": {},
+  "steps": [
+    {
+      "op": "account.forEach",
+      "accounts": "all",
+      "switch": false,
+      "steps": [
+        {
+          "op": "state.get",
+          "scope": "account",
+          "key": "detectNextAt",
+          "saveAs": "detectNextAt"
+        },
+        {
+          "op": "logic.if",
+          "condition": {
+            "left": "{{runtime.time.epochMs}}",
+            "operator": "lt",
+            "right": "{{vars.detectNextAt}}"
+          },
+          "then": [
+            {
+              "op": "log.write",
+              "message": "账号 {account} 未到下次 Buddy 领取检测时间 跳过本次检查",
+              "params": {
+                "account": "{{account.uid}}"
+              }
+            }
+          ],
+          "else": [
+            {
+              "op": "logic.catch",
+              "steps": [
+                {
+                  "op": "http.requestAsAccount",
+                  "method": "GET",
+                  "url": "https://www.workbuddy.cn/activity/growth/buddy/visible",
+                  "timeoutMs": 15000,
+                  "throwOnHttpError": true,
+                  "saveAs": "buddyVisible"
+                },
+                {
+                  "op": "logic.assert",
+                  "condition": {
+                    "left": "{{vars.buddyVisible.json.code}}",
+                    "operator": "equals",
+                    "right": 0
+                  },
+                  "message": "Buddy 状态查询失败"
+                },
+                {
+                  "op": "logic.if",
+                  "condition": {
+                    "left": "{{vars.buddyVisible.json.data.has_buddy}}",
+                    "operator": "truthy"
+                  },
+                  "then": [
+                    {
+                      "op": "log.write",
+                      "message": "账号 {account} 已有 Buddy 跳过领取",
+                      "params": {
+                        "account": "{{account.uid}}"
+                      }
+                    },
+                    {
+                      "op": "value.number",
+                      "operator": "add",
+                      "values": [
+                        "{{runtime.time.epochMs}}",
+                        31536000000
+                      ],
+                      "saveAs": "nextDetectAt"
+                    },
+                    {
+                      "op": "state.set",
+                      "scope": "account",
+                      "key": "detectNextAt",
+                      "value": "{{vars.nextDetectAt}}"
+                    }
+                  ],
+                  "else": [
+                    {
+                      "op": "http.requestAsAccount",
+                      "method": "GET",
+                      "url": "https://www.workbuddy.cn/v2/activity/growth/tasks",
+                      "timeoutMs": 15000,
+                      "throwOnHttpError": true,
+                      "saveAs": "tasks"
+                    },
+                    {
+                      "op": "logic.assert",
+                      "condition": {
+                        "left": "{{vars.tasks.json.code}}",
+                        "operator": "equals",
+                        "right": 0
+                      },
+                      "message": "成长任务查询失败"
+                    },
+                    {
+                      "op": "vars.set",
+                      "key": "firstBuddyStatus",
+                      "value": ""
+                    },
+                    {
+                      "op": "logic.forEach",
+                      "items": "{{vars.tasks.json.data.tasks}}",
+                      "steps": [
+                        {
+                          "op": "logic.if",
+                          "condition": {
+                            "left": "{{vars.item.task_code}}",
+                            "operator": "equals",
+                            "right": "first_buddy"
+                          },
+                          "then": [
+                            {
+                              "op": "vars.set",
+                              "key": "firstBuddyStatus",
+                              "value": "{{vars.item.accept_status}}"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "op": "logic.if",
+                      "condition": {
+                        "left": "{{vars.firstBuddyStatus}}",
+                        "operator": "equals",
+                        "right": "completed"
+                      },
+                      "then": [
+                        {
+                          "op": "http.requestAsAccount",
+                          "method": "GET",
+                          "url": "https://www.workbuddy.cn/activity/growth/buddy/agreement",
+                          "timeoutMs": 15000,
+                          "throwOnHttpError": true,
+                          "saveAs": "agreement"
+                        },
+                        {
+                          "op": "logic.assert",
+                          "condition": {
+                            "left": "{{vars.agreement.json.code}}",
+                            "operator": "equals",
+                            "right": 0
+                          },
+                          "message": "Buddy 领取协议查询失败"
+                        },
+                        {
+                          "op": "logic.if",
+                          "condition": {
+                            "left": "{{vars.agreement.json.data.agreed}}",
+                            "operator": "falsy"
+                          },
+                          "then": [
+                            {
+                              "op": "http.requestAsAccount",
+                              "method": "POST",
+                              "url": "https://www.workbuddy.cn/activity/growth/buddy/agreement",
+                              "body": {
+                                "agree": true
+                              },
+                              "timeoutMs": 15000,
+                              "throwOnHttpError": true,
+                              "saveAs": "signResult"
+                            },
+                            {
+                              "op": "logic.assert",
+                              "condition": {
+                                "left": "{{vars.signResult.json.code}}",
+                                "operator": "equals",
+                                "right": 0
+                              },
+                              "message": "同意 Buddy 领取协议失败"
+                            },
+                            {
+                              "op": "log.write",
+                              "message": "账号 {account} 已同意首领 Buddy 奖励领取协议",
+                              "params": {
+                                "account": "{{account.uid}}"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "op": "http.requestAsAccount",
+                          "method": "POST",
+                          "url": "https://www.workbuddy.cn/activity/growth/buddy/first",
+                          "body": {},
+                          "timeoutMs": 15000,
+                          "throwOnHttpError": true,
+                          "saveAs": "firstResult"
+                        },
+                        {
+                          "op": "logic.assert",
+                          "condition": {
+                            "left": "{{vars.firstResult.json.code}}",
+                            "operator": "equals",
+                            "right": 0
+                          },
+                          "message": "领取 Buddy 失败"
+                        },
+                        {
+                          "op": "log.write",
+                          "message": "账号 {account} 已领取 Buddy {buddy}",
+                          "params": {
+                            "account": "{{account.uid}}",
+                            "buddy": "{{vars.firstResult.json.data.buddy.name}}"
+                          }
+                        },
+                        {
+                          "op": "value.number",
+                          "operator": "add",
+                          "values": [
+                            "{{runtime.time.epochMs}}",
+                            31536000000
+                          ],
+                          "saveAs": "nextDetectAt"
+                        },
+                        {
+                          "op": "state.set",
+                          "scope": "account",
+                          "key": "detectNextAt",
+                          "value": "{{vars.nextDetectAt}}"
+                        }
+                      ],
+                      "else": [
+                        {
+                          "op": "logic.if",
+                          "condition": {
+                            "left": "{{vars.firstBuddyStatus}}",
+                            "operator": "equals",
+                            "right": "claimed"
+                          },
+                          "then": [
+                            {
+                              "op": "log.write",
+                              "message": "账号 {account} 已领取过新手 Buddy 跳过",
+                              "params": {
+                                "account": "{{account.uid}}"
+                              }
+                            },
+                            {
+                              "op": "value.number",
+                              "operator": "add",
+                              "values": [
+                                "{{runtime.time.epochMs}}",
+                                31536000000
+                              ],
+                              "saveAs": "nextDetectAt"
+                            },
+                            {
+                              "op": "state.set",
+                              "scope": "account",
+                              "key": "detectNextAt",
+                              "value": "{{vars.nextDetectAt}}"
+                            }
+                          ],
+                          "else": [
+                            {
+                              "op": "log.write",
+                              "message": "账号 {account} 新手任务尚未完成 暂不领取 Buddy",
+                              "params": {
+                                "account": "{{account.uid}}"
+                              }
+                            },
+                            {
+                              "op": "value.number",
+                              "operator": "add",
+                              "values": [
+                                "{{runtime.time.epochMs}}",
+                                1800000
+                              ],
+                              "saveAs": "nextDetectAt"
+                            },
+                            {
+                              "op": "state.set",
+                              "scope": "account",
+                              "key": "detectNextAt",
+                              "value": "{{vars.nextDetectAt}}"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "onError": [
+                {
+                  "op": "log.write",
+                  "message": "账号 {account} 领取 Buddy 失败 {reason}",
+                  "params": {
+                    "account": "{{account.uid}}",
+                    "reason": "{{vars.error.message}}"
+                  }
+                },
+                {
+                  "op": "value.number",
+                  "operator": "add",
+                  "values": [
+                    "{{runtime.time.epochMs}}",
+                    1800000
+                  ],
+                  "saveAs": "nextDetectAt"
+                },
+                {
+                  "op": "state.set",
+                  "scope": "account",
+                  "key": "detectNextAt",
+                  "value": "{{vars.nextDetectAt}}"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "upgradeFromContentHashes": [
+    "d63a5b83771efce671b73781d727e1b39a9748dabd2c1c8067719fa0270c4799",
+    "44717855945244d6e7b16d6ca03aaed3f5551f98c623bb3d6cd895742c83bf7a"
+  ],
+  "schedule": {
+    "type": "detect"
+  }
+}

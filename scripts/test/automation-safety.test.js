@@ -19,7 +19,7 @@ function tempDir(t, prefix) {
 }
 
 test('reset_at 为 NULL 的限流记录按观察时间兜底过期，徽标可恢复健康', async (t) => {
-  const root = tempDir(t, 'workdaddy-rate-limit-');
+  const root = tempDir(t, 'workbabby-rate-limit-');
   const store = createCreditUsageStore({ dbPath: path.join(root, 'usage.db'), profileId: 'workbuddy-cn' });
   const now = Date.UTC(2026, 11, 10, 12, 0, 0);
   const stale = now - 6 * 60 * 60 * 1000 - 1000;
@@ -49,13 +49,13 @@ test('waitUntil 内的会话来发送/创建任务被校验拒绝', () => {
   assert.doesNotThrow(() => validateTask(makeTask([{ op: 'vars.set', key: 'ready', value: true }])));
 });
 test('内置任务默认开启，升级采用新定时并按产品改写请求域名与清理旧副本', (t) => {
-  const root = tempDir(t, 'workdaddy-builtin-');
+  const root = tempDir(t, 'workbabby-builtin-');
   const file = path.join(builtinDir, 'buddy-travel.json');
   assert.equal(installBuiltinTask(root, file, PROFILES['workbuddy-cn']).status, 'installed');
   const storeFile = path.join(root, 'automations.json');
   const read = () => JSON.parse(fs.readFileSync(storeFile, 'utf8'));
   let task = read().find((item) => item.id === 'daily-growth-and-buddy');
-  assert.deepEqual([task.enabled, task.schedule.minutes], [true, 60]);
+  assert.deepEqual([task.enabled, task.schedule.type], [true, 'detect']);
   assert.match(JSON.stringify(task.steps), /https:\/\/www\.workbuddy\.cn\/activity\/growth\/buddy\/info/);
   task.schedule = { type: 'interval', minutes: 10 };
   fs.writeFileSync(storeFile, JSON.stringify(read()));
@@ -65,15 +65,15 @@ test('内置任务默认开启，升级采用新定时并按产品改写请求�
   fs.writeFileSync(markerFile, JSON.stringify(markers));
   assert.equal(installBuiltinTask(root, file, PROFILES['workbuddy-cn']).status, 'upgraded');
   task = read().find((item) => item.id === 'daily-growth-and-buddy');
-  assert.deepEqual([task.schedule.minutes, task.enabled], [60, true], '升级采用新定时');
-  const cnRoot = tempDir(t, 'workdaddy-builtin-cn-');
+  assert.deepEqual([task.schedule.type, task.enabled], ['detect', true], '升级采用检测触发');
+  const cnRoot = tempDir(t, 'workbabby-builtin-cn-');
   assert.equal(installBuiltinTask(cnRoot, file, PROFILES['codebuddy-cn']).status, 'installed');
   const cnTask = JSON.parse(fs.readFileSync(path.join(cnRoot, 'automations.json'), 'utf8')).find((item) => item.id === 'daily-growth-and-buddy');
   assert.match(JSON.stringify(cnTask.steps), /https:\/\/www\.codebuddy\.cn\/activity\/growth\/buddy\/info/);
   for (const name of fs.readdirSync(builtinDir)) assert.equal(readPreset(name).enabled, true, name + ' 必须默认开启');
 });
 test('按预设名单清理旧版内置任务，用户任务与接管条目保留且幂等', (t) => {
-  const root = tempDir(t, 'workdaddy-builtin-legacy-');
+  const root = tempDir(t, 'workbabby-builtin-legacy-');
   const storeFile = path.join(root, 'automations.json');
   fs.writeFileSync(storeFile, JSON.stringify([
     { id: 'daily-account-checkin', name: '当前内置', schemaVersion: 3, enabled: true, steps: [] },
@@ -93,8 +93,8 @@ test('按预设名单清理旧版内置任务，用户任务与接管条目保�
 });
 test('连续登录奖励任务结构合法，只装有两个国产产品，带每日闸门与请求冷却', () => {
   const streak = readPreset('daily-growth-streak-claim.json');
-  assert.deepEqual([streak.id, streak.name, streak.enabled, streak.schemaVersion, streak.schedule.minutes],
-    ['daily-growth-streak-claim', '每日领取连续登录奖励', true, 2, 60]);
+  assert.deepEqual([streak.id, streak.name, streak.enabled, streak.schemaVersion, streak.schedule.type],
+    ['daily-growth-streak-claim', '每日领取连续登录奖励', true, 2, 'detect']);
   assert.equal(streak.trigger.type, 'clientLoaded');
   assert.deepEqual(streak.trigger.types, ['clientLoaded', 'panelOpened']);
   assert.equal(streak.trigger.oncePerNavigation, true);
@@ -106,7 +106,7 @@ test('连续登录奖励任务结构合法，只装有两个国产产品，带�
   assert.match(raw, /"key":"growthStreakClaimDay"|"key": "growthStreakClaimDay"/);
   assert.match(raw, /"scope":"account"|"scope": "account"/);
   assert.deepEqual(automation.builtinAutomationPresetFiles(PROFILES['workbuddy-cn']),
-    ['close-buddy-popups.json', 'buddy-travel.json', 'daily-account-checkin.json', 'daily-growth-streak-claim.json', 'keep-accounts-active-hy3-skip-active-today.json']);
+    ['close-buddy-popups.json', 'buddy-travel.json', 'daily-account-checkin.json', 'daily-growth-buddy-claim.json', 'daily-growth-streak-claim.json', 'daily-growth-blind-box.json', 'daily-growth-lottery.json', 'keep-accounts-active-hy3-skip-active-today.json']);
   assert.deepEqual(automation.builtinAutomationPresetFiles(PROFILES['codebuddy-cn']), automation.builtinAutomationPresetFiles(PROFILES['workbuddy-cn']));
   assert.deepEqual(automation.builtinAutomationPresetFiles(PROFILES['workbuddy-ai']), ['daily-account-checkin.json']);
   assert.deepEqual(automation.builtinAutomationPresetFiles(PROFILES['codebuddy-intl']), ['daily-account-checkin.json']);
@@ -117,25 +117,48 @@ test('连续登录奖励任务结构合法，只装有两个国产产品，带�
   ]) {
     const preset = readPreset(name);
     assert.doesNotThrow(() => validateTask(preset));
-    const gate = preset.steps[0].steps[1];
-    assert.equal(gate.condition.right, gateKey, name + ' 必须先过每日闸门');
+    assert.equal(preset.schedule.type, 'detect', name + ' 使用检测触发');
+    const detectGate = preset.steps[0].steps[1];
+    assert.deepEqual([detectGate.condition.left, detectGate.condition.right], ['{{runtime.time.epochMs}}', '{{vars.detectNextAt}}']);
+    const gate = detectGate.else.find((step) => step.condition && step.condition.right === gateKey);
+    assert.ok(gate, name + ' 必须先过每日闸门');
     const retryGate = gate.then[1];
-    assert.deepEqual([retryGate.condition.operator, retryGate.condition.right], ['lt', retryKey], name + ' 失败走 30 分钟冷却');
+    assert.deepEqual([retryGate.condition.operator, retryGate.condition.right], ['lt', retryKey], name + ' 失败走冷却');
     const attempt = retryGate.else.find((step) => step.op === 'logic.catch');
     const stateKey = name.startsWith('daily-growth') ? 'growthStreakRetryAt' : 'checkinRetryAt';
-    assert.ok(attempt.onError.some((step) => step.op === 'state.set' && step.key === stateKey));
-    assert.deepEqual(attempt.onError.find((step) => step.op === 'value.number').values, ['{{runtime.time.epochMs}}', 1800000]);
+    assert.ok(retryGate.then.some((step) => step.op === 'state.set' && step.key === 'detectNextAt' && step.value === '{{vars.' + stateKey + '}}'), name + ' 冷却跳过时检测时间对齐冷却到期');
+    if (name.startsWith('daily-growth')) {
+      assert.ok(attempt.onError.some((step) => step.op === 'state.set' && step.key === stateKey));
+      assert.deepEqual(attempt.onError.find((step) => step.op === 'value.number').values, ['{{runtime.time.epochMs}}', 1800000]);
+      assert.ok(attempt.steps.some((step) => step.op === 'state.set' && step.key === 'detectNextAt' && step.value === '{{runtime.time.nextDayMs}}'), '成功后下次检测对齐次日零点');
+      assert.ok(attempt.onError.some((step) => step.op === 'state.set' && step.key === 'detectNextAt'), '失败后检测时间对齐冷却');
+    } else {
+      // 签到遇网络未就绪只做 10 秒短冷却并由 daemon 自动重试，确定性失败才冷却 30 分钟。
+      const branch = attempt.onError.find((step) => step.op === 'logic.if' && step.condition.left === '{{vars.checkin.transient}}');
+      assert.ok(branch, '暂时性签到失败单独分支');
+      assert.deepEqual(branch.then.find((step) => step.op === 'value.number').values, ['{{runtime.time.epochMs}}', 10000]);
+      assert.deepEqual(branch.else.find((step) => step.op === 'value.number').values, ['{{runtime.time.epochMs}}', 1800000]);
+      for (const side of [branch.then, branch.else]) {
+        assert.ok(side.some((step) => step.op === 'state.set' && step.key === stateKey), '两个分支都写入冷却时间');
+        assert.ok(side.some((step) => step.op === 'state.set' && step.key === 'detectNextAt' && step.value === '{{vars.' + stateKey + '}}'), '两个分支都对齐检测时间');
+      }
+      assert.ok(attempt.steps.some((step) => step.op === 'state.set' && step.key === 'detectNextAt' && step.value === '{{runtime.time.nextDayMs}}'), '签到成功后下次检测对齐次日零点');
+    }
   }
   const travel = readPreset('buddy-travel.json');
-  assert.equal(travel.schedule.minutes, 60);
+  assert.equal(travel.schedule.type, 'detect');
   assert.doesNotThrow(() => validateTask(travel));
-  const pollGate = travel.steps[0].steps[1].then[1];
-  assert.deepEqual([pollGate.condition.operator, pollGate.condition.right], ['lt', '{{vars.catNextCheckAt}}'], '旅行中限制轮询频率');
-  assert.ok(pollGate.else.some((step) => step.op === 'state.set' && step.key === 'catNextCheckAt'));
-  assert.deepEqual(pollGate.else.find((step) => step.op === 'value.number').values, ['{{runtime.time.epochMs}}', 3300000]);
+  const travelDetectGate = travel.steps[0].steps[1];
+  assert.deepEqual([travelDetectGate.condition.left, travelDetectGate.condition.right], ['{{runtime.time.epochMs}}', '{{vars.detectNextAt}}']);
+  const rawTravel = JSON.stringify(travel);
+  assert.match(rawTravel, /"operator":"multiply","values":\["\{\{vars\.catStatus\.json\.data\.arrive_at\}\}",1000\]/, '旅行中按 arrive_at 精确计算下次检测');
+  assert.match(rawTravel, /"values":\["\{\{vars\.arriveAtMs\}\}",3000\],"saveAs":"nextDetectAt"/, '到达后 3 秒触发领取');
+  assert.doesNotMatch(rawTravel, /3300000/, '不再使用 55 分钟固定轮询冷却');
+  assert.match(rawTravel, /"key":"detectNextAt","value":"\{\{runtime\.time\.nextDayMs\}\}"/, '次数用完与未领养时下次检测放到次日零点');
+  assert.match(rawTravel, /"values":\["\{\{runtime\.time\.epochMs\}\}",300000\],"saveAs":"nextDetectAt"/, '失败后 5 分钟重试');
 });
 test('WorkBuddy AI 首次分发每日签到模板时越过旧清场标记装上', (t) => {
-  const root = tempDir(t, 'workdaddy-builtin-ai-');
+  const root = tempDir(t, 'workbabby-builtin-ai-');
   const file = path.join(builtinDir, 'daily-account-checkin.json');
   fs.writeFileSync(path.join(root, 'automation-builtins.json'), JSON.stringify({
     'daily-account-checkin': { managed: true, revision: 3, contentHash: 'old' },
@@ -147,7 +170,7 @@ test('WorkBuddy AI 首次分发每日签到模板时越过旧清场标记装上'
   assert.equal(task.enabled, true, '签到模板装上后默认开启');
   assert.equal(reAdmitBuiltinTask(root, 'daily-account-checkin'), false, '任务已存在时不得动标记');
 });
-test('CodeDaddy 拒绝为 session.create 指定工作目录，协议文案按产品如实说明', () => {
+test('CodeBabby 拒绝为 session.create 指定工作目录，协议文案按产品如实说明', () => {
   const task = (step, wrapper) => ({
     schemaVersion: 3, id: 'cwd-capability', name: '工作目录能力校验', enabled: true, trigger: { type: 'manual' },
     steps: [wrapper ? { op: wrapper, steps: [{ op: 'session.create', message: '你好', ...step }] } : { op: 'session.create', message: '你好', ...step }],
@@ -171,7 +194,7 @@ test('CodeDaddy 拒绝为 session.create 指定工作目录，协议文案按产
   assert.match(capabilityText('zh', 'workbuddy-cn'), /"cwd": "\/Users\/me\/project"/);
   assert.ok(CAPABILITIES.find((entry) => entry.id === 'session.create').example.cwd, '能力清单示例保留 cwd');
 });
-test('国际版协议按能力矩阵裁剪：两个国际版保留签到，CodeDaddy 国际版不宣称成长', () => {
+test('国际版协议按能力矩阵裁剪：两个国际版保留签到，CodeBabby 国际版不宣称成长', () => {
   const task = (steps) => ({
     schemaVersion: 3, id: 'capability-gate-test', name: '能力门禁测试', enabled: true, trigger: { type: 'manual' }, steps, onSuccess: [], onFailure: [],
   });
@@ -205,5 +228,62 @@ test('国际版协议按能力矩阵裁剪：两个国际版保留签到，CodeD
     assert.doesNotThrow(() => validateTask(task([{ op: 'account.status', fields: ['checkin.today', 'activity.today'] }]), profileId));
     assert.match(capabilityText('zh', profileId), /账号状态字段 checkin\.today activity\.today activity\.streak credits/);
     assert.match(automation.agentExamples(profileId)[0].titleZh, /活跃天数/);
+  }
+});
+test('成长盲盒与抽奖自动化默认开启，校验通过且使用官方接口与账号级检测', (t) => {
+  for (const [file, id, name, endpoint, retryKey] of [
+    ['daily-growth-blind-box.json', 'daily-growth-blind-box', '自动开启成长盲盒', '/v2/activity/growth/buddy/open', 'growthBlindBoxRetryAt'],
+    ['daily-growth-lottery.json', 'daily-growth-lottery', '自动使用成长抽奖机会', '/v2/activity/growth/lottery/draw', 'growthLotteryRetryAt'],
+  ]) {
+    const preset = readPreset(file);
+    assert.deepEqual([preset.id, preset.name, preset.enabled, preset.schedule.type], [id, name, true, 'detect']);
+    assert.equal(preset.revision, 2, file + ' 默认开启改版必须升 revision 触发存量升级');
+    assert.doesNotThrow(() => validateTask(preset, 'workbuddy-cn'));
+    assert.doesNotThrow(() => validateTask(preset, 'codebuddy-cn'));
+    const raw = JSON.stringify(preset);
+    assert.ok(raw.includes('https://www.workbuddy.cn' + endpoint), file + ' 调用官方接口');
+    assert.match(raw, new RegExp(`"key":"${retryKey}"|"key": "${retryKey}"`));
+    assert.match(raw, /"key":"detectNextAt"|"key": "detectNextAt"/);
+  }
+  assert.match(JSON.stringify(readPreset('daily-growth-lottery.json')), /client_token/);
+  const root = tempDir(t, 'workbabby-builtin-growth-actions-');
+  for (const file of ['daily-growth-blind-box.json', 'daily-growth-lottery.json']) {
+    assert.equal(installBuiltinTask(root, path.join(builtinDir, file), PROFILES['workbuddy-cn']).status, 'installed');
+  }
+  const stored = JSON.parse(fs.readFileSync(path.join(root, 'automations.json'), 'utf8'));
+  for (const id of ['daily-growth-blind-box', 'daily-growth-lottery']) {
+    assert.equal(stored.find((item) => item.id === id).enabled, true, id + ' 安装后默认开启');
+  }
+});
+test('成长盲盒与抽奖旧托管副本升级时一次性默认开启，此后开关仍归用户', (t) => {
+  const root = tempDir(t, 'workbabby-builtin-growth-flip-');
+  const fileFor = (id) => path.join(builtinDir, id === 'daily-growth-blind-box' ? 'daily-growth-blind-box.json' : 'daily-growth-lottery.json');
+  const ids = ['daily-growth-blind-box', 'daily-growth-lottery'];
+  const storeFile = path.join(root, 'automations.json');
+  const markerFile = path.join(root, 'automation-builtins.json');
+  const readStore = () => JSON.parse(fs.readFileSync(storeFile, 'utf8'));
+  const readMarkers = () => JSON.parse(fs.readFileSync(markerFile, 'utf8'));
+  for (const id of ids) {
+    assert.equal(installBuiltinTask(root, fileFor(id), PROFILES['workbuddy-cn']).status, 'installed');
+  }
+  // 模拟旧版本托管副本：内容未改 但仍是默认关闭的 revision 1
+  const store = readStore();
+  for (const id of ids) store.find((item) => item.id === id).enabled = false;
+  fs.writeFileSync(storeFile, JSON.stringify(store));
+  const markers = readMarkers();
+  for (const id of ids) markers[id].revision = 1;
+  fs.writeFileSync(markerFile, JSON.stringify(markers));
+  for (const id of ids) {
+    assert.equal(installBuiltinTask(root, fileFor(id), PROFILES['workbuddy-cn']).status, 'upgraded');
+    assert.equal(readStore().find((item) => item.id === id).enabled, true, id + ' 升级时一次性默认开启');
+    assert.equal(readMarkers()[id].revision, 2, id + ' 升级后标记对齐新 revision');
+  }
+  // 升级完成后再关闭 重复安装不得再改写用户开关
+  const after = readStore();
+  for (const id of ids) after.find((item) => item.id === id).enabled = false;
+  fs.writeFileSync(storeFile, JSON.stringify(after));
+  for (const id of ids) {
+    assert.equal(installBuiltinTask(root, fileFor(id), PROFILES['workbuddy-cn']).status, 'skipped');
+    assert.equal(readStore().find((item) => item.id === id).enabled, false, id + ' 升级后的开关仍由用户控制');
   }
 });
