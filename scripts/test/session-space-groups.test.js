@@ -9,11 +9,11 @@ const lib = require('../lib.js');
 
 const B = String.fromCharCode(92);
 const spaces = [
-  { id: 'space-workdaddy', name: 'WorkDaddy', primary_folder_path: null, create_folder_path: 'E:' + B + '.workbuddy' + B + 'spaces' + B + '2026_12_07_20-03-23', pinned: 0, sort_order: 1 },
+  { id: 'space-workbabby', name: 'WorkBabby', primary_folder_path: null, create_folder_path: 'E:' + B + '.workbuddy' + B + 'spaces' + B + '2026_12_07_20-03-23', pinned: 0, sort_order: 1 },
   { id: 'space-course', name: '课程学习', primary_folder_path: 'E:' + B + '课程学习', create_folder_path: 'E:' + B + '.workbuddy' + B + 'spaces' + B + '2026_11_24_14-13-38', pinned: 1, sort_order: 3 },
 ];
 const folders = [
-  { space_id: 'space-workdaddy', path: 'E:' + B + 'WorkDaddy' },
+  { space_id: 'space-workbabby', path: 'E:' + B + 'WorkBabby' },
   { space_id: 'space-course', path: 'E:' + B + '课程学习' },
   { space_id: 'space-course', path: 'E:' + B + '旁听课程' },
   { space_id: 'space-deleted', path: 'E:' + B + '已删除空间' },
@@ -22,24 +22,24 @@ const folders = [
 test('空间索引保留显示名与排序，按目录反查且以官方 space_id 为准', () => {
   const index = lib.buildSpaceIndex(spaces, folders);
   assert.equal(index.supported, true);
-  assert.equal(index.byId['space-workdaddy'].name, 'WorkDaddy');
+  assert.equal(index.byId['space-workbabby'].name, 'WorkBabby');
   assert.deepEqual([index.byId['space-course'].order, index.byId['space-course'].pinned], [3, true]);
   assert.equal(index.byId['space-course'].path, 'E:' + B + '课程学习');
-  assert.equal(index.byId['space-workdaddy'].path, 'E:' + B + 'WorkDaddy');
+  assert.equal(index.byId['space-workbabby'].path, 'E:' + B + 'WorkBabby');
   const createOnly = lib.buildSpaceIndex([
     { id: 'space-new', name: '新建空间', primary_folder_path: null, create_folder_path: 'E:' + B + 'WorkBuddy' + B + 'spaces' + B + '2026_12_09_13-00-00', pinned: 0, sort_order: 0 },
   ], []);
   assert.equal(createOnly.byId['space-new'].path, 'E:' + B + 'WorkBuddy' + B + 'spaces' + B + '2026_12_09_13-00-00');
   assert.equal(lib.resolveSessionSpace({ cwd: 'E:' + B + '旁听课程' }, index).id, 'space-course');
-  assert.equal(lib.resolveSessionSpace({ cwd: 'e:/workdaddy' }, index).id, 'space-workdaddy', '斜杠方向与大小写不拆组');
-  assert.equal(lib.resolveSessionSpace({ cwd: 'E:' + B + '.workbuddy' + B + 'spaces' + B + '2026_12_07_20-03-23' }, index).id, 'space-workdaddy');
+  assert.equal(lib.resolveSessionSpace({ cwd: 'e:/workbabby' }, index).id, 'space-workbabby', '斜杠方向与大小写不拆组');
+  assert.equal(lib.resolveSessionSpace({ cwd: 'E:' + B + '.workbuddy' + B + 'spaces' + B + '2026_12_07_20-03-23' }, index).id, 'space-workbabby');
   assert.equal(lib.resolveSessionSpace({ cwd: 'D:' + B + '独立项目' }, index), null);
   assert.equal(lib.resolveSessionSpace({ cwd: '' }, index), null);
   assert.equal(lib.resolveSessionSpace({ space_id: 'space-course', cwd: 'D:' + B + '别的地方' }, index).id, 'space-course', 'space_id 是权威归属');
-  assert.equal(lib.resolveSessionSpace({ space_id: 'space-deleted', cwd: 'E:' + B + 'WorkDaddy' }, index).id, 'space-workdaddy', '已删除空间退回目录反查');
+  assert.equal(lib.resolveSessionSpace({ space_id: 'space-deleted', cwd: 'E:' + B + 'WorkBabby' }, index).id, 'space-workbabby', '已删除空间退回目录反查');
   const empty = lib.emptySpaceIndex();
   assert.equal(empty.supported, false);
-  assert.equal(lib.resolveSessionSpace({ space_id: 'x', cwd: 'E:' + B + 'WorkDaddy' }, empty), null);
+  assert.equal(lib.resolveSessionSpace({ space_id: 'x', cwd: 'E:' + B + 'WorkBabby' }, empty), null);
 });
 
 test('多个账号共用同一目录时按账号分域取各自空间名', () => {
@@ -106,12 +106,12 @@ test('空空间渲染为空分组，区分空间为空与筛选挡住，归属�
 
 test('批量模式下整组勾选框只出现在含会话空间，半选与全选状态正确', () => {
   const spaceRows = [
-    { id: 'space-work', uid: 'uid-a', name: 'WorkDaddy', order: 1, pinned: false, path: 'E:\\WorkDaddy', sessionCount: 2 },
+    { id: 'space-work', uid: 'uid-a', name: 'WorkBabby', order: 1, pinned: false, path: 'E:\\WorkBabby', sessionCount: 2 },
     { id: 'space-empty', uid: 'uid-a', name: '空空间', order: 2, pinned: false, path: 'E:\\空空间', sessionCount: 0 },
   ];
   const rows = [
-    { id: 's1', user_id: 'uid-a', title: '会话一', cwd: 'E:\\WorkDaddy', spaceId: 'space-work', spaceName: 'WorkDaddy', totalBytes: 10, last_activity_at: 2 },
-    { id: 's2', user_id: 'uid-a', title: '会话二', cwd: 'E:\\WorkDaddy', spaceId: 'space-work', spaceName: 'WorkDaddy', totalBytes: 20, last_activity_at: 1 },
+    { id: 's1', user_id: 'uid-a', title: '会话一', cwd: 'E:\\WorkBabby', spaceId: 'space-work', spaceName: 'WorkBabby', totalBytes: 10, last_activity_at: 2 },
+    { id: 's2', user_id: 'uid-a', title: '会话二', cwd: 'E:\\WorkBabby', spaceId: 'space-work', spaceName: 'WorkBabby', totalBytes: 20, last_activity_at: 1 },
   ];
   const wsTag = (html) => (/<input type="checkbox" class="wbs-ws-check"[^>]*>/.exec(html) || [''])[0];
   const partial = renderSessions(rows, spaceRows, { batchMode: true, selected: { s1: true } });
@@ -141,8 +141,8 @@ test('按最近活动倒序，空组按后端顺序垫底；任务组按活动�
   const active = html.indexOf('有会话');
   assert.ok(active >= 0 && html.indexOf('空一') > active && html.indexOf('空二') > html.indexOf('空一'), '空组垫底并保持后端顺序');
 
-  const spaceRows = [{ id: 'space-work', uid: 'uid-a', name: 'WorkDaddy', order: 1, pinned: false, path: 'E:\\WorkDaddy', sessionCount: 1 }];
-  const workSession = { id: 's1', user_id: 'uid-a', title: '刚用过的会话', cwd: 'E:\\WorkDaddy', spaceId: 'space-work', spaceName: 'WorkDaddy', spaceOrder: 1, spacePinned: false, totalBytes: 10, last_activity_at: 900 };
+  const spaceRows = [{ id: 'space-work', uid: 'uid-a', name: 'WorkBabby', order: 1, pinned: false, path: 'E:\\WorkBabby', sessionCount: 1 }];
+  const workSession = { id: 's1', user_id: 'uid-a', title: '刚用过的会话', cwd: 'E:\\WorkBabby', spaceId: 'space-work', spaceName: 'WorkBabby', spaceOrder: 1, spacePinned: false, totalBytes: 10, last_activity_at: 900 };
   const older = renderSessions([
     { id: 'task-1', user_id: 'uid-a', title: '旧的一次性任务', is_playground: 1, totalBytes: 10, last_activity_at: 100 }, workSession,
   ], spaceRows);
@@ -173,7 +173,7 @@ test('工作区半选状态随单条勾选实时更新', () => {
     setAttribute(name, value) { this.attrs[name] = String(value); },
   };
   const state = { uid: 'uid-a', batchMode: true, minBytes: 0, selected: { s1: true },
-    list: [{ id: 's1', user_id: 'uid-a', cwd: 'E:\\WorkDaddy', totalBytes: 10 }, { id: 's2', user_id: 'uid-a', cwd: 'E:\\WorkDaddy', totalBytes: 20 }] };
+    list: [{ id: 's1', user_id: 'uid-a', cwd: 'E:\\WorkBabby', totalBytes: 10 }, { id: 's2', user_id: 'uid-a', cwd: 'E:\\WorkBabby', totalBytes: 20 }] };
   const sandbox = {
     sessionsState: state,
     sessionsPane: { querySelector: (sel) => (sel === '#wbs-sess-list' ? { querySelectorAll: (s) => (s === '.wbs-ws-check' ? [check] : []) } : null) },

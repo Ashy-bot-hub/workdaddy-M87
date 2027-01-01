@@ -120,14 +120,14 @@ test('取最近一个真实存在的项目文件夹 跳过临时工作区和已�
     backupWorkspaces: {
       folders: [
         { folderUri: 'file:///c%3A/Users/u/CodeBuddy/20261210221153-k2z967jy' },
-        { folderUri: 'file:///e%3A/WorkDaddy' },
+        { folderUri: 'file:///e%3A/WorkBabby' },
         { folderUri: 'file:///c%3A/Users/u/CodeBuddy/20261211075919-3elex7cj' },
         { folderUri: 'file:///e%3A/TraeDaddy' },
       ],
     },
   };
   assert.equal(pickLaunchWorkspace(storage, () => true), 'e:/TraeDaddy', '最新的真实项目优先');
-  assert.equal(pickLaunchWorkspace(storage, (p) => p === 'e:/WorkDaddy'), 'e:/WorkDaddy', '最后一个已删除时回退');
+  assert.equal(pickLaunchWorkspace(storage, (p) => p === 'e:/WorkBabby'), 'e:/WorkBabby', '最后一个已删除时回退');
   assert.equal(pickLaunchWorkspace({ backupWorkspaces: { folders: [] } }, () => true), '', '没有候选时返回空');
 });
 

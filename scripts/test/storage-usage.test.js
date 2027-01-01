@@ -16,7 +16,7 @@ const injectSource = read('scripts/inject.js'), daemonSource = read('scripts/dae
 const MB = 1024 * 1024, DAY = 86400000, NOW_UI = 1764554400000, WB = { id: 'workbuddy-cn', kind: 'workbuddy' };
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const flush = () => new Promise((resolve) => setImmediate(resolve));
-function tempDir(t, prefix = 'workdaddy-storage-') {
+function tempDir(t, prefix = 'workbabby-storage-') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   t.after(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {} });
   return dir;
@@ -159,7 +159,7 @@ test('存储统计服务后台扫描、缓存与清理刷新对应分类', async
   const noDisk = storageUsage.createStorageUsageService({ ...options, statfsSync: () => { throw new Error('ENOSYS'); } }); await noDisk.refresh(); assert.equal(plain(noDisk.getOverview()).disk, null);
 });
 
-test('CodeDaddy 多根目录独立统计，清理摘要与磁盘信息按契约返回', async (t) => {
+test('CodeBabby 多根目录独立统计，清理摘要与磁盘信息按契约返回', async (t) => {
   const dataDir = tempDir(t), systemTemp = tempDir(t), dataRoot = tempDir(t), userDataRoot = tempDir(t), historyRoot = tempDir(t), old = new Date(Date.now() - 10 * DAY);
   touch(path.join(dataRoot, 'projects', 'a.jsonl'), 100); touch(path.join(dataRoot, 'codebuddy.db'), 5); touch(path.join(userDataRoot, 'User', 'settings.json'), 40); touch(path.join(historyRoot, 'h.json'), 10);
   touch(path.join(dataDir, 'daemon.log.1'), 9); touch(path.join(dataDir, 'client-tmp', 'codebuddy-cn', 'old.tmp'), 60, old); touch(path.join(systemTemp, 'codebuddy-old.tmp'), 70, old); touch(path.join(systemTemp, 'workbuddy-old.tmp'), 90, old);
@@ -168,7 +168,7 @@ test('CodeDaddy 多根目录独立统计，清理摘要与磁盘信息按契约�
   const service = create(); await service.refresh();
   const first = plain(service.getOverview());
   assert.equal(first.categories.clientData.bytes, 155); assert.deepEqual(first.categories.clientData.transcripts, { bytes: 105, files: 2 }); assert.deepEqual(first.categories.clientData.ancillary, { bytes: 50, files: 2 });
-  assert.deepEqual(first.categories.clientData.roots.map((item) => item.key), ['dataRoot', 'userDataRoot', 'historyRoot']); assert.equal(first.categories.clientTemp.cleanableBytes, 130, '只统计 CodeDaddy 前缀的临时项');
+  assert.deepEqual(first.categories.clientData.roots.map((item) => item.key), ['dataRoot', 'userDataRoot', 'historyRoot']); assert.equal(first.categories.clientTemp.cleanableBytes, 130, '只统计 CodeBabby 前缀的临时项');
   service.runLogCleanup(); assert.equal(plain(create().getOverview()).categories.logs.lastResult.at, NOW_UI, '重启后恢复上次清理摘要');
   fs.writeFileSync(path.join(dataDir, 'storage-cleanup-state.json'), '{broken');
   assert.equal(plain(create().getOverview()).categories.logs.lastResult, null, '损坏的摘要文件按无记录处理');
@@ -192,7 +192,7 @@ function makeSetupBackup(parent, appBase, name, profileId, bytes, options = {}) 
   if (options.innerLinkTarget) assert.equal(linkDir(options.innerLinkTarget, path.join(dir, 'linked')), true);
   return dir;
 }
-const setupBackupFixture = (t, appBase = 'WorkDaddy', profileId = 'workbuddy-cn') => {
+const setupBackupFixture = (t, appBase = 'WorkBabby', profileId = 'workbuddy-cn') => {
   const parent = tempDir(t), dataDir = tempDir(t), appDir = path.join(parent, appBase), external = tempDir(t);
   fs.mkdirSync(appDir, { recursive: true });
   touch(path.join(appDir, 'scripts', 'current.txt'), 11); touch(path.join(dataDir, 'appdata-keep', 'user.json'), 77); touch(path.join(external, 'sentinel.bin'), 333);
@@ -217,12 +217,12 @@ test('setupBackup 分类：未传 appDir 不变，传入后仅列严格白名单
   assert.equal(fs.existsSync(f.eligibleA), true);
   const slice = setupBackupSlice(), sliceItems = slice.inspectSetupBackupItems({ appDir: f.appDir, profileId: WB.id, activeBackupDir: f.active, includeSize: true });
   assert.deepEqual(plain(sliceItems.items.map((item) => item.name)), [
-    'WorkDaddy.setup-backup-20261205120000', 'WorkDaddy.setup-backup-20261204120000', 'WorkDaddy.old-20261203120000',
-    'WorkDaddy.setup-failed-20261202120000-new', 'WorkDaddy.setup-backup-20261201120000',
+    'WorkBabby.setup-backup-20261205120000', 'WorkBabby.setup-backup-20261204120000', 'WorkBabby.old-20261203120000',
+    'WorkBabby.setup-failed-20261202120000-new', 'WorkBabby.setup-backup-20261201120000',
   ]);
   const slicePreview = slice.previewSetupBackupCleanup({ appDir: f.appDir, profileId: WB.id, activeBackupDir: f.active });
   assert.equal(slicePreview.cleanableCount, 2); assert.equal(slicePreview.cleanableBytes, 224); assert.equal(slicePreview.activeCount, 1);
-  assert.doesNotMatch(JSON.stringify(slicePreview), /WorkDaddy\.setup-backup|WorkDaddy\.old|path/);
+  assert.doesNotMatch(JSON.stringify(slicePreview), /WorkBabby\.setup-backup|WorkBabby\.old|path/);
 
   const withApp = storageUsage.createStorageUsageService({ ...base, appDir: f.appDir, activeBackupDir: f.active });
   await withApp.refresh();
@@ -237,10 +237,10 @@ test('setupBackup 分类：未传 appDir 不变，传入后仅列严格白名单
     [false, 'active-rollback'], [true, ''], [true, ''],
   ]);
   assert.equal(category.items.some((item) => item.name || item.path), false, '分类数据不得落目录名与路径');
-  assert.doesNotMatch(JSON.stringify(category), /WorkDaddy|appdata-keep/);
+  assert.doesNotMatch(JSON.stringify(category), /WorkBabby|appdata-keep/);
   const preview = withApp.previewSetupBackupCleanup();
   assert.equal(preview.cleanableCount, 2); assert.equal(preview.activeCount, 1); assert.equal(preview.totalCount, 5);
-  assert.doesNotMatch(JSON.stringify(preview), /WorkDaddy|appdata-keep/);
+  assert.doesNotMatch(JSON.stringify(preview), /WorkBabby|appdata-keep/);
 });
 
 test('setupBackup 清理：只读文件与 junction 不误删，失败降级与清理结果如实返回', async (t) => {
@@ -262,7 +262,7 @@ test('setupBackup 清理：只读文件与 junction 不误删，失败降级与�
   const after = plain(service.getOverview()).categories.setupBackup;
   assert.equal(after.cleanableCount, 0); assert.equal(after.activeCount, 1); assert.equal(after.cleanableBytes, 0);
   assert.equal(after.lastResult.removed, 2); assert.equal(after.lastResult.removedBytes, 224); assert.equal(after.lastResult.retainedRecovery, 1);
-  assert.doesNotMatch(JSON.stringify(after.lastResult), /WorkDaddy|appdata-keep/);
+  assert.doesNotMatch(JSON.stringify(after.lastResult), /WorkBabby|appdata-keep/);
 });
 
 function uiEl() {

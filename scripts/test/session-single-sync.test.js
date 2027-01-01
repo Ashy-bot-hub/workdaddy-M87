@@ -17,7 +17,7 @@ function sliceSource(from, to) {
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 const escapeHtml = (value) => String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-const normalSession = { id: 'sess-1', user_id: 'uid-a', title: '普通会话', cwd: 'E:\\WorkDaddy', spaceId: 'space-1', spaceName: 'WorkDaddy', spaceOrder: 1, totalBytes: 10, last_activity_at: 1 };
+const normalSession = { id: 'sess-1', user_id: 'uid-a', title: '普通会话', cwd: 'E:\\WorkBabby', spaceId: 'space-1', spaceName: 'WorkBabby', spaceOrder: 1, totalBytes: 10, last_activity_at: 1 };
 const taskSession = { id: 'task-1', user_id: 'uid-a', title: '单一任务', cwd: '', is_playground: 1, totalBytes: 0, last_activity_at: 1 };
 
 function renderSessionsInSandbox(sessions, stateExtra) {

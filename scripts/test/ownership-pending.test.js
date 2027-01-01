@@ -15,14 +15,14 @@ function extract(startMarker, endMarker) {
   assert.ok(start > 0 && end > start, '源码切片必须可定位: ' + startMarker);
   return daemonSource.slice(start, end);
 }
-const pendingSource = extract('function ownershipAccountingDir()', '// CodeDaddy 的共享池迁移：会话行在 catalog 的 conversations 表');
+const pendingSource = extract('function ownershipAccountingDir()', '// CodeBabby 的共享池迁移：会话行在 catalog 的 conversations 表');
 const migrationSource = extract("async function migrateCodeBuddyPoolOwnership(target, reason = 'shared-pool') {", '// 归属迁移必须串行');
 const recordSource = extract('async function recordSessionOwnershipTransfer(rows, targetUid, at, reason, options = {}) {', '// 旧版本的共享池迁移直接改写');
 
 function fixture(t, options = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-pending-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-pending-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const store = createCreditUsageStore({ dbPath: path.join(root, 'usage.db'), profileId: 'codedaddy-cn' });
+  const store = createCreditUsageStore({ dbPath: path.join(root, 'usage.db'), profileId: 'codebabby-cn' });
   let failLedgerOnce = options.failLedgerOnce === true;
   const ledger = {
     recordOwnershipTransfer: (...args) => { if (failLedgerOnce) { failLedgerOnce = false; throw new Error('ledger write failed'); } return store.recordOwnershipTransfer(...args); },
@@ -30,7 +30,7 @@ function fixture(t, options = {}) {
   const state = new Map((options.rows || []).map((row) => [row.id, { ...row }]));
   const adopted = [], indexed = []; let runs = 0;
   const context = {
-    path, fs, crypto, currentMigration, withMigration, setImmediate, DATA_DIR: root, PROFILE: { name: 'CodeDaddy', kind: 'codebuddy' }, CREDIT_USAGE_STORE: ledger, log: () => {},
+    path, fs, crypto, currentMigration, withMigration, setImmediate, DATA_DIR: root, PROFILE: { name: 'CodeBabby', kind: 'codebuddy' }, CREDIT_USAGE_STORE: ledger, log: () => {},
     sqlPlaceholders: (values) => values.map(() => '?').join(','), id: (value) => String(value || ''),
     sqliteQuery: async (sql, params) => {
       const values = [...state.values()].map(({ id, user_id }) => ({ id, user_id }));
@@ -110,7 +110,7 @@ test('共享池跨批次切号：第二批读异常和同名旧目录不会卡�
   assert.equal(indexed[0].length,45);
   assert.ok([...state.values()].every(row=>row.user_id==='new'));
   assert.equal(fs.readFileSync(path.join(dir('new'),'body'),'utf8'),'old');
-  const archives = path.join(root,'.codedaddy-pool-conflicts');
+  const archives = path.join(root,'.codebabby-pool-conflicts');
   assert.equal(fs.readFileSync(path.join(archives,fs.readdirSync(archives)[0],'1','body'),'utf8'),'new');
   assert.equal((await context.migrateCodeBuddyPoolOwnership('old')).sessions,45);
   assert.deepEqual(batches,[40,5,40,5]);
@@ -139,7 +139,7 @@ test('切号入口串行运行，轮询只读当前任务，异常后释放进�
   const {context} = fixture(t,{rows:makeRows(1)});
   context.assertSessionAccountIdentity = uid => uid;
   context.settlePendingOwnershipAccounting = async () => {};
-  const entry = extract('let ownershipMigrationTail = Promise.resolve();','// CodeDaddy 的开启流程');
+  const entry = extract('let ownershipMigrationTail = Promise.resolve();','// CodeBabby 的开启流程');
   const progressRoute = extract("if (url.searchParams.get('progress') === '1') {", 'return sharedPoolOwnershipSummary().then');
   context.url = new URL('http://localhost/api/sessions/shared-pool?progress=1');
   context.json = (_res,_code,data) => data;

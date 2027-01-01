@@ -13,7 +13,7 @@ const T0 = Date.UTC(2026, 11, 1, 0, 0, 0);
 const pair = (item) => [item.uid, item.fromAt, item.toAt];
 
 function temporaryStore(t, profileId = 'workbuddy-cn') {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-owner-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-owner-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return { root, store: createCreditUsageStore({ dbPath: path.join(root, 'usage.db'), profileId }) };
 }

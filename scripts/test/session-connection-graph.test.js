@@ -272,8 +272,8 @@ test('图层聚焦按有效名单高亮：继承工作区就亮工作区账号�
 
 test('只读、产品隔离与重注入的关键源码契约', () => {
   assert.match(injectSource, /function connGraphReadOnly\(\) \{ return isSharedPoolEnabledUI\(\); \}/, '共享池开启时只读');
-  assert.match(injectSource, /'workdaddy\.connLayers\.v1\.' \+ String\(PROFILE_ID \|\| 'default'\)/, '图层键按产品分开');
-  assert.match(injectSource, /'workdaddy\.exportFormat\.v1\.' \+ String\(PROFILE_ID \|\| 'default'\)/, '导出格式键按产品分开');
+  assert.match(injectSource, /'workbabby\.connLayers\.v1\.' \+ String\(PROFILE_ID \|\| 'default'\)/, '图层键按产品分开');
+  assert.match(injectSource, /'workbabby\.exportFormat\.v1\.' \+ String\(PROFILE_ID \|\| 'default'\)/, '导出格式键按产品分开');
   assert.doesNotMatch(injectSource, /connPaintEdges/, '画线函数名不带 conn 前缀');
   assert.match(injectSource, /querySelectorAll\('\.wbs-conn-mask, #wbs-conn-graph'\)/, '重注入全量清理旧遮罩');
 });

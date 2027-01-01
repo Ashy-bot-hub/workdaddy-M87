@@ -30,7 +30,7 @@ function extract(source, startMarker, endMarker) {
 }
 
 test('备份新鲜度保护：旧登录文件不得覆盖保活刚刷新的新凭据', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-backup-freshness-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-backup-freshness-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
   const script = `
@@ -104,7 +104,7 @@ process.stdout.write(JSON.stringify({ kept, updated, protectedRefresh }));
 });
 
 test('有效 .logged-out 标记屏蔽残留登录文件：不解析成当前账号，移除标记后恢复', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-logout-marker-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-logout-marker-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const script = `
 const fs = require('node:fs');
@@ -145,7 +145,7 @@ test('原生会话暂不可读时保留登录文件，只有显式退出才删�
     'function syncCodeBuddyAuth() {',
     '// 独立应用没有渲染进程账号可轮询：登录文件写入后 currentAccount() 即权威结果。'
   );
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-sync-keep-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-sync-keep-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
   async function runSync(initialText, state) {
@@ -242,7 +242,7 @@ test('手动备份入口先同步最新登录位再备份，迁移到 auth 目�
 });
 
 test('清理扁平残留时不得给与备份不同链的旧凭据刷高时间戳', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-flat-credential-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-flat-credential-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const uid = 'u1';
   const backupFile = path.join(root, 'accounts', uid + '.info');

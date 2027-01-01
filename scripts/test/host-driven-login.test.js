@@ -1,5 +1,5 @@
 'use strict';
-// 无感登录（WorkBuddy 宿主）必须由客户端自己发起登录：WorkDaddy 只负责让客户端进入登录页、
+// 无感登录（WorkBuddy 宿主）必须由客户端自己发起登录：WorkBabby 只负责让客户端进入登录页、
 // 等待登录位换成新会话并同步进备份；独立应用不再通过调试端口调用宿主页面桥接。
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
@@ -28,7 +28,7 @@ function loadHostLoginSandbox(options = {}) {
     // 登录页方式复用假退出接口：记录对自身回环地址的调用并返回预设结果。
     HOST: '127.0.0.1', ACTUAL_PORT: 47832, API_TOKEN: 'token-for-test',
     fetch: async (url, options) => {
-      calls.logout.push({ url, method: options && options.method, token: options && options.headers && options.headers['X-WorkDaddy-Token'] });
+      calls.logout.push({ url, method: options && options.method, token: options && options.headers && options.headers['X-WorkBabby-Token'] });
       return { ok: state.logoutOk, status: state.logoutOk ? 200 : 502, json: async () => (state.logoutOk ? { ok: true } : { ok: false, error: '退出/删除/重启 WorkBuddy 失败' }) };
     },
     switchAccountForProfile: async (uid) => { calls.switchTo.push(uid); return { uid }; },
@@ -318,7 +318,7 @@ test('接口契约：四个产品统一走客户端自登，登录页方式只�
   assert.match(daemonSource, /function saveSeamlessAccount\(tokenData, accData\)/, '能力关闭时的采集入库兜底保留');
 });
 
-test('CodeDaddy 登录页方式：同步宿主会话后重启 轮询原生服务的新会话并入库', async () => {
+test('CodeBabby 登录页方式：同步宿主会话后重启 轮询原生服务的新会话并入库', async () => {
   const ctx = loadHostLoginSandbox({ codebuddy: true }); ctx.state.native = OLD_SESSION();
   const started = await ctx.sandbox.startHostDrivenLogin();
   const info = LOGIN_INFO({ liveFile: started.liveFile, beforeKey: started.beforeKey, fromUid: started.fromUid });
@@ -328,7 +328,7 @@ test('CodeDaddy 登录页方式：同步宿主会话后重启 轮询原生服务
   assert.equal(done.result.uid, 'bbbb2222-aaaa'); assert.deepEqual([done.done, ctx.calls.sync, ctx.calls.backup, ctx.calls.watermark > 0], [true, 2, 2, true]);
   assert.deepEqual(plain(ctx.calls.enqueue), ['bbbb2222-aaaa']);
 });
-test('CodeDaddy 登录页方式：取消前已登录成功按完成处理 未登录取消切回原账号', async () => {
+test('CodeBabby 登录页方式：取消前已登录成功按完成处理 未登录取消切回原账号', async () => {
   const done = loadHostLoginSandbox({ codebuddy: true }); done.state.native = NEW_SESSION();
   const ok = await done.sandbox.endHostLoginPageLogin('wd_1', PAGE_INFO(), '登录已取消');
   assert.equal(ok.result.uid, 'bbbb2222-aaaa'); assert.equal(done.calls.switchTo.length, 0, '不拿旧备份覆盖新会话');

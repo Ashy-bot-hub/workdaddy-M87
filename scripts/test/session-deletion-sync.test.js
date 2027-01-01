@@ -13,7 +13,7 @@ const daemon = readSource('daemon.js'); const inject = readSource('inject.js');
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function temporaryDataDir(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-deletion-sync-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-deletion-sync-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const lineage = { enabled: true, createdAt: 1, members: [{ uid: 'uid-a', id: 'sess-a' }, { uid: 'uid-b', id: 'sess-b' }] };
   fs.writeFileSync(path.join(root, 'meta.json'), JSON.stringify({ accounts: {}, autoCopy: { version: 2, allSessions: true, workspaces: {}, copies: {}, sessions: { 'lineage-shared': lineage }, sessionIndex: { 'uid-a': { 'sess-a': 'lineage-shared' }, 'uid-b': { 'sess-b': 'lineage-shared' } } } }, null, 2));
@@ -28,7 +28,7 @@ function deleteEndpointSandbox(overrides = {}) {
   const calls = { refreshed: [], reloaded: [], deleted: [], removed: [] };
   const responses = [];
   const sandbox = {
-    DATA_DIR: path.join(os.tmpdir(), 'workdaddy-delete-endpoint'), calls, responses, log: () => {}, crypto: require('node:crypto'),
+    DATA_DIR: path.join(os.tmpdir(), 'workbabby-delete-endpoint'), calls, responses, log: () => {}, crypto: require('node:crypto'),
     assertAccountSwitchIdle: async () => () => {}, assertSessionAccountIdentity: () => {}, isValidSessionId: (id) => /^[A-Za-z0-9_-]{1,128}$/.test(String(id || '')),
     normalizeSessionIdBatch: (ids) => (Array.isArray(ids) ? ids.map(String) : []), json: (res, code, obj) => { responses.push({ code, obj }); },
     resolveDeleteScope: async () => ({ rows: [{ id: 'sess-a', user_id: 'uid-a' }, { id: 'sess-b', user_id: 'uid-b' }], kept: [{ id: 'sess-k', user_id: 'uid-k', lineageId: 'lin-k' }], accounts: [{ uid: 'uid-a', nickname: 'A' }, { uid: 'uid-b', nickname: 'B' }], bytes: 1024 }),

@@ -22,7 +22,7 @@ function sourceOf(relative) {
 }
 
 function tempDir(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-auth-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-auth-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true })); return dir;
 }
 
@@ -140,8 +140,8 @@ test('账号范围任务：上下文未知展示全部，调度按范围临时�
   const task = (id, extra = {}) => ({ id, schedule: { type: 'interval', everyMinutes: 30 }, trigger: { types: ['manual'] }, steps: [], ...extra });
   const tasks = [
     task('task-global'),
-    task('task-a', { 'x-workdaddy-account-uids': ['user-a'] }),
-    task('task-b', { 'x-workdaddy-account-uids': ['user-b'] }),
+    task('task-a', { 'x-workbabby-account-uids': ['user-a'] }),
+    task('task-b', { 'x-workbabby-account-uids': ['user-b'] }),
   ];
   fs.writeFileSync(path.join(root, 'automations.json'), JSON.stringify(tasks));
   const known = sync.readAccountAutomationsForDisplay(root, 'user-a');

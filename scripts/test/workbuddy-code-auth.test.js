@@ -33,13 +33,13 @@ function runDaemonSlice(startMarker, endMarker, sandbox, expose) {
 test('官方更名后兼容新旧客户端名与目录，我们的产品包名保持不变', () => {
   assert.equal(PROFILES['codebuddy-cn'].name, 'WorkBuddy Code CN');
   assert.equal(PROFILES['codebuddy-intl'].name, 'WorkBuddy Code');
-  assert.equal(PROFILES['codebuddy-cn'].appName, 'CodeDaddy CN');
-  assert.equal(PROFILES['codebuddy-intl'].appName, 'CodeDaddy');
+  assert.equal(PROFILES['codebuddy-cn'].appName, 'CodeBabby');
+  assert.equal(PROFILES['codebuddy-intl'].appName, 'CodeBabby AI');
   assert.deepEqual(PACKAGE_NAMES, {
-    'workbuddy-cn': 'workdaddy-cn',
-    'workbuddy-ai': 'workdaddy-ai',
-    'codebuddy-cn': 'codedaddy-cn',
-    'codebuddy-intl': 'codedaddy-ai',
+    'workbuddy-cn': 'workbabby-cn',
+    'workbuddy-ai': 'workbabby-ai',
+    'codebuddy-cn': 'codebabby-cn',
+    'codebuddy-intl': 'codebabby-ai',
   });
   assert.deepEqual(PROFILES['codebuddy-cn'].binaryNames, ['WorkBuddy Code CN.exe', 'CodeBuddy CN.exe', 'CodeBuddy.exe']);
   assert.deepEqual(PROFILES['codebuddy-intl'].binaryNames, ['WorkBuddy Code.exe', 'CodeBuddy.exe']);
@@ -53,7 +53,7 @@ test('官方更名后兼容新旧客户端名与目录，我们的产品包名�
 });
 
 test('CodeBuddy 身份校验同时接受新旧主程序名，并仍按 product.json 区分端', (t) => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-client-name-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-client-name-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const makeClient = (name, applicationName) => {
     const dir = path.join(tmp, `${applicationName}-${name}`);
@@ -81,7 +81,7 @@ test('CodeBuddy 身份校验同时接受新旧主程序名，并仍按 product.j
 });
 
 test('Windows 安装器扫描新旧官方客户端名与目录，不改变产品包名', () => {
-  const iss = fs.readFileSync(path.join(scriptsDir, 'win', 'workdaddy.iss'), 'utf8');
+  const iss = fs.readFileSync(path.join(scriptsDir, 'win', 'workbabby.iss'), 'utf8');
   for (const name of ['WorkBuddy Code CN.exe', 'CodeBuddy CN.exe', 'CodeBuddy.exe', 'WorkBuddy Code.exe']) {
     assert.ok(iss.includes(name), '安装器缺少客户端名 ' + name);
   }
@@ -91,12 +91,12 @@ test('Windows 安装器扫描新旧官方客户端名与目录，不改变产品
     'Programs\\CodeBuddy CN',
     'Programs\\CodeBuddy',
   ]) assert.ok(iss.includes(dir), '安装器缺少扫描目录 ' + dir);
-  assert.match(iss, /CodeDaddy/);
-  assert.match(iss, /CodeDaddy-CN/);
-  assert.match(iss, /CodeDaddy-AI/);
+  assert.match(iss, /CodeBabby/);
+  assert.match(iss, /CodeBabby-CN/);
+  assert.match(iss, /CodeBabby-AI/);
 });
 
-test('WorkDaddy 国内版业务、无感登录与换发统一走 workbuddy.cn 域', () => {
+test('WorkBabby 国内版业务、无感登录与换发统一走 workbuddy.cn 域', () => {
   const cn = PROFILES['workbuddy-cn'];
   assert.equal(cn.apiHost, 'https://www.workbuddy.cn');
   assert.equal(cn.authApiHost, 'https://www.workbuddy.cn');
@@ -154,7 +154,7 @@ test('新版刷新请求带来源与域标识，挂起请求按超时中止', as
     accessToken: 'access-old',
     refreshToken: 'refresh-old',
     domain: 'www.codebuddy.cn',
-  }, { apiHost: 'https://www.codebuddy.cn', fetchImpl, userAgent: 'WorkDaddy/5.2.0.14', now: 1_800_000_000_000 });
+  }, { apiHost: 'https://www.codebuddy.cn', fetchImpl, userAgent: 'WorkBabby/5.2.0.14', now: 1_800_000_000_000 });
   assert.equal(result.ok, true);
   assert.equal(result.auth.accessToken, 'access-new');
   assert.match(calls[0].url, /\/v2\/plugin\/auth\/token\/refresh$/);
@@ -162,7 +162,7 @@ test('新版刷新请求带来源与域标识，挂起请求按超时中止', as
   assert.equal(calls[0].options.headers.authorization, 'Bearer access-old');
   assert.equal(calls[0].options.headers['X-Auth-Refresh-Source'], 'plugin');
   assert.equal(calls[0].options.headers['X-Domain'], 'www.codebuddy.cn');
-  assert.equal(calls[0].options.headers['user-agent'], 'WorkDaddy/5.2.0.14');
+  assert.equal(calls[0].options.headers['user-agent'], 'WorkBabby/5.2.0.14');
 
   const fallback = await refreshAuthToken({ accessToken: 'a', refreshToken: 'r' }, {
     apiHost: 'https://www.codebuddy.ai/', fetchImpl, refreshSource: 'ide-main',

@@ -20,10 +20,10 @@ const DAY = 24 * 3600 * 1000;
 function profileTable(root) {
   const mk = (id, region, appName, kind, apiHost, hosts, binaryNames) => ({ id, region, appName, kind, apiHost, hostAuthHosts: hosts, authFile: path.join(root, id, 'native-current.info'), binaryNames });
   return {
-    'workbuddy-cn': Object.assign(mk('workbuddy-cn', 'cn', 'WorkDaddy', 'workbuddy', 'https://www.codebuddy.cn', ['www.workbuddy.cn', 'www.codebuddy.cn', 'copilot.tencent.com'], ['WorkBuddy.exe', 'WorkBuddy-app.exe']), { authApiHost: 'https://www.workbuddy.cn', tokenRefreshApiHost: 'https://www.workbuddy.cn' }),
-    'codebuddy-cn': mk('codebuddy-cn', 'cn', 'CodeDaddy CN', 'codebuddy', 'https://www.codebuddy.cn', ['www.workbuddy.cn', 'www.codebuddy.cn', 'copilot.tencent.com'], ['CodeBuddy CN.exe', 'CodeBuddy.exe']),
-    'workbuddy-ai': mk('workbuddy-ai', 'intl', 'WorkDaddy AI', 'workbuddy', 'https://www.workbuddy.ai', ['www.workbuddy.ai', 'www.codebuddy.ai'], ['WorkBuddyAI.exe', 'WorkBuddyAI-app.exe', 'WorkBuddy-app.exe']),
-    'codebuddy-intl': mk('codebuddy-intl', 'intl', 'CodeDaddy', 'codebuddy', 'https://www.codebuddy.ai', ['www.workbuddy.ai', 'www.codebuddy.ai'], ['CodeBuddy.exe']),
+    'workbuddy-cn': Object.assign(mk('workbuddy-cn', 'cn', 'WorkBabby', 'workbuddy', 'https://www.codebuddy.cn', ['www.workbuddy.cn', 'www.codebuddy.cn', 'copilot.tencent.com'], ['WorkBuddy.exe', 'WorkBuddy-app.exe']), { authApiHost: 'https://www.workbuddy.cn', tokenRefreshApiHost: 'https://www.workbuddy.cn' }),
+    'codebuddy-cn': mk('codebuddy-cn', 'cn', 'CodeBabby', 'codebuddy', 'https://www.codebuddy.cn', ['www.workbuddy.cn', 'www.codebuddy.cn', 'copilot.tencent.com'], ['CodeBuddy CN.exe', 'CodeBuddy.exe']),
+    'workbuddy-ai': mk('workbuddy-ai', 'intl', 'WorkBabby AI', 'workbuddy', 'https://www.workbuddy.ai', ['www.workbuddy.ai', 'www.codebuddy.ai'], ['WorkBuddyAI.exe', 'WorkBuddyAI-app.exe', 'WorkBuddy-app.exe']),
+    'codebuddy-intl': mk('codebuddy-intl', 'intl', 'CodeBabby AI', 'codebuddy', 'https://www.codebuddy.ai', ['www.workbuddy.ai', 'www.codebuddy.ai'], ['CodeBuddy.exe']),
   };
 }
 function block(name) {
@@ -66,7 +66,7 @@ const cliAuthDir = (root) => path.join(root, 'CodeBuddyExtension', 'Data', 'Publ
 const cliAuthFile = (root) => path.join(cliAuthDir(root), 'Tencent-Cloud.coding-copilot.info');
 const cliProcessOpts = (active, root) => ({ platform: 'darwin', plat: { extensionAuth: cliAuthDir(root), home: root }, spawnSync: (cmd) => {
   if (cmd !== 'ps') return { status: 1, stdout: '' };
-  const lines = ['/opt/CodeBuddy CN/codebuddy --type=renderer', 'node /home/user/WorkDaddy/scripts/daemon.js'];
+  const lines = ['/opt/CodeBuddy CN/codebuddy --type=renderer', 'node /home/user/WorkBabby/scripts/daemon.js'];
   if (active) lines.push('/usr/local/bin/codebuddy chat');
   return { status: 0, stdout: lines.join('\n') + '\n' };
 } });
@@ -106,16 +106,16 @@ test('accessToken 过期但 refreshToken 未过期仍算持有者；签发域匹
   const sharedText = JSON.stringify(session(UID, { tag: 'shared', lastRefreshTime: NOW + 9000 }), null, 2);
   const sharedFile = path.join(root, 'Tencent-Cloud.genie-ide-cn@codebuddycn.info'); fs.writeFileSync(sharedFile, sharedText);
   const readShared = () => ({ session: JSON.parse(sharedText), file: sharedFile, content: sharedText });
-  assert.equal(createSandbox(root, { readCodeBuddyOfficialSharedAuth: readShared }).sandbox.liveAccountHolder(UID), null, 'WorkDaddy 不读取扩展共享登录文件');
+  assert.equal(createSandbox(root, { readCodeBuddyOfficialSharedAuth: readShared }).sandbox.liveAccountHolder(UID), null, 'WorkBabby 不读取扩展共享登录文件');
   const cd = createSandbox(root, { profileId: 'codebuddy-cn', readCodeBuddyOfficialSharedAuth: readShared }).sandbox, sharedHolder = cd.liveAccountHolder(UID);
   assert.ok(sharedHolder); assert.equal(sharedHolder.profileId, 'codebuddy-cn'); assert.equal(sharedHolder.content, sharedText);
   assert.equal(cd.adoptLiveAccountSession(UID, sharedHolder), true); assert.equal(fs.readFileSync(path.join(root, 'codebuddy-cn', 'accounts', UID + '.info'), 'utf8'), sharedText, '共享文件按原文复制进备份');
 });
 
-test('官方 CLI 登录文件只对 CodeDaddy 算持有者，且受进程与签发域约束', (t) => {
+test('官方 CLI 登录文件只对 CodeBabby 算持有者，且受进程与签发域约束', (t) => {
   const root = tmpRoot(t, 'wbs-live-cli-holder-'), file = cliAuthFile(root);
   writeSession(file, cliSession(UID, { tag: 'cli', lastRefreshTime: NOW + 2000 }));
-  assert.equal(createSandbox(root, { plat: { extensionAuth: cliAuthDir(root) }, env: { CODEBUDDY_AUTH_FILE_PATH: file }, platform: 'darwin' }).sandbox.liveAccountHolder(UID), null, 'WorkDaddy 不读取官方 CLI 登录文件');
+  assert.equal(createSandbox(root, { plat: { extensionAuth: cliAuthDir(root) }, env: { CODEBUDDY_AUTH_FILE_PATH: file }, platform: 'darwin' }).sandbox.liveAccountHolder(UID), null, 'WorkBabby 不读取官方 CLI 登录文件');
   const cd = createSandbox(root, Object.assign(cliProcessOpts(true, root), { profileId: 'codebuddy-cn' })).sandbox, holder = cd.liveAccountHolder(UID);
   assert.ok(holder); assert.equal(holder.profileId, 'codebuddy-cli');
   const intl = cliSession(UID, { tag: 'intl', lastRefreshTime: NOW + 3000, domain: 'www.codebuddy.ai' }); writeSession(file, intl);
@@ -183,15 +183,15 @@ test('同链仲裁：不同链互不干扰，同链只留一个换发者，宿�
 test('同链仲裁：时间戳一致按产品顺序，CLI/共享登录位计入持有者且跨区域隔离', (t) => {
   const root = tmpRoot(t, 'wbs-chain-cli-'), shared = 'st-tie', wbFile = path.join(root, 'workbuddy-cn', 'accounts', UID + '.info'), cdFile = path.join(root, 'codebuddy-cn', 'accounts', UID + '.info');
   writeSession(wbFile, session(UID, { tag: 'wb', sessionState: shared, lastRefreshTime: NOW })); writeSession(cdFile, session(UID, { tag: 'cd', sessionState: shared, lastRefreshTime: NOW }));
-  assert.equal(createSandbox(root, { profileId: 'workbuddy-cn' }).sandbox.foreignChainOwner(session(UID, { tag: 'wb', sessionState: shared, lastRefreshTime: NOW }), UID), null, '一致时 WorkDaddy 胜出');
+  assert.equal(createSandbox(root, { profileId: 'workbuddy-cn' }).sandbox.foreignChainOwner(session(UID, { tag: 'wb', sessionState: shared, lastRefreshTime: NOW }), UID), null, '一致时 WorkBabby 胜出');
   const tieLoser = createSandbox(root, { profileId: 'codebuddy-cn' }).sandbox.foreignChainOwner(session(UID, { tag: 'cd', sessionState: shared, lastRefreshTime: NOW }), UID);
-  assert.ok(tieLoser); assert.equal(tieLoser.profileId, 'workbuddy-cn', 'CodeDaddy 侧让出');
+  assert.ok(tieLoser); assert.equal(tieLoser.profileId, 'workbuddy-cn', 'CodeBabby 侧让出');
   const cliFile = path.join(root, 'codebuddy-cli', 'Tencent-Cloud.coding-copilot.info');
   writeSession(wbFile, session(UID, { tag: 'wb-legacy', sessionState: shared, lastRefreshTime: NOW + 5000 })); writeSession(cdFile, session(UID, { tag: 'cd', sessionState: shared, lastRefreshTime: NOW })); writeSession(cliFile, session(UID, { tag: 'cli', sessionState: shared, lastRefreshTime: NOW + 1000 }));
   const cdOwn = session(UID, { tag: 'cd', sessionState: shared, lastRefreshTime: NOW });
-  assert.equal(createSandbox(root, { profileId: 'codebuddy-cn', env: { CODEBUDDY_AUTH_FILE_PATH: cliFile } }).sandbox.foreignChainOwner(cdOwn, UID), null, 'CodeDaddy 自己 CLI 登录位在用的链由 CodeDaddy 持有');
+  assert.equal(createSandbox(root, { profileId: 'codebuddy-cn', env: { CODEBUDDY_AUTH_FILE_PATH: cliFile } }).sandbox.foreignChainOwner(cdOwn, UID), null, 'CodeBabby 自己 CLI 登录位在用的链由 CodeBabby 持有');
   const sharedSession = session(UID, { tag: 'shared', sessionState: shared, lastRefreshTime: NOW + 1000 }), sharedFile = path.join(root, 'shared', 'Tencent-Cloud.genie-ide-cn@codebuddycn.info'); writeSession(sharedFile, sharedSession);
-  assert.equal(createSandbox(root, { profileId: 'codebuddy-cn', readCodeBuddyOfficialSharedAuth: () => ({ session: sharedSession, file: sharedFile, content: JSON.stringify(sharedSession) }) }).sandbox.foreignChainOwner(cdOwn, UID), null, 'CodeDaddy 自己共享登录位在用的链由 CodeDaddy 持有');
+  assert.equal(createSandbox(root, { profileId: 'codebuddy-cn', readCodeBuddyOfficialSharedAuth: () => ({ session: sharedSession, file: sharedFile, content: JSON.stringify(sharedSession) }) }).sandbox.foreignChainOwner(cdOwn, UID), null, 'CodeBabby 自己共享登录位在用的链由 CodeBabby 持有');
   const wbOwn = session(UID, { tag: 'wb', sessionState: 'st-peer-cli', lastRefreshTime: NOW + 60_000 }); writeSession(wbFile, wbOwn); writeSession(cdFile, session(UID, { tag: 'cd', sessionState: 'st-peer-cli', lastRefreshTime: NOW }));
   const peerCli = path.join(root, 'codebuddy-cli', 'peer.info'); writeSession(peerCli, session(UID, { tag: 'cli', sessionState: 'st-peer-cli', lastRefreshTime: NOW + 100 }));
   const cliOwner = createSandbox(root, { profileId: 'workbuddy-cn', env: { CODEBUDDY_AUTH_FILE_PATH: peerCli } }).sandbox.foreignChainOwner(wbOwn, UID);
@@ -206,8 +206,8 @@ test('国际版同链仲裁只在本区域比较，优先级覆盖四个产品',
   writeSession(path.join(root, 'codebuddy-intl', 'accounts', UID + '.info'), session(UID, { tag: 'cd-intl', sessionState: shared, domain: 'www.codebuddy.ai', lastRefreshTime: NOW + 5000 }));
   writeSession(path.join(root, 'workbuddy-cn', 'accounts', UID + '.info'), session(UID, { tag: 'wb-cn', sessionState: shared, lastRefreshTime: NOW + 90_000 }));
   const loser = createSandbox(root, { profileId: 'workbuddy-ai' }).sandbox.foreignChainOwner(aiOwn, UID);
-  assert.ok(loser); assert.equal(loser.profileId, 'codebuddy-intl', '国际版同链更新的 CodeDaddy 胜出，国内产品不参与');
-  assert.equal(createSandbox(root, { profileId: 'codebuddy-intl' }).sandbox.foreignChainOwner(session(UID, { tag: 'cd-intl', sessionState: shared, domain: 'www.codebuddy.ai', lastRefreshTime: NOW + 5000 }), UID), null, 'CodeDaddy 国际版更新时由它持有');
+  assert.ok(loser); assert.equal(loser.profileId, 'codebuddy-intl', '国际版同链更新的 CodeBabby 胜出，国内产品不参与');
+  assert.equal(createSandbox(root, { profileId: 'codebuddy-intl' }).sandbox.foreignChainOwner(session(UID, { tag: 'cd-intl', sessionState: shared, domain: 'www.codebuddy.ai', lastRefreshTime: NOW + 5000 }), UID), null, 'CodeBabby 国际版更新时由它持有');
   assert.equal(createSandbox(root, { profileId: 'workbuddy-ai' }).sandbox.foreignChainOwner(session(UID, { tag: 'ai2', sessionState: 'st-intl-2', domain: 'www.workbuddy.ai', lastRefreshTime: NOW }), UID), null, '国际版同账号不同链不算遗留副本');
   const { PROFILES } = require('../profiles.js');
   const list = JSON.parse(daemonSource.match(/const CHAIN_OWNER_PRIORITY = (\[[^\]]+\]);/)[1].replace(/'/g, '"'));
@@ -230,7 +230,7 @@ test('同链仲裁忽略对端登出标记残留的登录文件', (t) => {
   assert.ok(owner && owner.profileId === 'codebuddy-cn', '登出标记清除后恢复正常仲裁');
 });
 
-test('CodeDaddy 切号对齐官方 CLI 登录文件：账号与扁平副本一致、不倒退，其它产品不碰', (t) => {
+test('CodeBabby 切号对齐官方 CLI 登录文件：账号与扁平副本一致、不倒退，其它产品不碰', (t) => {
   const root = tmpRoot(t, 'wbs-live-cli-sync-'), plat = { extensionAuth: cliAuthDir(root) }, file = cliAuthFile(root);
   const old = cliSession(OTHER, { tag: 'old', lastRefreshTime: NOW }); old.auth.expiresAt = NOW + 5 * DAY; writeSession(file, old); fs.writeFileSync(file + '.logged-out', '');
   const ctx = createSandbox(root, { plat, profileId: 'codebuddy-cn' }), target = session(UID, { tag: 'switched', lastRefreshTime: NOW + 5000 });
@@ -244,7 +244,7 @@ test('CodeDaddy 切号对齐官方 CLI 登录文件：账号与扁平副本一�
   assert.equal(ctx.sandbox.reconcileCodeBuddyCliAuth(older).synced, false, 'CLI 凭据更新时不被旧会话覆盖'); assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).auth.refreshToken, 'refresh-cli-newer');
   assert.equal(ctx.sandbox.adoptCodeBuddyCliSession(older).auth.refreshToken, 'refresh-cli-newer', '同账号 CLI 更新时采用 CLI 凭据');
   const wctx = createSandbox(root, { plat });
-  assert.equal(wctx.sandbox.reconcileCodeBuddyCliAuth(older).synced, false, 'WorkDaddy 不读取也不改写官方 CLI 登录文件'); assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).auth.refreshToken, 'refresh-cli-newer');
+  assert.equal(wctx.sandbox.reconcileCodeBuddyCliAuth(older).synced, false, 'WorkBabby 不读取也不改写官方 CLI 登录文件'); assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).auth.refreshToken, 'refresh-cli-newer');
 });
 
 test('官方 CLI 主动退出标记：不算持有者、自动同步不登回，显式切号才清除', (t) => {

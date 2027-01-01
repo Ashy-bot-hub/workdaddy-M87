@@ -20,7 +20,7 @@ const scriptsDir = path.join(__dirname, '..');
 const daemonSource = fs.readFileSync(path.join(scriptsDir, 'daemon.js'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
 
 function tempDataDir(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-settings-transfer-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-settings-transfer-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(dir, 'accounts'), { recursive: true });
   return dir;
@@ -65,7 +65,7 @@ async function invokeTransfer(pathname, body, dataDir, overrides = {}) {
     normalizeAccountImportJson: lib.normalizeAccountImportJson, migrateAccountIdentities: lib.migrateAccountIdentities,
     wdCompatText: lib.wdCompatText, updateMeta: lib.updateMeta, invalidateCurrentAccountCache: () => {},
     parseAuthJson: lib.parseAuthJson, decryptLegacyExport: () => { throw new Error('legacy export should not be used'); },
-    EXPORT_PASSPHRASE: 'workdaddy', normalizeSyncPreferences: lib.normalizeSyncPreferences, applyAccountNotes: lib.applyAccountNotes,
+    EXPORT_PASSPHRASE: 'workbabby', normalizeSyncPreferences: lib.normalizeSyncPreferences, applyAccountNotes: lib.applyAccountNotes,
     readTokenRefreshSettings: tokenRefreshSettings.readTokenRefreshSettings,
     setTokenRefreshSettings: tokenRefreshSettings.setTokenRefreshSettings,
     applyThemeByCdp: () => Promise.resolve({ ok: true }), notifyAccountsUpdated: () => {}, ensureDirs: lib.ensureDirs,

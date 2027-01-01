@@ -1,6 +1,6 @@
 'use strict';
 
-// 四产品能力与门禁一致性：CodeDaddy 与 WorkDaddy 共用能力开关，不允许按产品身份静默关闭功能。
+// 四产品能力与门禁一致性：CodeBabby 与 WorkBabby 共用能力开关，不允许按产品身份静默关闭功能。
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -19,11 +19,11 @@ const injectSource = readSource('inject.js');
 test('四产品发行包名统一带区域后缀', () => {
   assert.deepEqual(
     Object.fromEntries(Object.entries(BUILD_PRODUCTS).map(([id, product]) => [id, product.packageName])),
-    { 'workbuddy-cn': 'workdaddy-cn', 'workbuddy-ai': 'workdaddy-ai', 'codebuddy-cn': 'codedaddy-cn', 'codebuddy-intl': 'codedaddy-ai' },
+    { 'workbuddy-cn': 'workbabby-cn', 'workbuddy-ai': 'workbabby-ai', 'codebuddy-cn': 'codebabby-cn', 'codebuddy-intl': 'codebabby-ai' },
   );
 });
 
-test('CodeDaddy 与 WorkDaddy 的可见能力开关保持一致', () => {
+test('CodeBabby 与 WorkBabby 的可见能力开关保持一致', () => {
   const allowed = new Set(Object.keys(CAPABILITY_MATRIX.differences));
   const norm = (value) => (value === undefined ? true : !!value);
   const diffs = [];
@@ -82,7 +82,7 @@ test('共享池门禁与库名走能力开关，不按客户端类型硬编码',
   }
 });
 
-test('CodeDaddy 会话归属迁移走 catalog 事务，不伪造 WorkBuddy 表', () => {
+test('CodeBabby 会话归属迁移走 catalog 事务，不伪造 WorkBuddy 表', () => {
   assert.match(nativeSource, /async function reassignSessionOwners\(/);
   assert.match(nativeSource, /withImmediateTransaction\(/);
   assert.match(nativeSource, /UPDATE conversations SET user_id = \?/);

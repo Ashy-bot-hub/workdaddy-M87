@@ -343,7 +343,7 @@ test('吊销后本地出现同账号新链时安全接回并解除拒绝，无�
 test('宿主登录位占用识别覆盖读不出凭据与 .logged-out 标记，假退出写入原子标记', (t) => {
   const dir = tempDir(t);
   const authFile = path.join(dir, 'workbuddy-desktop.info');
-  const lookup = sliceSandbox('function readSessionFile(file) {', '/* 官方 CodeBuddy CLI 与 CodeDaddy 共用同一套账号体系', {
+  const lookup = sliceSandbox('function readSessionFile(file) {', '/* 官方 CodeBuddy CLI 与 CodeBabby 共用同一套账号体系', {
     fs, path, JSON, String, Array, Date,
     PROFILE: { id: 'workbuddy-cn', kind: 'workbuddy' },
     liveSessionPath: () => authFile,

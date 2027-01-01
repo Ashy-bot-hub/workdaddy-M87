@@ -128,7 +128,7 @@ test('公开免 token 名单只含只读状态与 CLI 握手，写接口必须�
   assert.deepEqual([...sandbox.PUBLIC_API_PATHS].sort(), ['/api/about', '/api/about/', '/api/cli/challenge', '/api/status', '/api/update-check', '/api/update-status']);
   assert.equal(sandbox.isApiRequestAuthorized({ method: 'GET', headers: {} }, '/api/cli/challenge'), true);
   assert.equal(sandbox.isApiRequestAuthorized({ method: 'GET', headers: {} }, '/api/cli/ping'), false);
-  const token = { 'x-workdaddy-token': 'token-abc' };
+  const token = { 'x-workbabby-token': 'token-abc' };
   for (const [method, pathname] of [
     ['POST', '/api/sessions/recovery'], ['GET', '/api/sessions/recovery'], ['POST', '/api/sessions/connection'],
     ['POST', '/api/sessions/sync-settings'], ['POST', '/api/sessions/cleanup-empty'], ['POST', '/api/sessions/duplicates/prune'],

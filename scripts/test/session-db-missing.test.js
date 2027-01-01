@@ -14,7 +14,7 @@ try { nodeSqlite = require('node:sqlite'); } catch (_) { /* 老版本 Node 走 C
 const hasNodeSqlite = !!(nodeSqlite && typeof nodeSqlite.DatabaseSync === 'function');
 const sqliteOnly = { skip: !hasNodeSqlite };
 function tempRoot(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codedaddy-session-db-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codebabby-session-db-'));
   t.after(() => { invalidateReadCache(); fs.rmSync(root, { recursive: true, force: true }); });
   return root;
 }

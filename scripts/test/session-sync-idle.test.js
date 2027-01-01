@@ -70,7 +70,7 @@ test('无法确认会话状态时立即抛错，不空等', async () => {
   await assert.rejects(() => failing.sandbox.assertSessionSyncIdle(['s1'], { timeoutMs: 100 }), /无法确认会话状态/);
 });
 
-test('CodeDaddy 分支同样等待与超时，非目标产品直接跳过', async () => {
+test('CodeBabby 分支同样等待与超时，非目标产品直接跳过', async () => {
   const busy = makeSandbox({ PROFILE: { kind: 'codebuddy' }, codeBuddyItems: [{ conversationId: 's1', status: 'Working' }] });
   assert.equal(await busy.sandbox.sessionSyncBusy(['s1']), true);
   await assert.rejects(() => busy.sandbox.assertSessionSyncIdle(['s1'], { timeoutMs: 20, pollMs: 5 }), /当前账号有会话仍在运行/);

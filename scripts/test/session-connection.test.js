@@ -15,7 +15,7 @@ assert.ok(routeStart > 0 && routeEnd > routeStart, '连接接口必须存在且�
 const routeBody = daemonSource.slice(routeStart, routeEnd + 4);
 
 function temporaryDataDir(t, autoCopy) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-session-connection-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-session-connection-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.writeFileSync(path.join(root, 'meta.json'), JSON.stringify({ accounts: {}, autoCopy }, null, 2));
   return root;
