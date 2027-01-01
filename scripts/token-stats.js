@@ -92,7 +92,13 @@ function findText(value, fields, depth = 0) {
   return '';
 }
 
+// JSONL 目录清单按短 TTL 复用：目录遍历在大量会话下需要数百毫秒，
+// 统计页与额度反推会连续请求同一根目录；2 秒内复用同一份文件清单，新会话最多延迟 2 秒可见。
+const tokenWalkMemo = new Map();
 function walkJsonl(root, maxFiles = 5000) {
+  const memoKey = root + '\u0000' + maxFiles;
+  const memo = tokenWalkMemo.get(memoKey);
+  if (memo && Date.now() - memo.at < 2000) return memo.files;
   const out = [];
   function walk(dir) {
     if (out.length >= maxFiles) return;
@@ -109,6 +115,12 @@ function walkJsonl(root, maxFiles = 5000) {
   // Official session files live under projects; logs contain duplicate usage snapshots.
   const projects = path.join(root, 'projects');
   walk(fs.existsSync(projects) ? projects : root);
+  tokenWalkMemo.set(memoKey, { at: Date.now(), files: out });
+  while (tokenWalkMemo.size > 8) {
+    const oldest = tokenWalkMemo.keys().next().value;
+    if (oldest === undefined) break;
+    tokenWalkMemo.delete(oldest);
+  }
   return out;
 }
 
@@ -352,14 +364,37 @@ function distinctRecords(records, options = {}) {
 }
 
 function cacheFile(root, options = {}) {
-  return options.cacheFile || path.join(root, '.workdaddy-token-stats-cache.json');
+  return options.cacheFile || path.join(root, '.workbabby-token-stats-cache.json');
 }
 
+// 统计缓存文件可达数十 MB：按 mtime+size 复用内存中的已解析对象，避免每次请求都同步读盘并 JSON.parse。
+const tokenCacheMemo = { file: '', mtimeMs: 0, size: 0, value: null, valid: false, pending: false };
 function readCache(file) {
   try {
+    // 本进程刚算出的新快照立即对同进程可见：即使异步落盘尚未完成也直接返回内存值。
+    if (tokenCacheMemo.valid && tokenCacheMemo.file === file && tokenCacheMemo.pending) {
+      return tokenCacheMemo.value;
+    }
+    const stat = fs.statSync(file);
+    if (tokenCacheMemo.valid && tokenCacheMemo.file === file && !tokenCacheMemo.pending &&
+        tokenCacheMemo.mtimeMs === stat.mtimeMs && tokenCacheMemo.size === stat.size) {
+      return tokenCacheMemo.value;
+    }
     const value = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (!value || value.version !== CACHE_VERSION || !Array.isArray(value.historicalBuckets) || !value.todayFiles || typeof value.todayFiles !== 'object') return null;
-    if (Object.values(value.todayFiles).some(item => !item || !Array.isArray(item.entries))) return null;
+    if (!value || value.version !== CACHE_VERSION || !Array.isArray(value.historicalBuckets) || !value.todayFiles || typeof value.todayFiles !== 'object') {
+      tokenCacheMemo.valid = false;
+      return null;
+    }
+    if (Object.values(value.todayFiles).some(item => !item || !Array.isArray(item.entries))) {
+      tokenCacheMemo.valid = false;
+      return null;
+    }
+    tokenCacheMemo.file = file;
+    tokenCacheMemo.mtimeMs = stat.mtimeMs;
+    tokenCacheMemo.size = stat.size;
+    tokenCacheMemo.value = value;
+    tokenCacheMemo.valid = true;
+    tokenCacheMemo.pending = false;
     return value;
   } catch (_) { return null; }
 }
@@ -374,12 +409,127 @@ function tokenStatsCacheReady(root, options = {}) {
   return usableCache(readCache(cacheFile(root, options)), Number(options.now) || Date.now());
 }
 
-function writeCache(file, payload) {
+// 大缓存异步落盘（先写同目录临时文件再原子 rename），避免 JSON 串化后的几十 MB
+// 同步写入阻塞 daemon 事件循环。小缓存仍同步写入：测试与小数据量下立即落盘更稳。
+const TOKEN_CACHE_ASYNC_WRITE_BYTES = 256 * 1024;
+let cacheTmpSeq = 0;
+const cacheWriteQueues = new Map();
+function nextCacheTmpPath(file) {
+  cacheTmpSeq += 1;
+  return file + '.' + process.pid + '.' + cacheTmpSeq + '.tmp';
+}
+function applyMemoWriteResult(file, payload, stat) {
+  if (!tokenCacheMemo.valid || tokenCacheMemo.file !== file || tokenCacheMemo.value !== payload) return;
+  tokenCacheMemo.mtimeMs = stat.mtimeMs;
+  tokenCacheMemo.size = stat.size;
+  tokenCacheMemo.pending = false;
+}
+async function writeCacheAtomicAsync(file, text) {
+  await fs.promises.mkdir(path.dirname(file), { recursive: true });
+  const tmp = nextCacheTmpPath(file);
+  try {
+    await fs.promises.writeFile(tmp, text, { mode: 0o600 });
+    await fs.promises.rename(tmp, file);
+  } catch (error) {
+    try { await fs.promises.unlink(tmp); } catch (_) {}
+    throw error;
+  }
+  return fs.promises.stat(file);
+}
+// 同一缓存文件的并发写合并为单飞队列：只保留最新快照，按版本顺序覆盖，
+// 临时文件名每次唯一，避免先后两次 rename 互相踩踏。
+function scheduleAsyncCacheWrite(file, text, payload) {
+  let queue = cacheWriteQueues.get(file);
+  if (!queue) {
+    queue = { latest: null, scheduled: false, running: false };
+    cacheWriteQueues.set(file, queue);
+  }
+  queue.latest = { text, payload };
+  const drain = () => {
+    if (queue.running || !queue.latest) return;
+    queue.running = true;
+    (async () => {
+      try {
+        while (queue.latest) {
+          const next = queue.latest;
+          queue.latest = null;
+          try {
+            const stat = await writeCacheAtomicAsync(file, next.text);
+            applyMemoWriteResult(file, next.payload, stat);
+          } catch (_) {
+            if (tokenCacheMemo.valid && tokenCacheMemo.file === file && tokenCacheMemo.value === next.payload) {
+              tokenCacheMemo.pending = false;
+              tokenCacheMemo.valid = false;
+            }
+          }
+        }
+      } finally {
+        queue.running = false;
+        if (queue.latest) {
+          drain();
+        } else if (!queue.scheduled) {
+          cacheWriteQueues.delete(file);
+        }
+      }
+    })();
+  };
+  if (!queue.scheduled && !queue.running) {
+    queue.scheduled = true;
+    setImmediate(() => {
+      queue.scheduled = false;
+      drain();
+    });
+  }
+  return true;
+}
+function flushTokenCacheWrites() {
+  return new Promise((resolve) => {
+    const check = () => {
+      const busy = Array.from(cacheWriteQueues.values()).some((queue) =>
+        !!queue.latest || queue.scheduled || queue.running);
+      if (!busy) resolve(true);
+      else setTimeout(check, 5);
+    };
+    check();
+  });
+}
+function writeCache(file, payload, options = {}) {
+  let text;
+  try {
+    text = JSON.stringify(payload);
+  } catch (_) { return false; /* cache failure must not break statistics */ }
+  const useAsync = options.asyncCacheWrite === true ||
+    (options.asyncCacheWrite !== false && text.length > TOKEN_CACHE_ASYNC_WRITE_BYTES);
+  // 已有大缓存异步写入在进行时，小写入也排进同一队列，避免同步直接写盘后
+  // 被更早排队的异步 rename 用旧快照覆盖。
+  const pendingQueue = cacheWriteQueues.get(file);
+  const queueBusy = !!(pendingQueue && (pendingQueue.latest || pendingQueue.scheduled || pendingQueue.running));
+  if (useAsync || queueBusy) {
+    tokenCacheMemo.file = file;
+    tokenCacheMemo.mtimeMs = 0;
+    tokenCacheMemo.size = text.length;
+    tokenCacheMemo.value = payload;
+    tokenCacheMemo.valid = true;
+    tokenCacheMemo.pending = true;
+    return scheduleAsyncCacheWrite(file, text, payload);
+  }
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = file + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(payload), { mode: 0o600 });
-    fs.renameSync(tmp, file);
+    const tmp = nextCacheTmpPath(file);
+    try {
+      fs.writeFileSync(tmp, text, { mode: 0o600 });
+      fs.renameSync(tmp, file);
+    } catch (error) {
+      try { fs.unlinkSync(tmp); } catch (_) {}
+      throw error;
+    }
+    const stat = fs.statSync(file);
+    tokenCacheMemo.file = file;
+    tokenCacheMemo.mtimeMs = stat.mtimeMs;
+    tokenCacheMemo.size = stat.size;
+    tokenCacheMemo.value = payload;
+    tokenCacheMemo.valid = true;
+    tokenCacheMemo.pending = false;
     return true;
   } catch (_) { return false; /* cache failure must not break statistics */ }
 }
@@ -607,6 +757,8 @@ function scanTokenStatsCached(root, options = {}) {
   const file = cacheFile(root, options);
   const cache = readCache(file);
   const hadValidCache = usableCache(cache, now);
+  // 截止时间未变时缓存条目已按同一 cutoff 过滤过 不再每次请求全量 filter 20MB 条目。
+  const skipEntriesFilter = hadValidCache && cache.cutoff === cutoff;
   const currentFiles = Array.isArray(options.files) ? options.files : walkJsonl(root, options.maxFiles || 5000);
   const todayFiles = {};
   // A scan that reuses every cached file changes nothing on disk, so rewriting
@@ -630,7 +782,9 @@ function scanTokenStatsCached(root, options = {}) {
         parsedLines: parsed.parsedLines, parseErrors: parsed.parseErrors, parseErrorFiles: parsed.parseErrorFiles };
       changed = true;
     }
-    item.entries = item.entries.filter(entry => entry.timestamp >= cutoff);
+    if (!skipEntriesFilter || !known) {
+      item.entries = item.entries.filter(entry => entry.timestamp >= cutoff);
+    }
     todayFiles[relative] = item;
     parsedLines += item.parsedLines || 0;
     parseErrors += item.parseErrors || 0;
@@ -646,9 +800,10 @@ function scanTokenStatsCached(root, options = {}) {
   const resolvedRecords = distinctRecords(records, options);
   const buckets = aggregateBuckets(resolvedRecords);
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const nextCachePayload = { version: CACHE_VERSION, generatedAt: now, cutoff,
+    timezone, historicalBuckets: [], todayFiles };
   const cacheReady = !changed && cache.cutoff === cutoff && cache.timezone === timezone
-    ? true : writeCache(file, { version: CACHE_VERSION, generatedAt: now, cutoff,
-      timezone, historicalBuckets: [], todayFiles });
+    ? true : writeCache(file, nextCachePayload, options);
   const stats = aggregateCachedBuckets(buckets, { ...options, now });
   const dimensions = options.includeDimensions ? aggregateUsageDimensions(resolvedRecords, { ...options, now }) : null;
   return { ...stats, ...(dimensions || {}), files: currentFiles.length, parsedLines, parseErrors,
@@ -967,7 +1122,7 @@ function readSessionSubagentUsage(root, sessionId) {
   return { runs, total };
 }
 
-module.exports = { tokenStatsCacheReady, scanTokenStats, scanTokenStatsCached, scanTokenWindow, findUsage, walkJsonl, dateBounds, MAX_CACHE_DAYS, readSessionSubagentUsage, readSessionRequestUsage, aggregateUsageDimensions };
+module.exports = { tokenStatsCacheReady, scanTokenStats, scanTokenStatsCached, scanTokenWindow, findUsage, walkJsonl, dateBounds, MAX_CACHE_DAYS, readSessionSubagentUsage, readSessionRequestUsage, aggregateUsageDimensions, flushTokenCacheWrites };
 
 // ===== 会话请求级步骤汇总（消息卡 / 小窗用） =====
 // 宿主渲染层的 message.usage 只给了「最后一次输入 + 全部输出累加 + 积分」，

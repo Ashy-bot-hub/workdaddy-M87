@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * WorkDaddy Windows 启动器（macOS launcher 的 Windows 对应物，node 实现）
+ * WorkBabby Windows 启动器（macOS launcher 的 Windows 对应物，node 实现）
  *
  * 冷启动流程（独立应用模式，四产品一致）：
  *   1) 确保 daemon 运行 —— watchdog 常驻（崩溃自动拉起）；daemon 版本与内置不一致时强制重启
@@ -58,9 +58,13 @@ const {
   MANUAL_RECOVERY_MESSAGE,
 } = require('./update-maintenance-lock.js');
 let WINDOWS_PRIVILEGE = 'standard';
+// 后台宿主探测进程（--standalone-host-only）只负责启动宿主客户端，不使用 WINDOWS_PRIVILEGE；
+// 仅当由启动器内部以 WBSWITCH_STANDALONE_HOST_ONLY=1 拉起时跳过模块加载期的同步权限探测，
+// 避免与首屏窗口创建争 IO；外部手工带该参数启动仍走正常权限探测，避免绕过管理员会话约束。
 // --discover 是只读诊断入口（不启动客户端），必须在权限/安装授权校验之前放行：
 // 便携包没有安装记录，先跑校验会让排障命令直接以「无法验证启动权限」退出。
-if (process.platform === 'win32' && !process.argv.includes('--discover')) {
+const INTERNAL_HOST_ONLY_CHILD = process.argv.includes('--standalone-host-only') && process.env.WBSWITCH_STANDALONE_HOST_ONLY === '1';
+if (process.platform === 'win32' && !process.argv.includes('--discover') && !INTERNAL_HOST_ONLY_CHILD) {
   try {
     WINDOWS_PRIVILEGE = process.env.WBSWITCH_NATIVE_LAUNCHER === '1'
       ? detectNativeWindowsPrivilege(path.resolve(__dirname, '..'), process.env.WBSWITCH_PROFILE || 'workbuddy-cn')
@@ -81,29 +85,45 @@ const { runPendingClientTempCleanup } = require('./client-temp.js');
 const { openStandaloneWindow } = require('./standalone-window.js');
 
 const SCRIPTS_DIR = __dirname;
-const WORKDADDY_APP_DIR = path.resolve(SCRIPTS_DIR, '..');
-process.env.WBSWITCH_APP_DIR = WORKDADDY_APP_DIR;
+const WORKBABBY_APP_DIR = path.resolve(SCRIPTS_DIR, '..');
+process.env.WBSWITCH_APP_DIR = WORKBABBY_APP_DIR;
 const HOST = '127.0.0.1';
 const PROFILE_ID = process.env.WBSWITCH_PROFILE || 'workbuddy-cn';
 if (!process.env.WBSWITCH_PROFILE) process.env.WBSWITCH_PROFILE = PROFILE_ID;
 const PROFILE = getProfile(PROFILE_ID);
 // 四个产品统一为独立应用：不再使用调试端口，也不再向宿主客户端注入任何页面。
-// 产品显示名的唯一来源是 PROFILES[id].appName（WorkDaddy / WorkDaddy AI / CodeDaddy CN /
-// CodeDaddy）。启动器里所有面向用户的提示都走这里，不写死品牌名。优先级：显式
+// 产品显示名的唯一来源是 PROFILES[id].appName（WorkBabby / WorkBabby AI / CodeBabby /
+// CodeBabby AI）。启动器里所有面向用户的提示都走这里，不写死品牌名。优先级：显式
 // profileId → WBSWITCH_PROFILE → workbuddy-cn。
 function currentAppName(profileId) {
   const id = String(profileId || process.env.WBSWITCH_PROFILE || '').trim();
   const profile = PROFILES[id] || PROFILES['workbuddy-cn'];
   return profile.appName;
 }
-const WBS_BRAND = PROFILE.appName || currentAppName(PROFILE.id); // 品牌显示名跟随 profile（WorkDaddy AI / WorkDaddy）
-// 包内文件基名同样跟随产品：CodeDaddy 包必须是 CodeDaddyLauncher.exe / Start-CodeDaddy.cmd，
-// 四个产品共用 WorkDaddy* 命名会让用户解压后分不清包与快捷方式属于哪个产品。
+const WBS_BRAND = PROFILE.appName || currentAppName(PROFILE.id); // 品牌显示名跟随 profile（WorkBabby AI / WorkBabby）
+// 包内文件基名同样跟随产品：CodeBabby 包是 CodeBabbyLauncher.exe / Start-CodeBabby.cmd，CodeBabby AI 包是 CodeBabbyAILauncher.exe / Start-CodeBabbyAI.cmd，
+// 四个产品共用 WorkBabby* 命名会让用户解压后分不清包与快捷方式属于哪个产品。
 const FILE_BASE = PROFILE.fileBase || String(WBS_BRAND).replace(/\s+/g, '');
 const LAUNCHER_FILE_NAME = FILE_BASE + 'Launcher.exe';
-const DATA_DIR =
+let DATA_DIR =
   process.env.WBSWITCH_DATA_DIR ||
   profileDataDir(PROFILE);
+// 品牌改名过渡（WorkDaddy → WorkBabby）：读取 token/端口文件前先迁移旧数据目录，
+// 旧版更新脚本或旧 systemd 单元传入旧品牌默认路径时切到重映射后的新目录；
+// 迁移被跳过或失败时 effectiveDataDir 指向旧目录等价路径，继续使用旧数据避免落到空的新目录。
+// --discover 是只读诊断入口：不执行迁移副作用，也不改写 DATA_DIR / env，避免产生意外目录。
+if (!process.argv.includes('--discover')) {
+  try {
+    const migration = require('./data-dir-migration.js').migrateLegacyBrandDataDir({
+      configuredDataDir: process.env.WBSWITCH_DATA_DIR || DATA_DIR,
+    });
+    const effectiveDataDir = migration && (migration.effectiveDataDir || migration.mappedDataDir);
+    if (effectiveDataDir) {
+      DATA_DIR = effectiveDataDir;
+      process.env.WBSWITCH_DATA_DIR = DATA_DIR;
+    }
+  } catch (_) {}
+}
 const API_TOKEN_FILE = path.join(DATA_DIR, '.api-token');
 const DESKTOP_RELAUNCH_ARG = '--desktop-shell-relaunch';
 const DEFAULT_UI_PORT = { 'workbuddy-cn': 47832, 'workbuddy-ai': 47833, 'codebuddy-cn': 47834, 'codebuddy-intl': 47835 }[PROFILE.id] || 47832;
@@ -117,7 +137,20 @@ process.env.WBSWITCH_PORT = String(UI_PORT);
 // 监听的 daemon 误判为不存在，进而误选备用端口并以「daemon 未绑定当前 UI 端口」
 // 失败退出。与 daemon 侧 spawnSync 的 10s 进程查询预算保持同量级并留出余量。
 const HTTP_GET_TIMEOUT_MS = 8000;
+// /api/status 已改为缓存直读（毫秒级），端口发现阶段只需要短超时快速回落候选端口；
+// 真正等待 daemon 启动的轮询仍使用上面的长预算。
+const UI_PORT_DISCOVERY_TIMEOUT_MS = 1500;
+// 发现阶段命中被占用的持久化端口、却暂时没通过身份校验（daemon 刚重启或事件循环正忙）时，
+// 继续在该端口上等待就绪的宽限时间和轮询间隔。daemon 忙时直接改选其他空闲端口会拉起
+// 第二个 watchdog 与已有 daemon 争锁，最终两边都不可用。
+const UI_PORT_BUSY_GRACE_MS = 8000;
+const UI_PORT_BUSY_POLL_MS = 400;
 const UI_PORT_FILE = path.join(DATA_DIR, 'ui-port.json');
+let persistedUiPortMemo = null;
+let discoveredDaemonStatus = null;
+let discoveredDaemonStatusPort = 0;
+let apiTokenMemo = { key: '', token: '' };
+let apiHeadersMemo = { token: null, headers: {} };
 // 每个 profile 只查询自己的主程序镜像；其他 CodeBuddy/WorkBuddy profile 不参与退出判定。
 const PROFILE_BINARY_NAME_LIST = PROFILE.binaryNames || (PROFILE.id === 'workbuddy-ai' ? ['workbuddyai.exe'] :
   PROFILE.id === 'workbuddy-cn' ? ['workbuddy.exe'] : ['codebuddy.exe']);
@@ -135,14 +168,24 @@ function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
 function readApiToken() {
   try {
+    const stat = fs.statSync(API_TOKEN_FILE);
+    const key = stat.mtimeMs + ':' + stat.size;
+    if (apiTokenMemo.key === key) return apiTokenMemo.token;
     const token = fs.readFileSync(API_TOKEN_FILE, 'utf8').trim();
-    return /^[a-f0-9]{64}$/i.test(token) ? token : '';
-  } catch (_) { return ''; }
+    const valid = /^[a-f0-9]{64}$/i.test(token) ? token : '';
+    apiTokenMemo = { key, token: valid };
+    return valid;
+  } catch (_) {
+    apiTokenMemo = { key: '', token: '' };
+    return '';
+  }
 }
 
 function localApiHeaders() {
   const token = readApiToken();
-  return token ? { 'X-WorkDaddy-Token': token } : {};
+  if (apiHeadersMemo.token === token) return apiHeadersMemo.headers;
+  apiHeadersMemo = { token, headers: token ? { 'X-WorkBabby-Token': token } : {} };
+  return apiHeadersMemo.headers;
 }
 
 function readUiPortFile() {
@@ -150,12 +193,15 @@ function readUiPortFile() {
 }
 
 function writeUiPortFile(port) {
+  // 端口未变化时不重复落盘（启动器每次启动都会先读到同一持久化端口）。
+  if (persistedUiPortMemo === port) return;
   fs.mkdirSync(DATA_DIR, { recursive: true });
   replaceFileWithRetry(UI_PORT_FILE, JSON.stringify({
     profileId: PROFILE.id,
     port,
     updatedAt: new Date().toISOString(),
   }) + '\n', 0o600);
+  persistedUiPortMemo = port;
 }
 
 function useUiPort(port) {
@@ -165,21 +211,71 @@ function useUiPort(port) {
   return port;
 }
 
+// daemonLockPidAlive 读取数据目录的 daemon 单实例锁并判断持锁进程是否仍存活。
+// 锁文件由 daemon 启动时写入；端口被占用且锁进程还活着说明占用者就是本 profile 的 daemon。
+function daemonLockPidAlive() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(DATA_DIR, '.daemon.lock'), 'utf8'));
+    const pid = Number(raw && raw.pid);
+    if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+    try { process.kill(pid, 0); return true; } catch (error) {
+      // EPERM 说明进程存在但无权探测；ESRCH 表示进程已退出。
+      return !!(error && error.code === 'EPERM');
+    }
+  } catch (_) {
+    return false;
+  }
+}
+
+async function fetchDaemonStatusOnPort(port) {
+  const response = await httpGet(port, '/api/status', localApiHeaders(), {
+    timeoutMs: UI_PORT_DISCOVERY_TIMEOUT_MS,
+  });
+  if (!response || response.status !== 200) return null;
+  let status;
+  try { status = JSON.parse(response.body); } catch (_) { return null; }
+  if (status && status.profile && status.profile.id === PROFILE.id &&
+      status.dataDir && sameWindowsPath(status.dataDir, DATA_DIR)) {
+    return status;
+  }
+  return null;
+}
+
 async function configureUiPort() {
+  const persistedPort = readUiPortFile();
   const candidates = profileUiPortCandidates(PROFILE.id, {
     preferredPort: REQUESTED_UI_PORT,
-    persistedPort: readUiPortFile(),
+    persistedPort,
   });
+  discoveredDaemonStatus = null;
+  discoveredDaemonStatusPort = 0;
+  const adopt = (port, status) => {
+    log('发现当前 profile daemon UI 端口: ' + port);
+    // 复用这次已取得的 status，避免 ensureDaemonNative 立刻再请求一次 /api/status。
+    discoveredDaemonStatus = status;
+    discoveredDaemonStatusPort = port;
+    if (persistedPort === port) persistedUiPortMemo = port;
+    return useUiPort(port);
+  };
+  const busy = new Set();
   for (const port of candidates) {
-    const response = await httpGet(port, '/api/status', localApiHeaders());
-    if (!response || response.status !== 200) continue;
-    let status;
-    try { status = JSON.parse(response.body); } catch (_) { continue; }
-    if (status && status.profile && status.profile.id === PROFILE.id &&
-        status.dataDir && sameWindowsPath(status.dataDir, DATA_DIR)) {
-      log('发现当前 profile daemon UI 端口: ' + port);
-      return useUiPort(port);
+    const status = await fetchDaemonStatusOnPort(port);
+    if (status) return adopt(port, status);
+    if (!(await isLocalPortAvailable(port))) busy.add(port);
+  }
+  // 持久化端口仍被占用且 daemon 锁进程存活：这是本 profile 的 daemon 正忙（重启/初始化），
+  // 在原端口上等它就绪；等满宽限期仍未应答也沿用原端口，由 ensureDaemonNative 继续等待并受控重启，
+  // 绝不因为一次慢响应就另选空闲端口，制造两个 daemon 抢锁。
+  if (persistedPort && busy.has(persistedPort) && daemonLockPidAlive()) {
+    log('daemon UI 端口暂时未就绪 等待原端口: ' + persistedPort);
+    const deadline = Date.now() + UI_PORT_BUSY_GRACE_MS;
+    while (Date.now() < deadline) {
+      await sleep(UI_PORT_BUSY_POLL_MS);
+      const status = await fetchDaemonStatusOnPort(persistedPort);
+      if (status) return adopt(persistedPort, status);
     }
+    log('沿用已占用的 daemon UI 端口: ' + persistedPort);
+    return useUiPort(persistedPort);
   }
   for (const port of candidates) {
     if (await isLocalPortAvailable(port)) {
@@ -242,6 +338,12 @@ function showWindowsMessageBox(title, message) {
   runHiddenPowerShell(ps);
 }
 
+// 原生启动器（Go）自己承载独立窗口与系统托盘时，不再用 PowerShell 气泡抢占首屏与磁盘 IO；
+// 只有真正等待 15 秒以上仍未就绪时才保留进度提示。
+function nativeTrayAvailable() {
+  return process.platform === 'win32' && process.env.WBSWITCH_NATIVE_WINDOW === '1';
+}
+
 function showWindowsNotification(title, message) {
   const ps = `$ErrorActionPreference='SilentlyContinue'; Add-Type -AssemblyName System.Windows.Forms; ` +
     `Add-Type -AssemblyName System.Drawing; $n=New-Object System.Windows.Forms.NotifyIcon; ` +
@@ -290,9 +392,11 @@ function isLocalPortAvailable(port) {
   });
 }
 
-function httpGet(port, p, headers = {}) {
+function httpGet(port, p, headers = {}, options = {}) {
+  const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
+    ? options.timeoutMs : HTTP_GET_TIMEOUT_MS;
   return new Promise((resolve) => {
-    const req = http.get({ host: HOST, port, path: p, headers, timeout: HTTP_GET_TIMEOUT_MS }, (res) => {
+    const req = http.get({ host: HOST, port, path: p, headers, timeout: timeoutMs }, (res) => {
       let body = '';
       res.on('data', (c) => (body += c));
       res.on('end', () => resolve({ status: res.statusCode, body }));
@@ -361,8 +465,32 @@ function regAppPathCandidates(names) {
 // 盘符一级目录扫描：绿色版/自定义安装路径（例如 E:\CodeBuddy CN\CodeBuddy CN.exe）
 // 既不在 App Paths 也不在 %LOCALAPPDATA%\Programs，注册表也可能没写。只扫盘符根和
 // 它的一级子目录，代价是每盘几十次 readdir，比全盘扫描快几个数量级。
+const DRIVE_SCAN_SKIP_DIRS = new Set([
+  '$recycle.bin', 'system volume information', 'windows', 'users', 'program files',
+  'program files (x86)', 'programdata', 'recovery', 'perflogs', 'msocache',
+  'documents and settings', 'config.msi', 'node_modules', '.git',
+]);
+const DRIVE_SCAN_MEMO_TTL_MS = 60 * 1000;
+let driveRootScanMemo = { key: '', at: 0, paths: [] };
+
+function filesystemDriveRoots() {
+  const roots = [];
+  for (const letter of 'CDEFGHIJKLMNOPQRSTUVWXYZ') {
+    const root = letter + ':\\';
+    try {
+      if (fs.existsSync(root)) roots.push(root);
+    } catch (_) {}
+  }
+  return roots;
+}
+
 function scanDriveRootsForClient(names) {
   const wanted = new Set(names.map((name) => String(name).toLowerCase()));
+  const key = [...wanted].sort().join('|');
+  const now = Date.now();
+  if (driveRootScanMemo.key === key && now - driveRootScanMemo.at < DRIVE_SCAN_MEMO_TTL_MS) {
+    return driveRootScanMemo.paths.slice();
+  }
   const out = [];
   // 覆盖所有盘符：绿色版可能装在 P:\ 或 Z:\，只扫到 K: 会让六路探测全部落空。
   // A/B 是软驱，跳过避免无谓等待。
@@ -379,6 +507,8 @@ function scanDriveRootsForClient(names) {
           if (wanted.has(entry.name.toLowerCase())) out.push(path.join(root, entry.name));
           continue;
         }
+        // 系统/程序根目录不会直接放客户端主程序，跳过可省掉大量一级 readdir。
+        if (DRIVE_SCAN_SKIP_DIRS.has(entry.name.toLowerCase())) continue;
         const dir = path.join(root, entry.name);
         for (const file of fs.readdirSync(dir, { withFileTypes: true })) {
           if (file.isFile() && wanted.has(file.name.toLowerCase())) out.push(path.join(dir, file.name));
@@ -386,6 +516,7 @@ function scanDriveRootsForClient(names) {
       } catch (_) {}
     }
   }
+  driveRootScanMemo = { key, at: now, paths: out.slice() };
   return out;
 }
 
@@ -563,13 +694,20 @@ function readDaemonVersion() {
   } catch (_) { return ''; }
 }
 
+let daemonIdentityMemo = { key: '', value: { version: '', buildId: '' } };
 function readDaemonIdentity() {
+  const file = path.join(SCRIPTS_DIR, 'daemon.js');
   try {
-    const src = fs.readFileSync(path.join(SCRIPTS_DIR, 'daemon.js'), 'utf8');
-    return {
+    const stat = fs.statSync(file);
+    const key = stat.mtimeMs + ':' + stat.size;
+    if (daemonIdentityMemo.key === key) return daemonIdentityMemo.value;
+    const src = fs.readFileSync(file, 'utf8');
+    const value = {
       version: (src.match(/DAEMON_VERSION\s*=\s*'([^']+)'/) || [])[1] || '',
       buildId: (src.match(/DAEMON_BUILD_ID\s*=\s*'([^']+)'/) || [])[1] || '',
     };
+    daemonIdentityMemo = { key, value };
+    return value;
   } catch (_) {
     return { version: '', buildId: '' };
   }
@@ -628,13 +766,6 @@ function findWorkBuddy() {
     } catch (_) {}
     return null;
   };
-  const runningBin = selectRunningProfileBinary(
-    [...PROFILE_BINARY_NAMES],
-    filterProcessList(getWorkBuddyProcesses(), (process) => !isPrewarmProcess(process)),
-    // 国内版与国际版共用 WorkBuddy-app.exe 进程名：另一产品目录下的同名进程不能
-    // 被当成本产品的运行安装，否则启动器会用错目录去拉起或退出客户端。
-    { acceptBinary: (binary) => !isForeignProductInstall(binary, { profileId: PROFILE.id, profiles: PROFILES }) }
-  );
   const envCandidate = tryFile(process.env.WBSWITCH_WORKBUDDY_BIN);
   // 显式指定也不能指向另一产品的安装：那样会拉起、退出错的客户端。
   const envBin = envCandidate && !isForeignProductInstall(envCandidate, { profileId: PROFILE.id, profiles: PROFILES })
@@ -642,14 +773,35 @@ function findWorkBuddy() {
   if (process.env.WBSWITCH_WORKBUDDY_BIN && !envBin) {
     throw new Error('WBSWITCH_WORKBUDDY_BIN 不是可验证的当前 profile 主程序');
   }
+  let runningBinCache = null;
+  let runningBinLoaded = false;
+  const runningBinOf = () => {
+    if (!runningBinLoaded) {
+      runningBinLoaded = true;
+      runningBinCache = selectRunningProfileBinary(
+        [...PROFILE_BINARY_NAMES],
+        filterProcessList(getWorkBuddyProcesses(), (process) => !isPrewarmProcess(process)),
+        // 国内版与国际版共用 WorkBuddy-app.exe 进程名：另一产品目录下的同名进程不能
+        // 被当成本产品的运行安装，否则启动器会用错目录去拉起或退出客户端。
+        { acceptBinary: (binary) => !isForeignProductInstall(binary, { profileId: PROFILE.id, profiles: PROFILES }) }
+      );
+    }
+    return runningBinCache;
+  };
   if (envBin) {
     // 官方安装版的启动桩与 versions/<版本>/ 实体进程属于同一次安装。
+    const runningBin = runningBinOf();
     if (runningBin && !sameWindowsInstall(runningBin, envBin)) {
       throw new Error('检测到当前 profile 正从另一安装目录运行，请先手动退出后重试');
     }
     return (wbBinaryCache = envBin);
   }
+  const appPathCandidate = tryFile(PROFILE.appPath);
+  const appPathBin = appPathCandidate && !isForeignProductInstall(appPathCandidate, { profileId: PROFILE.id, profiles: PROFILES })
+    ? appPathCandidate : null;
+  const runningBin = runningBinOf();
   if (runningBin) return (wbBinaryCache = runningBin);
+  if (appPathBin) return (wbBinaryCache = appPathBin);
   const discovered = [];
   const addCandidate = (candidate) => {
     const hit = tryFile(candidate);
@@ -660,8 +812,15 @@ function findWorkBuddy() {
     }
     if (hit) discovered.push(hit);
   };
-  addCandidate(PROFILE.appPath);
-  // 便携版通常没有卸载项，但可能注册了 App Paths；优先读取其真实可执行路径。
+  const pickDiscovered = () => {
+    if (!discovered.length) return null;
+    const selected = selectPreferredDiscoveredBinary(PROFILE_BINARY_NAMES, discovered);
+    if (discovered.length > 1) {
+      log('检测到多个 dormant WorkBuddy 安装目录，按发现优先级选择: ' + selected);
+    }
+    return selected ? (wbBinaryCache = selected) : null;
+  };
+  // 注册表查询只在显式路径/运行进程都没有命中时才启动。
   const knownBinaryNames = Array.from(new Set(Object.values(PROFILES).flatMap((profile) => profile.binaryNames || [])));
   const knownAppPathKeys = knownBinaryNames.flatMap((name) => [
     `HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${name}`,
@@ -671,11 +830,15 @@ function findWorkBuddy() {
   for (const candidate of bestEffortPowerShellLines(appPathCommand, 'App Paths')) {
     addCandidate(candidate);
   }
+  let selected = pickDiscovered();
+  if (selected) return selected;
   const installNameList = knownBinaryNames.map((name) => "'" + String(name).replace(/'/g, "''") + "'").join(', ');
   const uninstallCommand = "$k=@('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'); $names=@(" + installNameList + "); Get-ItemProperty $k -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'WorkBuddy|CodeBuddy' } | ForEach-Object { if($_.DisplayIcon){ ($_.DisplayIcon -replace ',.*$','').Trim() } elseif($_.InstallLocation){ foreach($n in $names){ Join-Path $_.InstallLocation $n } } }";
   for (const candidate of bestEffortPowerShellLines(uninstallCommand, '卸载注册表')) {
     addCandidate(candidate);
   }
+  selected = pickDiscovered();
+  if (selected) return selected;
   const roots = [
     path.join(process.env.LOCALAPPDATA || '', 'Programs', 'WorkBuddy', 'WorkBuddy.exe'),
     path.join(process.env.LOCALAPPDATA || '', 'Programs', 'WorkBuddyAI', 'WorkBuddyAI.exe'),
@@ -719,8 +882,7 @@ function findWorkBuddy() {
     roots.push(path.join(process.env.WBSWITCH_WORKBUDDY_DIR, [...PROFILE_BINARY_NAMES][0]));
   }
   // 兼容类似 D:\\Software\\workbuddy\\WorkBuddy.exe 的便携目录，不递归扫描整盘。
-  const driveRoots = bestEffortPowerShellLines('(Get-PSDrive -PSProvider FileSystem).Root', '磁盘根目录');
-  for (const root of driveRoots) {
+  for (const root of filesystemDriveRoots()) {
     roots.push(path.join(root, 'Software', 'workbuddy', 'WorkBuddy.exe'));
     roots.push(path.join(root, 'Software', 'workbuddy-ai', 'WorkBuddyAI.exe'));
     roots.push(path.join(root, 'Software', 'codebuddy', 'CodeBuddy.exe'));
@@ -730,6 +892,8 @@ function findWorkBuddy() {
     roots.push(path.join(root, 'WorkBuddy Code', 'WorkBuddy Code.exe'));
   }
   for (const candidate of roots) addCandidate(candidate);
+  selected = pickDiscovered();
+  if (selected) return selected;
   // 兼容 Electron/Squirrel 的 app-<version> 子目录；收集全部命中后再要求唯一真实路径。
   const scanDirs = [
     path.join(process.env.LOCALAPPDATA || '', 'Programs', 'WorkBuddy'),
@@ -760,11 +924,7 @@ function findWorkBuddy() {
     '}',
   ].join('; ');
   for (const candidate of bestEffortPowerShellLines(scanCommand, '安装目录扫描')) addCandidate(candidate);
-  const selected = selectPreferredDiscoveredBinary(PROFILE_BINARY_NAMES, discovered);
-  if (discovered.length > 1) {
-    log('检测到多个 dormant WorkBuddy 安装目录，按发现优先级选择: ' + selected);
-  }
-  return selected ? (wbBinaryCache = selected) : null;
+  return pickDiscovered();
 }
 
 // ---------- 1. 确保 daemon 运行 ----------
@@ -1115,8 +1275,66 @@ function workBuddyRunning(binary = null) {
   return workBuddyProcesses(binary).length > 0;
 }
 
-// 启动器带动宿主客户端正常启动（不注入页面；CodeDaddy 需要本地原生认证服务端口）。
-// CodeDaddy 的登录态读写与切号走主进程调试端口上的官方认证服务（codebuddy-native.js
+function readHostRestartHoldActive() {
+  try {
+    const raw = fs.readFileSync(path.join(DATA_DIR, 'host-restart.json'), 'utf8');
+    const parsed = JSON.parse(raw);
+    const until = Number(parsed && parsed.until);
+    const now = Date.now();
+    return Number.isFinite(until) && until > now && until - now <= 10 * 60 * 1000;
+  } catch (_) {
+    return false;
+  }
+}
+
+// 宿主客户端缺失时，检查同产品线另一区域的官方客户端是否已安装：
+// 只装国内版 WorkBuddy Code CN 却运行国际版 CodeBabby 时，明确告诉用户改用哪个启动器，
+// 而不是静默跳过宿主启动、面板只剩一个空账号页。
+function findAlternateRegionClient() {
+  if (PROFILE.kind !== 'codebuddy') return null;
+  const otherId = PROFILE.id === 'codebuddy-cn' ? 'codebuddy-intl' : 'codebuddy-cn';
+  const other = PROFILES[otherId];
+  if (!other) return null;
+  const candidates = [...(other.appPaths || []), ...scanDriveRootsForClient(other.binaryNames || [])];
+  for (const candidate of candidates) {
+    try {
+      if (fs.statSync(candidate).isFile() && isCodeBuddyBinary(candidate, otherId)) {
+        return { id: otherId, name: other.name, appName: other.appName };
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+// 宿主是否已安装由启动器写入数据目录，daemon 读给面板显示空账号页原因；不依赖 daemon 再扫一次盘。
+const HOST_CLIENT_STATE_FILE = 'host-client-state.json';
+function writeHostClientState(state) {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(path.join(DATA_DIR, HOST_CLIENT_STATE_FILE), JSON.stringify({ ...state, updatedAt: Date.now() }));
+  } catch (_) {}
+}
+
+function clientMissingNotice(alternate) {
+  if (!alternate) return '未找到 ' + PROFILE.name + ' 客户端 请先安装后再启动';
+  return '未找到 ' + PROFILE.name + ' 客户端 请改用 ' + alternate.appName + ' 启动';
+}
+
+// 仅当确实存在更新/回滚/重启残留迹象时才等待旧宿主退出：
+// 维护锁仍生效、daemon 写下了宿主重启占位（host-restart.json），或刚刚完成过一次更新/回滚应用。
+function hostRestartResidueActive() {
+  if (isMaintenanceActive(DATA_DIR, { profile: PROFILE.id })) return true;
+  if (readHostRestartHoldActive()) return true;
+  try {
+    const stat = fs.statSync(updateApplyLogPath(DATA_DIR));
+    const age = Date.now() - stat.mtimeMs;
+    if (age >= 0 && age < 120000) return true;
+  } catch (_) {}
+  return false;
+}
+
+// 启动器带动宿主客户端正常启动（不注入页面；CodeBabby 需要本地原生认证服务端口）。
+// CodeBabby 的登录态读写与切号走主进程调试端口上的官方认证服务（codebuddy-native.js
 // 的 /json/list 与 Runtime 调用），必须带 --inspect=127.0.0.1:<nativeDebugPort>，
 // 否则启动后无法连接 CodeBuddy 认证服务 备份/切号/登录全部失败。WorkBuddy 没有
 // 该端口 也不带任何调试参数。
@@ -1175,8 +1393,30 @@ async function ensureHostClientForStandalone() {
     log('检测宿主运行状态失败: ' + (e && e.message || e));
     state = 'window';
   }
+  if (state === 'window') {
+    // 宿主可能刚被用户关闭正在收尾：无论是否有残留标记都做有界等待，确认真的还在运行才复用；
+    // 后台进程里等待不阻塞独立应用窗口，避免把正在退出的宿主当运行中导致窗口随后自动退出。
+    const residue = hostRestartResidueActive();
+    log(PROFILE.name + (residue ? ' 检测到宿主残留进程 等待退出后重试启动' : ' 检测到宿主进程 有界等待确认是否正在退出'));
+    try {
+      if (residue) await waitForNativeWorkBuddyGone(8000);
+      else await waitForNativeWorkBuddyGone(2500);
+    } catch (_) {}
+    let running = true;
+    try {
+      running = nativeWorkBuddyRunning();
+    } catch (_) {
+      running = true;
+    }
+    if (!running) {
+      log(PROFILE.name + ' 旧宿主已退出 重新启动宿主');
+      state = 'stopped';
+    } else {
+      log(PROFILE.name + ' 宿主进程仍在运行 直接复用');
+    }
+  }
   if (state === 'windowless') {
-    // 宿主只剩无可见主窗口的残留进程时：只按「进程在」跳过启动会让用户双击 CodeDaddy 后
+    // 宿主只剩无可见主窗口的残留进程时：只按「进程在」跳过启动会让用户双击 CodeBabby 后
     // 看不到 CodeBuddy。先等窗口出现（冷启动），仍无窗口则结束残留进程再重新启动。
     log(PROFILE.name + ' 检测到无主窗口的宿主进程 等待窗口出现后重试启动');
     try {
@@ -1207,6 +1447,7 @@ async function ensureHostClientForStandalone() {
   }
   if (state !== 'stopped') {
     log(PROFILE.name + ' 已在运行 无需重复启动');
+    writeHostClientState({ missing: false });
     return;
   }
   notifyFirstWorkBuddyDiscovery();
@@ -1218,18 +1459,42 @@ async function ensureHostClientForStandalone() {
   }
   if (!wb) {
     log('未找到 ' + PROFILE.name + ' 客户端 跳过宿主启动');
+    const alternate = findAlternateRegionClient();
+    if (alternate) log('已安装 ' + alternate.name + ' 请改用 ' + alternate.appName + ' 启动');
+    writeHostClientState({
+      missing: true,
+      clientName: PROFILE.name,
+      alternateClientName: alternate ? alternate.name : '',
+      alternateAppName: alternate ? alternate.appName : '',
+      alternateId: alternate ? alternate.id : '',
+    });
+    // 原生托盘模式不弹 PowerShell 气泡，原因由面板账号页读取状态文件展示。
+    if (!nativeTrayAvailable()) showWindowsNotification(WBS_BRAND, clientMissingNotice(alternate));
     return;
   }
+  writeHostClientState({ missing: false });
   const launched = launchWorkBuddyHost(wb);
   log(PROFILE.name + ' 启动请求已派发 method=' + launched.method + (launched.pid ? ' pid=' + launched.pid : ''));
 }
 
 // 宿主探测可能较慢（首次扫盘） 放到独立后台进程里做 不阻塞启动器弹出独立应用窗口。
+// 后台进程自身延后 1.2s 才开始探测与启动宿主，避开独立应用窗口首帧与面板脚本加载期的磁盘竞争。
+const HOST_CLIENT_START_DELAY_MS = 1200;
+
+function readHostStartDelayMs() {
+  const index = process.argv.indexOf('--host-delay-ms');
+  const value = index >= 0 ? Number(process.argv[index + 1]) : 0;
+  return Number.isFinite(value) && value > 0 ? Math.min(value, 5000) : 0;
+}
+
 function spawnHostClientInBackground() {
   if (isUpdateMaintenanceActive('spawnHostClientInBackground')) return;
   try {
-    const child = spawn(process.execPath, [path.join(SCRIPTS_DIR, 'win-launcher.js'), '--standalone-host-only'], {
-      cwd: SCRIPTS_DIR, detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env },
+    const child = spawn(process.execPath, [
+      path.join(SCRIPTS_DIR, 'win-launcher.js'), '--standalone-host-only',
+      '--host-delay-ms', String(HOST_CLIENT_START_DELAY_MS),
+    ], {
+      cwd: SCRIPTS_DIR, detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, WBSWITCH_STANDALONE_HOST_ONLY: '1' },
     });
     child.on('error', () => {});
     child.unref();
@@ -1242,17 +1507,17 @@ function spawnHostClientInBackground() {
 function hasElevatedSessionConsent() {
   try {
     return runNativeHelper([
-      '--check-elevated-session', '--profile', PROFILE.id, '--app-dir', WORKDADDY_APP_DIR,
+      '--check-elevated-session', '--profile', PROFILE.id, '--app-dir', WORKBABBY_APP_DIR,
     ]).status === 0;
   } catch (_) { return false; }
 }
 
 function nativeHelperPath() {
-  const preferred = path.join(WORKDADDY_APP_DIR, LAUNCHER_FILE_NAME);
+  const preferred = path.join(WORKBABBY_APP_DIR, LAUNCHER_FILE_NAME);
   if (fs.existsSync(preferred)) return preferred;
-  // 开发目录/旧包只有 WorkDaddyLauncher.exe（四个产品共用一个开发入口），
+  // 开发目录/旧包只有 WorkBabbyLauncher.exe（四个产品共用一个开发入口），
   // 找不到产品名启动器时回退，避免 `--list-workbuddy` 直接失效。
-  const legacy = path.join(WORKDADDY_APP_DIR, 'WorkDaddyLauncher.exe');
+  const legacy = path.join(WORKBABBY_APP_DIR, 'WorkBabbyLauncher.exe');
   return fs.existsSync(legacy) ? legacy : preferred;
 }
 
@@ -1324,7 +1589,7 @@ async function waitForNativeWorkBuddyGone(timeoutMs) {
     }
     if (!running) return true;
     if (Date.now() >= deadline) return false;
-    await sleep(500);
+    await sleep(250);
   }
 }
 
@@ -1344,6 +1609,8 @@ async function stopNativeWorkBuddy() {
 function notifyFirstWorkBuddyDiscovery() {
   if (firstLaunchHintShown) return;
   firstLaunchHintShown = true;
+  // Go 原生启动器已有系统托盘与可见窗口，装饰性气泡只会额外拉起 PowerShell 抢占首屏。
+  if (nativeTrayAvailable()) return;
   // 气泡提示以 detached PowerShell 派发，立即返回，不阻塞后续定位/启动。
   showWindowsNotification(WBS_BRAND, '首次加载较慢，正在启动并定位 ' + PROFILE.name + '，请稍候…');
 }
@@ -1363,10 +1630,46 @@ function findWorkBuddyNative() {
   const add = (value, source) => {
     const candidate = String(value || '').trim().replace(/^"(.*)"(?:,\d+)?$/, '$1').replace(/,\d+$/, '');
     if (!candidate || candidates.some((item) => sameWindowsPath(item.path, candidate))) return;
-    candidates.push({ path: candidate, source });
+    candidates.push({ path: candidate, source, checked: false });
     const key = source + 'CandidateCount';
     if (Object.hasOwn(summary, key)) summary[key] += 1;
   };
+  // 逐个校验本次新增候选，命中立即返回，不再继续启动 PowerShell/扫盘。
+  const pickNewCandidates = () => {
+    for (const item of candidates) {
+      if (item.checked) continue;
+      item.checked = true;
+      try {
+        if (!fs.statSync(item.path).isFile()) continue;
+        if (!PROFILE_BINARY_NAMES.has(path.win32.basename(item.path).toLowerCase())) continue;
+        if (PROFILE.kind === 'codebuddy' && !isCodeBuddyBinary(item.path, PROFILE.id)) continue;
+        if (PROFILE.configuredTarget &&
+            !sameWindowsInstallPath(path.win32.dirname(item.path), path.win32.dirname(PROFILE.appPath))) continue;
+        summary.validCandidateCount += 1;
+        summary.selectedSource = item.source;
+        summary.completed = true;
+        return fs.realpathSync.native(item.path);
+      } catch (_) {}
+    }
+    return null;
+  };
+  const expectedNames = [...PROFILE_BINARY_NAMES];
+  const expectedName = expectedNames[0];
+  const expectedNameList = expectedNames.map(powershellLiteral).join(', ');
+  // 1) 显式路径：环境变量/产品默认安装路径命中即返回，不启动任何 helper 或 PowerShell。
+  // 进程枚举优先于 appPath 默认值：如果当前正从另一个安装目录运行同一产品，
+  // 直接按默认路径拉起会出现两个安装并存或挂到错误版本，先看运行中的安装。
+  add(process.env.WBSWITCH_WORKBUDDY_BIN, 'explicit');
+  if (process.env.WBSWITCH_WORKBUDDY_DIR) {
+    for (const name of expectedNames) add(path.join(process.env.WBSWITCH_WORKBUDDY_DIR, name), 'explicit');
+  }
+  if (!PROFILE.customTarget) {
+    for (const appPath of PROFILE.appPaths || []) add(appPath, 'explicit');
+  }
+  let hit = pickNewCandidates();
+  if (hit) return hit;
+  // 2) 进程枚举结果（原生 helper）：运行中的安装优先于下面的默认 appPath。
+  let runningInstallHit = null;
   try {
     const result = runNativeHelper(['--list-workbuddy', '--profile', PROFILE.id]);
     summary.nativeProcessQueryStatus = result.status;
@@ -1374,29 +1677,39 @@ function findWorkBuddyNative() {
       const rows = JSON.parse(String(result.stdout || '[]'));
       if (Array.isArray(rows)) {
         summary.nativeProcessCount = rows.length;
-        for (const row of rows) add(row && row.path, 'explicit');
+        for (const row of rows) {
+          const runningPath = String(row && row.path || '').trim();
+          if (!runningPath) continue;
+          add(runningPath, 'explicit');
+        }
       }
     }
   } catch (error) {
     summary.nativeProcessQueryError = String(error && error.code || 'query-failed').slice(0, 80);
   }
-  add(process.env.WBSWITCH_WORKBUDDY_BIN, 'explicit');
+  hit = pickNewCandidates();
+  if (hit) runningInstallHit = hit;
+  if (runningInstallHit) {
+    // 默认 appPath 也存在但与正在运行的安装不同：记录日志，优先复用运行中的安装。
+    try {
+      const defaultAppPath = PROFILE.appPath && fs.existsSync(PROFILE.appPath) ? fs.realpathSync.native(PROFILE.appPath) : '';
+      if (defaultAppPath && !sameWindowsInstall(defaultAppPath, runningInstallHit)) {
+        log('[target] 运行中的安装优先于默认安装路径: ' + runningInstallHit);
+      }
+    } catch (_) {}
+    return runningInstallHit;
+  }
+  // 3) 默认安装路径（运行进程未命中时）
   add(PROFILE.appPath, 'explicit');
-  const local = process.env.LOCALAPPDATA || '';
-  const programFiles = process.env.ProgramFiles || '';
-  const programFilesX86 = process.env['ProgramFiles(x86)'] || '';
-  const expectedNames = [...PROFILE_BINARY_NAMES];
-  const expectedName = expectedNames[0];
-  const expectedNameList = expectedNames.map(powershellLiteral).join(', ');
-  if (process.env.WBSWITCH_WORKBUDDY_DIR) {
-    for (const name of expectedNames) add(path.join(process.env.WBSWITCH_WORKBUDDY_DIR, name), 'explicit');
-  }
-  if (!PROFILE.customTarget) {
-    for (const appPath of PROFILE.appPaths || []) add(appPath, 'explicit');
-  }
+  hit = pickNewCandidates();
+  if (hit) return hit;
+  // 3) 注册表：先用毫秒级 reg.exe 读 App Paths 与 PowerShell 同键；未命中才启动 PowerShell。
   // App Paths 查询名必须覆盖产品全部可执行名：CodeBuddy CN 的实际文件名是
   // "CodeBuddy CN.exe"，只查 "CodeBuddy.exe" 会漏掉 CN 版（本机实测）。
   const appPathNames = PROFILE.customTarget ? [] : PROFILE_BINARY_NAME_LIST.slice();
+  for (const candidate of regAppPathCandidates(appPathNames)) add(candidate, 'registered');
+  hit = pickNewCandidates();
+  if (hit) return hit;
   const appPathKeys = [];
   for (const name of appPathNames) {
     appPathKeys.push(`HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${name}`);
@@ -1407,11 +1720,16 @@ function findWorkBuddyNative() {
   // Get-Item + GetValue('') 读默认值，语法稳定。
   const appPathCommand = "$k=@(" + appPathKeys.map(powershellLiteral).join(',') + "); foreach($p in $k){ $i=Get-Item -LiteralPath $p -ErrorAction SilentlyContinue; if($i){ $d=$i.GetValue(''); if($d){ $d } else { $q=$i.GetValue('Path'); if($q){ foreach($n in @(" + expectedNameList + ")){ Join-Path $q $n } } } } }";
   for (const candidate of bestEffortPowerShellLines(appPathCommand, 'App Paths')) add(candidate, 'registered');
-  // PowerShell 起不来时（内存紧张会被 kill）用 reg.exe 再读一次同样的键，
-  // 避免「客户端明明装了却报告找不到」。
-  for (const candidate of regAppPathCandidates(appPathNames)) add(candidate, 'registered');
+  hit = pickNewCandidates();
+  if (hit) return hit;
   const uninstallCommand = "$k=@('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'); Get-ItemProperty $k -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'WorkBuddy|CodeBuddy' } | ForEach-Object { if($_.DisplayIcon){ ($_.DisplayIcon -replace ',.*$','').Trim() } elseif($_.InstallLocation){ foreach($n in @(" + expectedNameList + ")){ Join-Path $_.InstallLocation $n } } }";
   for (const candidate of bestEffortPowerShellLines(uninstallCommand, '卸载注册表')) add(candidate, 'registered');
+  hit = pickNewCandidates();
+  if (hit) return hit;
+  // 4) 常见安装目录与盘符一级目录（便携/自定义安装），全部未命中才递归扫安装目录。
+  const local = process.env.LOCALAPPDATA || '';
+  const programFiles = process.env.ProgramFiles || '';
+  const programFilesX86 = process.env['ProgramFiles(x86)'] || '';
   // 官方客户端更名 WorkBuddy Code 后全新安装改用新目录与主程序名，旧版升级保留旧名。
   // 目录名取全部官方候选（新目录在前、旧目录在后），不能只按 appPath 的父目录扫描。
   const profilePaths = PROFILE.customTarget
@@ -1424,14 +1742,17 @@ function findWorkBuddyNative() {
       for (const name of expectedNames) add(path.join(root, dirName, name), 'portable');
     }
   }
-  // 绿色版/自定义安装目录兜底（例如 E:\CodeBuddy CN\CodeBuddy CN.exe）：这类路径既不在
-  // App Paths 也不在卸载表，更不在 %LOCALAPPDATA%\Programs。扫盘符一级目录，代价很小。
-  for (const candidate of scanDriveRootsForClient(PROFILE_BINARY_NAME_LIST)) add(candidate, 'portable');
-  const driveRoots = bestEffortPowerShellLines('(Get-PSDrive -PSProvider FileSystem).Root', '磁盘根目录');
-  for (const root of driveRoots) {
+  for (const root of filesystemDriveRoots()) {
     add(path.join(root, 'Software', PROFILE.id === 'workbuddy-ai' ? 'workbuddy-ai' : 'workbuddy', expectedName), 'portable');
     add(path.join(root, PROFILE.id === 'workbuddy-ai' ? 'WorkBuddyAI' : 'WorkBuddy', expectedName), 'portable');
   }
+  hit = pickNewCandidates();
+  if (hit) return hit;
+  // 绿色版/自定义安装目录兜底（例如 E:\CodeBuddy CN\CodeBuddy CN.exe）：这类路径既不在
+  // App Paths 也不在卸载表，更不在 %LOCALAPPDATA%\Programs。扫盘符一级目录，代价很小。
+  for (const candidate of scanDriveRootsForClient(PROFILE_BINARY_NAME_LIST)) add(candidate, 'portable');
+  hit = pickNewCandidates();
+  if (hit) return hit;
   const scanDirSet = new Set();
   for (const root of [path.join(local, 'Programs'), local, programFiles]) {
     for (const dirName of installDirNames) scanDirSet.add(path.join(root, dirName));
@@ -1447,19 +1768,8 @@ function findWorkBuddyNative() {
     '}',
   ].join('; ');
   for (const candidate of bestEffortPowerShellLines(scanCommand, '安装目录扫描')) add(candidate, 'scanned');
-  for (const item of candidates) {
-    try {
-      if (!fs.statSync(item.path).isFile()) continue;
-      if (!PROFILE_BINARY_NAMES.has(path.win32.basename(item.path).toLowerCase())) continue;
-      if (PROFILE.kind === 'codebuddy' && !isCodeBuddyBinary(item.path,PROFILE.id)) continue;
-      if (PROFILE.configuredTarget &&
-          !sameWindowsInstallPath(path.win32.dirname(item.path), path.win32.dirname(PROFILE.appPath))) continue;
-      summary.validCandidateCount += 1;
-      summary.selectedSource = item.source;
-      summary.completed = true;
-      return fs.realpathSync.native(item.path);
-    } catch (_) {}
-  }
+  hit = pickNewCandidates();
+  if (hit) return hit;
   summary.completed = true;
   return null;
 }
@@ -1517,7 +1827,7 @@ function nativeDaemonStatusMatches(status) {
     status && status.ok === true &&
     status.profile && status.profile.id === PROFILE.id &&
     status.dataDir && sameWindowsPath(status.dataDir, DATA_DIR) &&
-    status.appDir && sameWindowsPath(status.appDir, WORKDADDY_APP_DIR) &&
+    status.appDir && sameWindowsPath(status.appDir, WORKBABBY_APP_DIR) &&
     status.version === identity.version &&
     status.buildId === identity.buildId &&
     status.privilege === WINDOWS_PRIVILEGE
@@ -1533,7 +1843,8 @@ async function waitForNativeDaemon(attempts = 240, onProgress = null) {
   const deadline = startedAt + attempts * 250;
   let nextProgressIndex = 0;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    if (attempt > 0) await sleep(250);
+    // 首轮立即探测，之后 100ms 一次：daemon 就绪后尽快进入窗口创建，不白等 250ms 一拍。
+    if (attempt > 0) await sleep(100);
     if (Date.now() >= deadline) break;
     const elapsed = Date.now() - startedAt;
     while (onProgress && nextProgressIndex < NATIVE_DAEMON_PROGRESS_INTERVALS_MS.length &&
@@ -1548,8 +1859,11 @@ async function waitForNativeDaemon(attempts = 240, onProgress = null) {
 }
 
 function stopNativeLifecycle() {
+  // 当前运行的启动器自身就是安装目录里的原生进程：这里只清理 daemon/watchdog，
+  // 传 --keep-launcher 防止 helper 把启动器（以及它承载的窗口）一起结束，
+  // 否则重试分支拉起的后台服务会变成没有窗口进程接管的孤儿。
   const result = runNativeHelper([
-    '--stop-lifecycle', '--profile', PROFILE.id, '--app-dir', WORKDADDY_APP_DIR,
+    '--stop-lifecycle', '--keep-launcher', '--profile', PROFILE.id, '--app-dir', WORKBABBY_APP_DIR,
   ], { timeout: 30000 });
   if (result.status !== 0) {
     const detail = String(result.stderr || '').trim();
@@ -1579,7 +1893,7 @@ function recoveryWaitDeadlineMs(decision, startedAt) {
 async function runRecoverOnlyUpdate(decision, stage) {
   const attemptId = String(decision && decision.attemptId || '').trim();
   const logPath = updateApplyLogPath(DATA_DIR);
-  const script = (decision && decision.scriptPath) || path.join(WORKDADDY_APP_DIR, 'scripts', 'apply-update.ps1');
+  const script = (decision && decision.scriptPath) || path.join(WORKBABBY_APP_DIR, 'scripts', 'apply-update.ps1');
   if (!attemptId || !fs.existsSync(script)) {
     log('[recovery] 恢复脚本或 attemptId 缺失 跳过自动恢复 stage=' + stage);
     return { ok: false, outcome: 'missing-input' };
@@ -1590,7 +1904,7 @@ async function runRecoverOnlyUpdate(decision, stage) {
   const args = [
     '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script,
     '-RecoverOnly',
-    '-AppDir', WORKDADDY_APP_DIR,
+    '-AppDir', WORKBABBY_APP_DIR,
     '-DataDir', DATA_DIR,
     '-Port', String(UI_PORT),
     '-LogPath', logPath,
@@ -1601,7 +1915,7 @@ async function runRecoverOnlyUpdate(decision, stage) {
   let exited = false;
   try {
     const child = spawn(powershell, args, {
-      cwd: path.join(WORKDADDY_APP_DIR, 'scripts'), detached: true, stdio: 'ignore', windowsHide: true,
+      cwd: path.join(WORKBABBY_APP_DIR, 'scripts'), detached: true, stdio: 'ignore', windowsHide: true,
     });
     child.once('error', (error) => log('更新恢复脚本启动失败: ' + (error && error.message || error)));
     child.once('exit', () => { exited = true; });
@@ -1624,8 +1938,10 @@ async function runRecoverOnlyUpdate(decision, stage) {
       return { ok: false, outcome: 'manualRequired' };
     }
     if (state.terminal === 'unmodified') {
-      log('更新恢复脚本未改动安装目录 attempt=' + attemptId);
-      return { ok: false, outcome: 'unmodified' };
+      // 与 Go 原生启动器一致：unmodified 说明安装目录未被改动且无需回滚，释放残留维护锁后继续启动。
+      try { releaseMaintenanceLock(DATA_DIR); } catch (_) {}
+      log('更新恢复脚本未改动安装目录 已释放维护锁 attempt=' + attemptId);
+      return { ok: true, outcome: 'unmodified' };
     }
     if (Date.now() >= deadline) {
       log('更新恢复等待超时 attempt=' + attemptId);
@@ -1640,7 +1956,10 @@ async function runRecoverOnlyUpdate(decision, stage) {
         return { ok: true, outcome: after.terminal };
       }
       if (after.terminal === 'manualRequired') return { ok: false, outcome: 'manualRequired' };
-      if (after.terminal === 'unmodified') return { ok: false, outcome: 'unmodified' };
+      if (after.terminal === 'unmodified') {
+        try { releaseMaintenanceLock(DATA_DIR); } catch (_) {}
+        return { ok: true, outcome: 'unmodified' };
+      }
       log('更新恢复脚本已退出但未写入终态回执 attempt=' + attemptId);
       return { ok: false, outcome: 'script-exited' };
     }
@@ -1659,7 +1978,7 @@ async function ensureUpdateRecoveryBeforeStartup(stage) {
     return true;
   }
   const decision = evaluateMaintenanceStartup({
-    dataDir: DATA_DIR, appDir: WORKDADDY_APP_DIR, profile: PROFILE.id,
+    dataDir: DATA_DIR, appDir: WORKBABBY_APP_DIR, profile: PROFILE.id,
   });
   if (decision.action === 'start') {
     if (decision.releaseLock) {
@@ -1701,13 +2020,13 @@ function maybeHandOffToNativeLauncher() {
   if (process.env.WBSWITCH_NATIVE_LAUNCHER === '1') return false;
   if (process.env.WBSWITCH_NATIVE_HANDOFF === '1') return false;
   // 源码树里 exe 可能是旧的开发产物，开发/测试运行保持脚本入口。
-  if (fs.existsSync(path.join(WORKDADDY_APP_DIR, '.git'))) return false;
+  if (fs.existsSync(path.join(WORKBABBY_APP_DIR, '.git'))) return false;
   const native = nativeHelperPath();
   if (!native || !fs.existsSync(native)) return false;
   if (sameWindowsPath(native, process.execPath)) return false;
   try {
     const child = spawn(native, process.argv.slice(2), {
-      cwd: WORKDADDY_APP_DIR, detached: true, stdio: 'ignore', windowsHide: true,
+      cwd: WORKBABBY_APP_DIR, detached: true, stdio: 'ignore', windowsHide: true,
       env: { ...process.env, WBSWITCH_NATIVE_HANDOFF: '1' },
     });
     child.on('error', (error) => log('转交原生启动器失败: ' + (error && error.message || error)));
@@ -1724,12 +2043,16 @@ async function ensureDaemonNative(nodeBin) {
   // 更新替换安装目录期间不得拉起 watchdog/daemon，否则会锁住内置 Node 运行时。
   if (!(await ensureUpdateRecoveryBeforeStartup('ensureDaemonNative'))) process.exit(21);
   fs.mkdirSync(path.join(DATA_DIR, 'accounts'), { recursive: true });
-  let status = await readStatus();
+  let status = discoveredDaemonStatus && discoveredDaemonStatusPort === UI_PORT
+    ? discoveredDaemonStatus : null;
+  discoveredDaemonStatus = null;
+  discoveredDaemonStatusPort = 0;
+  if (!status) status = await readStatus();
   if (status && nativeDaemonStatusMatches(status)) {
     log('daemon profile、版本、构建和实际权限均已验证，跳过启动 privilege=' + WINDOWS_PRIVILEGE);
     return true;
   }
-  if (status && status.appDir && !sameWindowsPath(status.appDir, WORKDADDY_APP_DIR)) {
+  if (status && status.appDir && !sameWindowsPath(status.appDir, WORKBABBY_APP_DIR)) {
     throw new Error('当前客户端 profile 已由另一目录的 ' + WBS_BRAND + ' 运行；请先从原目录停止后台服务');
   }
   if (status) {
@@ -1756,7 +2079,9 @@ async function ensureDaemonNative(nodeBin) {
     const seconds = Math.max(1, Math.round(elapsedMs / 1000));
     showWindowsNotification(WBS_BRAND, `后台服务仍在启动（已等待约 ${seconds} 秒），请勿重复点击。`);
   });
-  showWindowsNotification(WBS_BRAND, '正在启动 ' + WBS_BRAND + ' 后台服务，请稍候……');
+  if (!nativeTrayAvailable()) {
+    showWindowsNotification(WBS_BRAND, '正在启动 ' + WBS_BRAND + ' 后台服务，请稍候……');
+  }
   startWatchdog();
   status = await waitWithProgress();
   if (status) return true;
@@ -1767,7 +2092,9 @@ async function ensureDaemonNative(nodeBin) {
   await stopVerifiedLegacyManagedLifecycle(nodeBin);
   stopNativeLifecycle();
   await sleep(800);
-  showWindowsNotification(WBS_BRAND, '正在重新启动 ' + WBS_BRAND + ' 后台服务，请稍候……');
+  if (!nativeTrayAvailable()) {
+    showWindowsNotification(WBS_BRAND, '正在重新启动 ' + WBS_BRAND + ' 后台服务，请稍候……');
+  }
   startWatchdog();
   status = await waitWithProgress();
   if (status) return true;
@@ -1794,7 +2121,7 @@ function nativeStartupExitCode(error) {
 function resolveSpawnNode() {
   const bundled = path.join(SCRIPTS_DIR, 'runtime', 'node', 'node.exe');
   if (fs.existsSync(bundled)) return bundled;
-  if (!fs.existsSync(path.join(WORKDADDY_APP_DIR, '.git'))) return '';
+  if (!fs.existsSync(path.join(WORKBABBY_APP_DIR, '.git'))) return '';
   return process.execPath;
 }
 
@@ -1830,6 +2157,11 @@ async function nativeStartupMain() {
 if (require.main === module && process.argv.includes('--standalone-host-only')) {
   (async () => {
     try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (_) {}
+    const delayMs = readHostStartDelayMs();
+    if (delayMs > 0) {
+      log('后台宿主启动延迟 ' + delayMs + 'ms 避免抢占首屏');
+      await sleep(delayMs);
+    }
     try {
       await ensureHostClientForStandalone();
     } catch (e) {

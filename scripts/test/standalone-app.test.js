@@ -15,7 +15,7 @@ const ROOT = path.resolve(__dirname, '..');
 function render(overrides) {
   return renderStandaloneApp(Object.assign({
     script: 'window.__panelMarker = 1;',
-    appName: 'WorkDaddy',
+    appName: 'WorkBabby',
     version: '5.2.0.21',
     profileName: 'WorkBuddy',
   }, overrides || {}));
@@ -32,9 +32,9 @@ test('独立应用页面原样内嵌面板脚本并带标题与品牌', () => {
   const html = render({ script: 'window.__panelMarker = 42;' });
   assert.ok(html.startsWith('<!doctype html>'));
   // 原生标题栏显示应用名与版本号
-  assert.ok(html.includes('<title>WorkDaddy v5.2.0.21</title>'));
-  assert.ok(!html.includes('<title>WorkDaddy</title>'));
-  // 页面带产品图标 favicon 标题栏与任务栏显示 WorkDaddy 图标而不是默认地球图标
+  assert.ok(html.includes('<title>WorkBabby v5.2.0.21</title>'));
+  assert.ok(!html.includes('<title>WorkBabby</title>'));
+  // 页面带产品图标 favicon 标题栏与任务栏显示 WorkBabby 图标而不是默认地球图标
   assert.ok(html.includes('<link rel="icon" type="image/x-icon" href="/panel/icon.ico">'));
   assert.ok(html.includes('window.__panelMarker = 42;'));
   assert.ok(html.includes('data-wdd-standalone="1"'));
@@ -89,7 +89,7 @@ test('页面壳复用同一套面板 只补基础样式与自动展开', () => {
   assert.ok(!html.includes('data-wdd-dock-only'), '独立应用不再内置悬浮工具列');
   // 独立应用是整窗应用：面板铺满整个窗口 不再是右下角小面板
   assert.ok(html.includes('html body[data-wdd-standalone="1"] .wbs-root{') && html.includes('html body[data-wdd-standalone="1"] .wbs-root .wbs-panel{') && html.includes('width:100% !important;height:100% !important') && html.includes('border-radius:0 !important'));
-  assert.ok(html.includes('workdaddy:panel-open') && html.includes('wbs-panel') && html.includes('wdd-boot-log') && html.includes('__wddStandaloneErrors'));
+  assert.ok(html.includes('workbabby:panel-open') && html.includes('wbs-panel') && html.includes('wdd-boot-log') && html.includes('__wddStandaloneErrors'));
   // 引导脚本只负责打开面板与展示脚本错误，不调用原生弹窗
   assert.ok(!/\balert\s*\(|\bconfirm\s*\(|\bprompt\s*\(/.test(html));
 });
@@ -171,17 +171,17 @@ test('桌面悬浮窗模块 用应用窗口模式打开同一份面板并置顶'
   assert.equal(found, path.join(ROOT, 'profiles.js'));
   assert.equal(win.findBrowserExecutable([path.join(ROOT, 'not-exists.exe')]), '');
   // 图标查找只返回真实存在的文件；干净 clone 没有内置图标时返回空串
-  const iconDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wdd-icon-')); const iconFile = path.join(iconDir, 'WorkDaddy.ico'); fs.writeFileSync(iconFile, 'ico');
+  const iconDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wdd-icon-')); const iconFile = path.join(iconDir, 'WorkBabby.ico'); fs.writeFileSync(iconFile, 'ico');
   assert.equal(win.resolveIconPath({ iconPath: iconFile }), iconFile);
   fs.rmSync(iconDir, { recursive: true, force: true });
   assert.equal(win.resolveIconPath({ iconPath: path.join(ROOT, 'not-exists.ico') }), win.resolveIconPath({}));
-  const script = win.topmostScriptSource("C:\\tmp\\O'Brien\\WorkDaddy.ico", 47832);
+  const script = win.topmostScriptSource("C:\\tmp\\O'Brien\\WorkBabby.ico", 47832);
   assert.ok(script.includes('SetWindowPos') && (script.includes('HWND_TOPMOST') || script.includes('[IntPtr](-1)')));
   // 按本次启动的应用地址匹配窗口 不会误改其它产品或测试实例的窗口
   assert.ok(script.includes('--app=http://127.0.0.1:47832/panel?window=1'));
   assert.ok(!script.includes(win.WINDOW_PROFILE_DIR_NAME));
-  // 任务栏窗口图标替换为 WorkDaddy 自己的图标（WM_SETICON=0x0080 大小图标各一次）
-  assert.ok(script.includes('SendMessage') && script.includes('0x0080') && script.includes("C:\\tmp\\O''Brien\\WorkDaddy.ico") && script.includes('IsWindow'));
+  // 任务栏窗口图标替换为 WorkBabby 自己的图标（WM_SETICON=0x0080 大小图标各一次）
+  assert.ok(script.includes('SendMessage') && script.includes('0x0080') && script.includes("C:\\tmp\\O''Brien\\WorkBabby.ico") && script.includes('IsWindow'));
   // 置顶脚本只恢复被最小化的窗口 不能把用户最大化的窗口还原成默认大小
   assert.ok(script.includes('IsIconic($win)') && script.includes('ShowWindow($win, 9)'));
   assert.ok(!script.includes('ShowWindow($win, 1)'));
@@ -217,14 +217,14 @@ test('原生启动器自己弹出独立应用窗口 不再是额外浏览器窗�
   assert.ok(skips >= 2, '原生入口与脚本入口都应识别原生窗口标记并跳过浏览器窗口');
   const goMain = fs.readFileSync(path.join(ROOT, 'windows-native', 'main.go'), 'utf8');
   assert.ok(goMain.includes('"WBSWITCH_NATIVE_WINDOW=1"'), '原生启动器拉起守护进程时应告知跳过浏览器窗口');
-  assert.ok(goMain.includes('runStandaloneAppWindow(appDir, profile)'), 'WorkDaddy 系产品由启动器自己弹出原生窗口');
+  assert.ok(goMain.includes('runStandaloneAppWindow(appDir, profile)'), 'WorkBabby 系产品由启动器自己弹出原生窗口');
   assert.ok(goMain.includes('activateExistingStandaloneWindow(profile)'), '重复点击启动器应把已有窗口拉到前台');
   const goWindow = fs.readFileSync(path.join(ROOT, 'windows-native', 'window.go'), 'utf8');
   assert.ok(goWindow.includes('webview2.NewWithOptions'), '窗口应由启动器内嵌 WebView2 创建');
   assert.ok(goWindow.includes('SetCurrentProcessExplicitAppUserModelID'), '任务栏按启动器自身身份显示');
   assert.ok(goWindow.includes('standaloneAppUserModelID'), '任务栏身份按产品区分');
   assert.ok(goWindow.includes('profileFromLauncherBaseName(filepath.Base(exe)) == profile'), '启动器文件名与产品一致时对齐固定快捷方式的路径身份');
-  assert.ok(goWindow.includes('"WorkDaddy.Launcher." + profile'), '同一 exe 切换产品时按 profile 独立分组');
+  assert.ok(goWindow.includes('"WorkBabby.Launcher." + profile'), '同一 exe 切换产品时按 profile 独立分组');
   assert.ok(goWindow.includes('ExtractIconExW') && goWindow.includes('wmSetIcon'), '窗口图标取启动器自身图标');
   assert.ok(goWindow.includes('isStandaloneAppProfile'));
   // 面板宽度默认 720 最小可缩到 520 高度默认 600 最小 460 超出工作区时收窄 宽高都会记住
@@ -282,27 +282,21 @@ test('原生启动器自己弹出独立应用窗口 不再是额外浏览器窗�
 });
 
 test('启动器带动宿主客户端启动 且不阻塞独立应用窗口', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'win-launcher.js'), 'utf8');
-  // 独立应用分支会派发后台宿主启动任务 原生入口与脚本入口都要调用
-  assert.ok(src.includes('function spawnHostClientInBackground()'));
-  const dispatches = src.split('spawnHostClientInBackground();').length - 1;
-  assert.ok(dispatches >= 2, '原生入口与脚本入口都应派发后台宿主启动任务');
-  assert.ok(src.includes("'--standalone-host-only'"), '后台宿主启动入口');
-  assert.ok(src.includes('function ensureHostClientForStandalone()'));
-  assert.ok(src.includes('function launchWorkBuddyHost('));
+  const src = fs.readFileSync(path.join(ROOT, 'win-launcher.js'), 'utf8'); // 独立应用分支会派发后台宿主启动任务 原生入口与脚本入口都要调用
+  assert.ok(src.includes('function spawnHostClientInBackground()') && src.includes("'--standalone-host-only'"), '后台宿主启动入口');
+  const dispatches = src.split('spawnHostClientInBackground();').length - 1; assert.ok(dispatches >= 2, '原生入口与脚本入口都应派发后台宿主启动任务');
+  assert.ok(src.includes('function ensureHostClientForStandalone()') && src.includes('function launchWorkBuddyHost('));
   // 独立应用模式正常启动宿主 不带调试端口参数
   const hostBlock = src.slice(src.indexOf('function launchWorkBuddyHost('), src.indexOf('async function ensureHostClientForStandalone()'));
-  assert.ok(hostBlock.includes('getClientLaunchArgs'));
-  assert.ok(hostBlock.includes('getWorkBuddyLaunchEnv'));
+  assert.ok(hostBlock.includes('getClientLaunchArgs') && hostBlock.includes('getWorkBuddyLaunchEnv'));
   assert.ok(!hostBlock.includes('remote-debugging-port'), '独立应用模式不需要给宿主加远程调试端口');
-  assert.ok(hostBlock.includes("args.push('--inspect=127.0.0.1:' + PROFILE.nativeDebugPort)"), 'CodeDaddy 主进程需带原生认证端口 WorkBuddy 不带');
+  assert.ok(hostBlock.includes("args.push('--inspect=127.0.0.1:' + PROFILE.nativeDebugPort)"), 'CodeBabby 主进程需带原生认证端口 WorkBuddy 不带');
   assert.ok(src.includes('nativeWorkBuddyRunning()'), '宿主已在运行时不重复启动');
   assert.ok(src.includes("runNativeHelper(['--check-workbuddy', '--window', '--profile', PROFILE.id])") && src.includes('function waitForNativeWorkBuddyWindow('), '宿主检测区分进程与可见主窗口并等待窗口出现');
   assert.ok(src.includes("PROFILE.kind === 'codebuddy'") && src.includes('stopNativeWorkBuddy()') && src.includes('waitForNativeWorkBuddyGone(8000)'), 'CodeBuddy 无主窗口残留进程结束后重启宿主');
-  const goMain = fs.readFileSync(path.join(ROOT, 'windows-native', 'main.go'), 'utf8');
+  const goMain = fs.readFileSync(path.join(ROOT, 'windows-native', 'main.go'), 'utf8'), goWindow = fs.readFileSync(path.join(ROOT, 'windows-native', 'window.go'), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(goMain.includes('exitWorkBuddyWindowless') && goMain.includes('hasArgument("--window") && standaloneHostWindow(profile) == 0') && goMain.includes('func spawnHostClientEnsure(') && goMain.includes('func writeHostRestartHold('), '原生层 --check-workbuddy --window 返回无窗口状态并可派发宿主启动');
-  const goWindow = fs.readFileSync(path.join(ROOT, 'windows-native', 'window.go'), 'utf8');
-  assert.ok(goWindow.includes('func standaloneEnsureHostOnActivate()') && goWindow.includes('standaloneEnsureHostOnActivate()\n\tstandaloneMinimizedToTray = false') && goWindow.includes('standaloneEnsureHostOnActivate()\n\t// 展开瞬间焦点可能') && goWindow.includes('// 点击任务栏固定图标等激活已有面板时，确保宿主客户端也处于打开状态。'), '从托盘 机器人或任务栏激活面板都会确保宿主打开');
+  assert.ok(goWindow.includes('func standaloneEnsureHostOnActivate()') && goWindow.includes('standaloneEnsureHostOnActivate()\n\t// 先把对应宿主窗口带到前台') && goWindow.includes('standaloneEnsureHostOnActivate()\n\t// 展开瞬间焦点可能') && goWindow.includes('// 点击任务栏固定图标等激活已有面板时，确保宿主客户端也处于打开状态。'), '从托盘 机器人或任务栏激活面板都会确保宿主打开');
 });
 
 test('构建清单登记独立应用与悬浮窗模块', () => {
@@ -369,17 +363,23 @@ test('独立应用已删除悬浮工具列 版本号显示在原生标题栏', (
   assert.ok(!titleHtml.includes('wdd-tb-max') && !titleHtml.includes('maximize-toggle'), '标题栏不再提供最大化按钮');
   assert.ok(!titleHtml.includes('wdd-tb-pin') && !titleHtml.includes('pin-toggle'), '图钉手动静止置顶已被宿主前台自动置顶取代');
   assert.ok(titleHtml.includes('title="最小化"') && titleHtml.includes('title="关闭"') && titleHtml.includes("call('minimize')") && !titleHtml.includes("call('hide-to-tray')"), '标题栏最小化按钮收起为悬浮机器人');
-  assert.ok(titleHtml.includes('html.wdd-native-titlebar body[data-wdd-standalone="1"] .wbs-root{top:36px !important;height:calc(100% - 36px) !important}'), '面板内容铺满圆角表面 扣除 36px 自绘标题栏');
+  assert.ok(titleHtml.includes('html.wdd-native-titlebar body[data-wdd-standalone="1"] .wbs-root{top:calc(var(--wdd-frame-inset,0px) + 36px) !important;border-radius:0 0 var(--wdd-surface-radius,0px) var(--wdd-surface-radius,0px)}'), '面板内容铺满圆角表面 扣除透明边距与 36px 自绘标题栏');
   // 面板窗口是系统原生可缩放窗口：标题栏与边缘命中交由启动器处理 页面不再绘制缩放把手或用固定大窗模拟几何
   assert.ok(titleHtml.includes('wddWindowAction') && titleHtml.includes('wdd-native-titlebar') && !titleHtml.includes('id="wdd-robot"') && !titleHtml.includes('wdd-resize-handles'), '面板页不再包含机器人小窗内容与页面缩放把手');
   assert.ok(!titleHtml.includes('panel-drag-start') && !titleHtml.includes('panel-resize-start') && !titleHtml.includes('__wddSetGeometry') && !titleHtml.includes('wddGeometry'), '页面不再承担拖动缩放与几何计算');
   // 背景蒙版 / 背景毛玻璃设置行样式：标题说明与百分比一行 滑杆独占下一行 带填充进度
   const injectSrcForSlider = fs.readFileSync(path.join(ROOT, 'inject.js'), 'utf8');
   assert.ok(injectSrcForSlider.includes('wbs-mask-head') && injectSrcForSlider.includes('--wbs-slider-pct') && injectSrcForSlider.includes('::-webkit-slider-thumb') && injectSrcForSlider.includes('-webkit-appearance:none'));
-  assert.ok(titleHtml.includes('<title>WorkDaddy v5.2.0.21</title>') && !fs.readFileSync(path.join(ROOT, 'windows-native', 'main.go'), 'utf8').includes('--wdd-dock') && !fs.readFileSync(path.join(ROOT, 'windows-native', 'main.go'), 'utf8').includes('runFloatingDockWindow'));
+  assert.ok(titleHtml.includes('<title>WorkBabby v5.2.0.21</title>') && !fs.readFileSync(path.join(ROOT, 'windows-native', 'main.go'), 'utf8').includes('--wdd-dock') && !fs.readFileSync(path.join(ROOT, 'windows-native', 'main.go'), 'utf8').includes('runFloatingDockWindow'));
   // 面板保留系统原生拖动缩放 可见表面在透明边距内绘圆角细边柔影
-  assert.ok(/--wdd-frame-inset:(\d+)px/.exec(fs.readFileSync(path.join(ROOT, 'standalone-app.js'), 'utf8'))[1] === /standalonePanelFrameInset\s*=\s*(\d+)/.exec(goWindow)[1], '面板透明边距两端同源');
-  assert.ok(titleHtml.includes('html.wdd-native-titlebar{--wdd-frame-inset:12px;background:transparent !important}') && titleHtml.includes('left:var(--wdd-frame-inset) !important') && titleHtml.includes('contain:layout paint;overflow:hidden;border-radius:16px') && titleHtml.includes('box-shadow:0 0 0 1px var(--wb-border-subtle,rgba(0,0,0,.08)),0 4px 12px rgba(0,0,0,.24)'), '可见表面四周留透明边距并绘圆角细边柔影 圆角裁切内部 fixed 内容');
+  assert.ok(/html\.wdd-native-titlebar\{--wdd-frame-inset:(\d+)px/.exec(fs.readFileSync(path.join(ROOT, 'standalone-app.js'), 'utf8'))[1] === /standalonePanelFrameInset\s*=\s*(\d+)/.exec(goWindow)[1], '面板透明边距两端同源');
+  // 可见表面在透明边距内绘圆角细边柔影；body 本身铺满整窗作为 fixed 浮层的坐标基准，
+  // 悬浮窗按视口坐标定位与夹紧后才不会被 12px 边距或圆角裁出窗口
+  assert.ok(titleHtml.includes('html.wdd-native-titlebar{--wdd-frame-inset:12px;--wdd-surface-radius:16px;background:transparent !important}'), '原生窗口声明透明边距与圆角半径');
+  assert.ok(titleHtml.includes('html.wdd-native-titlebar body[data-wdd-standalone="1"]:not([data-wdd-robot-page="1"]){position:fixed !important;left:0 !important;top:0 !important;right:0 !important;bottom:0 !important;width:auto !important;height:auto !important;background:transparent !important;contain:layout paint;overflow:hidden}'), 'body 铺满整窗并作为 fixed 浮层的包含块');
+  assert.ok(titleHtml.includes('id="wdd-surface-frame"') && titleHtml.includes('#wdd-surface-frame{display:none;position:fixed;left:var(--wdd-frame-inset,0px);top:var(--wdd-frame-inset,0px);right:var(--wdd-frame-inset,0px);bottom:var(--wdd-frame-inset,0px);z-index:0;border-radius:var(--wdd-surface-radius,0px);background:var(--wb-bg-primary,#f2f3f5);pointer-events:none}') && titleHtml.includes('html.wdd-native-titlebar #wdd-surface-frame{display:block;box-shadow:0 0 0 1px var(--wb-border-subtle,rgba(0,0,0,.08)),0 4px 12px rgba(0,0,0,.24)}'), '圆角表面与投影由独立表面层绘制');
+  assert.ok(titleHtml.includes('html body[data-wdd-standalone="1"] .wbs-root{position:fixed !important;left:var(--wdd-frame-inset,0px) !important;right:var(--wdd-frame-inset,0px) !important;top:var(--wdd-frame-inset,0px) !important;bottom:var(--wdd-frame-inset,0px) !important;width:auto !important;height:auto !important;z-index:10 !important;border-radius:var(--wdd-surface-radius,0px);overflow:hidden}'), '面板根节点内缩到圆角表面并裁剪内容');
+  assert.ok(titleHtml.includes('html body[data-wdd-standalone="1"] .wbs-modal:not(.wbs-auto-editor-modal):not(.wbs-auto-agent-modal):not(.wbs-sess-export-dialog){max-height:calc(100vh - 32px);overflow-y:auto}') && titleHtml.includes('html body[data-wdd-standalone="1"] .wbs-sess-pop{max-height:calc(100vh - 16px);overflow-y:auto}'), '弹窗与账号选择浮层高度随窗口收缩并在内部滚动');
   assert.ok(goWindow.includes('func configureStandalonePanelFrame(') && goWindow.includes('dwmwaWindowCornerPreference') && goWindow.includes('dwmwaBorderColor') && goWindow.includes('enableStandaloneTransparentWindow(panelHandle)') && goWindow.includes('configureStandalonePanelFrame(panelHandle)') && !goWindow.includes('procSetWindowRgn'), 'DWM 透明合成取代区域裁剪 系统不画直角边框与圆角');
 });
 

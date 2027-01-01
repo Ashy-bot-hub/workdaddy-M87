@@ -79,6 +79,7 @@ html:not([data-wbs-robot-style="black"]) #wdd-robot .wdd-robot-body{box-shadow:n
 #wdd-robot .wdd-robot-eye{display:block;width:12px;height:18px;border-radius:6px;background:var(--wdd-robot-eye);scale:1;animation:wdd-robot-blink 7s infinite;transition:scale .18s ease}
 #wdd-robot:hover .wdd-robot-eye{scale:1.18}
 @keyframes wdd-robot-blink{0%,43%,47%,100%{transform:scaleY(1)}45%{transform:scaleY(.15)}}
+@media (prefers-reduced-motion: reduce){#wdd-robot .wdd-robot-eye{animation:none}}
 /* 自动贴边收起：只留一条贴着宿主边缘的窄条 鼠标靠近再展开（收起时机器人小窗缩成窄条宽度） */
 #wdd-robot .wdd-robot-tab{display:none;position:absolute;top:12px;left:0;width:5px;height:33px;border-radius:3px;background:var(--wdd-robot-shell);box-shadow:0 1px 3px rgba(0,0,0,.18);pointer-events:none}
 html[data-wbs-robot-style="black"] #wdd-robot .wdd-robot-tab{box-shadow:0 1px 3px rgba(0,0,0,.4)}
@@ -93,7 +94,7 @@ function robotMarkup(appName) {
 
 // 悬浮机器人小窗页面：只画机器人本身 样式与贴边状态由启动器通过 wddRobotState 轮询同步。
 function renderStandaloneRobot(options = {}) {
-  const appName = String(options.appName || 'WorkDaddy');
+  const appName = String(options.appName || 'WorkBabby');
   const profileName = String(options.profileName || '');
   return `<!doctype html>
 <html lang="zh" data-wbs-robot-style="white">
@@ -140,6 +141,8 @@ ${robotMarkup(appName)}
     } catch (_) {}
   }, true);
   function poll() {
+    // 机器人小窗不可见时不再轮询启动器 显隐由启动器推送 __wddApplyRobotState 即时更新。
+    if (document.visibilityState === 'hidden') return;
     if (typeof window.wddRobotState !== 'function') return;
     try {
       var result = window.wddRobotState();
@@ -158,8 +161,9 @@ ${robotMarkup(appName)}
 // 窗口移动与四边四角缩放由启动器按系统非客户区命中处理 页面不再用固定大窗和窗口区域模拟几何。
 function renderStandaloneApp(options = {}) {
   const script = inlineScriptSafe(options.script);
-  const appName = String(options.appName || 'WorkDaddy');
+  const appName = String(options.appName || 'WorkBabby');
   const version = String(options.version || '');
+  const buildId = String(options.buildId || '');
   const profileName = String(options.profileName || '');
   // 原生标题栏显示应用名与版本号 与窗口顶部标题保持一致
   const title = version ? `${appName} v${version}` : appName;
@@ -175,24 +179,30 @@ function renderStandaloneApp(options = {}) {
 <link rel="icon" type="image/x-icon" href="/panel/icon.ico">
 <style>
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:var(--wb-bg-primary,#f2f3f5);color:var(--wb-color-text-primary,#1f1f1f);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+html{--wdd-frame-inset:0px;--wdd-surface-radius:0px}
 html[data-wbs-theme-id] body{transition:background-color .2s ease}
 /* 原生窗口保留系统可缩放矩形：html 透明，可见表面内缩 --wdd-frame-inset 绘制圆角、细边与柔影，
    四周透明边距给抗锯齿与投影留空间；该值与 window.go 的 standalonePanelFrameInset 同源。
-   contain 让内部 fixed 的面板与浮层以圆角表面为包含块，不会被矩形窗口裁出直角边。 */
-html.wdd-native-titlebar{--wdd-frame-inset:12px;background:transparent !important}
-html.wdd-native-titlebar body[data-wdd-standalone="1"]:not([data-wdd-robot-page="1"]){position:fixed !important;left:var(--wdd-frame-inset) !important;top:var(--wdd-frame-inset) !important;right:var(--wdd-frame-inset) !important;bottom:var(--wdd-frame-inset) !important;width:auto !important;height:auto !important;contain:layout paint;overflow:hidden;border-radius:16px;box-shadow:0 0 0 1px var(--wb-border-subtle,rgba(0,0,0,.08)),0 4px 12px rgba(0,0,0,.24)}
-html[data-theme="dark"].wdd-native-titlebar body[data-wdd-standalone="1"]:not([data-wdd-robot-page="1"]){box-shadow:0 0 0 1px rgba(255,255,255,.08),0 6px 16px rgba(0,0,0,.52)}
-html[data-wbs-theme-id="nebula"].wdd-native-titlebar body[data-wdd-standalone="1"]:not([data-wdd-robot-page="1"]){box-shadow:0 0 0 1px rgba(255,255,255,.1),0 6px 18px rgba(0,0,0,.55)}
+   body 铺满整个窗口只作 fixed 浮层的坐标基准（contain 让它成为包含块），圆角表面由表面层与面板根节点裁剪；
+   所有悬浮窗按视口坐标定位与夹紧，窗口拉伸后仍落在窗口内，不会被透明边距和圆角裁掉。 */
+html.wdd-native-titlebar{--wdd-frame-inset:12px;--wdd-surface-radius:16px;background:transparent !important}
+html.wdd-native-titlebar body[data-wdd-standalone="1"]:not([data-wdd-robot-page="1"]){position:fixed !important;left:0 !important;top:0 !important;right:0 !important;bottom:0 !important;width:auto !important;height:auto !important;background:transparent !important;contain:layout paint;overflow:hidden}
+/* 可见表面底与投影：单独一层，避免 fixed 浮层的包含块被内缩 */
+#wdd-surface-frame{display:none;position:fixed;left:var(--wdd-frame-inset,0px);top:var(--wdd-frame-inset,0px);right:var(--wdd-frame-inset,0px);bottom:var(--wdd-frame-inset,0px);z-index:0;border-radius:var(--wdd-surface-radius,0px);background:var(--wb-bg-primary,#f2f3f5);pointer-events:none}
+html.wdd-native-titlebar #wdd-surface-frame{display:block;box-shadow:0 0 0 1px var(--wb-border-subtle,rgba(0,0,0,.08)),0 4px 12px rgba(0,0,0,.24)}
+html[data-theme="dark"].wdd-native-titlebar #wdd-surface-frame{box-shadow:0 0 0 1px rgba(255,255,255,.08),0 6px 16px rgba(0,0,0,.52)}
+html[data-wbs-theme-id="nebula"].wdd-native-titlebar #wdd-surface-frame{box-shadow:0 0 0 1px rgba(255,255,255,.1),0 6px 18px rgba(0,0,0,.55);background:#0a0a0a}
 /* 独立应用是整窗面板：面板铺满圆角表面 内部样式 页签 功能仍与客户端内同一套；
    z-index 压到标题栏与缩放热区之下 避免面板内容盖住四边缩放热区 */
-html body[data-wdd-standalone="1"] .wbs-root{position:fixed !important;left:0 !important;right:0 !important;top:0 !important;bottom:0 !important;width:100% !important;height:100% !important;z-index:10 !important}
-html body[data-wdd-standalone="1"] .wbs-root .wbs-panel{left:0 !important;right:0 !important;top:0 !important;bottom:0 !important;width:100% !important;height:100% !important;max-width:none !important;max-height:none !important;box-sizing:border-box !important;border:0 !important;border-radius:0 !important;box-shadow:none !important;background:var(--wb-bg-primary,#ffffff) !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important;color:var(--wb-color-text-primary,#1f1f1f) !important}
+html body[data-wdd-standalone="1"] .wbs-root{position:fixed !important;left:var(--wdd-frame-inset,0px) !important;right:var(--wdd-frame-inset,0px) !important;top:var(--wdd-frame-inset,0px) !important;bottom:var(--wdd-frame-inset,0px) !important;width:auto !important;height:auto !important;z-index:10 !important;border-radius:var(--wdd-surface-radius,0px);overflow:hidden}
 /* 自绘标题栏占顶部 36px 面板内容从标题栏下方开始铺满圆角表面 窗口尺寸变化时随之伸缩 */
-html.wdd-native-titlebar body[data-wdd-standalone="1"] .wbs-root{top:36px !important;height:calc(100% - 36px) !important}
-/* 独立应用背景层：壁纸图片铺满窗口 蒙版与模糊强度按主题设置生效 */
-#wdd-bg-layer{position:fixed;inset:0;z-index:0;pointer-events:none;background-position:center;background-size:cover;background-repeat:no-repeat;opacity:0;transition:opacity .25s ease;transform:scale(1.04)}
+html.wdd-native-titlebar body[data-wdd-standalone="1"] .wbs-root{top:calc(var(--wdd-frame-inset,0px) + 36px) !important;border-radius:0 0 var(--wdd-surface-radius,0px) var(--wdd-surface-radius,0px)}
+html body[data-wdd-standalone="1"] .wbs-root .wbs-panel{left:0 !important;right:0 !important;top:0 !important;bottom:0 !important;width:100% !important;height:100% !important;max-width:none !important;max-height:none !important;box-sizing:border-box !important;border:0 !important;border-radius:0 !important;box-shadow:none !important;background:var(--wb-bg-primary,#ffffff) !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important;color:var(--wb-color-text-primary,#1f1f1f) !important}
+/* 独立应用背景层：壁纸图片铺满圆角表面 蒙版与模糊强度按主题设置生效 */
+#wdd-bg-clip{position:fixed;left:var(--wdd-frame-inset,0px);top:var(--wdd-frame-inset,0px);right:var(--wdd-frame-inset,0px);bottom:var(--wdd-frame-inset,0px);z-index:0;border-radius:var(--wdd-surface-radius,0px);overflow:hidden;pointer-events:none}
+#wdd-bg-layer{position:absolute;inset:0;z-index:0;pointer-events:none;background-position:center;background-size:cover;background-repeat:no-repeat;opacity:0;transition:opacity .25s ease;transform:scale(1.04)}
 #wdd-bg-layer.show{opacity:1}
-#wdd-mask-layer{position:fixed;inset:0;z-index:1;pointer-events:none;background:#000;opacity:0;transition:opacity .25s ease}
+#wdd-mask-layer{position:fixed;left:var(--wdd-frame-inset,0px);top:var(--wdd-frame-inset,0px);right:var(--wdd-frame-inset,0px);bottom:var(--wdd-frame-inset,0px);z-index:1;border-radius:var(--wdd-surface-radius,0px);pointer-events:none;background:#000;opacity:0;transition:opacity .25s ease}
 /* 毛玻璃主题：背景层可模糊 面板半透明并模糊背景 低负载模式关闭毛玻璃 */
 html[data-wbs-theme-id="nebula"] body{background-color:#0a0a0a !important}
 html[data-wbs-theme-id="nebula"] #wdd-bg-layer{filter:blur(var(--wdd-bg-blur,0px))}
@@ -204,17 +214,18 @@ html body[data-wdd-standalone="1"] .wbs-root .wbs-fab{display:none !important}
 /* 自绘标题栏已经显示应用名 去掉面板自带的品牌头 避免两层顶部栏叠在一起 */
 html body[data-wdd-standalone="1"] .wbs-root .wbs-panel .wbs-head{display:none !important}
 html body[data-wdd-standalone="1"] .wbs-root .wbs-panel-resize{display:none !important}
-/* 独立应用：用量统计与会话连接图作为整页出现 铺满标题栏下方的整个页面 不再是居中的圆角弹窗卡片 */
-html body[data-wdd-standalone="1"] #wbs-token-stats-modal{padding:0 !important;border-radius:0 !important;background:var(--wb-bg-primary,#f2f3f5) !important}
+/* 独立应用：用量统计与会话连接图作为整页出现 铺满标题栏下方的整个页面 不再是居中的圆角弹窗卡片。
+   整页层同样按透明边距内缩并裁成圆角 不盖住窗口四周的透明边距。 */
+html body[data-wdd-standalone="1"] #wbs-token-stats-modal{left:var(--wdd-frame-inset,0px) !important;right:var(--wdd-frame-inset,0px) !important;bottom:var(--wdd-frame-inset,0px) !important;top:var(--wdd-frame-inset,0px) !important;padding:0 !important;border-radius:var(--wdd-surface-radius,0px) !important;overflow:hidden;background:var(--wb-bg-primary,#f2f3f5) !important}
 html body[data-wdd-standalone="1"] #wbs-token-stats-modal>.wbs-token-stats-modal{width:100% !important;max-width:none !important;height:100% !important;max-height:none !important;border:0 !important;border-radius:0 !important;box-shadow:none !important;background:var(--wb-bg-primary,#ffffff) !important}
 html body[data-wdd-standalone="1"] #wbs-token-stats-modal .wbs-usage-header,
 html body[data-wdd-standalone="1"] #wbs-token-stats-modal>.wbs-token-stats-modal>.wbs-modal-actions{background:var(--wb-bg-primary,#ffffff) !important}
-html body[data-wdd-standalone="1"] #wbs-conn-graph.wbs-conn-mask{padding:0 !important;background:var(--wb-bg-primary,#f2f3f5) !important;z-index:50 !important}
+html body[data-wdd-standalone="1"] #wbs-conn-graph.wbs-conn-mask{left:var(--wdd-frame-inset,0px) !important;right:var(--wdd-frame-inset,0px) !important;bottom:var(--wdd-frame-inset,0px) !important;top:var(--wdd-frame-inset,0px) !important;padding:0 !important;border-radius:var(--wdd-surface-radius,0px) !important;overflow:hidden;background:var(--wb-bg-primary,#f2f3f5) !important;z-index:50 !important}
 html body[data-wdd-standalone="1"] #wbs-conn-graph .wbs-conn-modal{width:100% !important;max-width:none !important;height:100% !important;max-height:none !important;border:0 !important;border-radius:0 !important;box-shadow:none !important;background:var(--wb-bg-primary,#ffffff) !important}
-html body[data-wdd-standalone="1"] #wbs-auto-discovery-mask{padding:0 !important;border-radius:0 !important;background:var(--wb-bg-primary,#f2f3f5) !important;z-index:50 !important}
+html body[data-wdd-standalone="1"] #wbs-auto-discovery-mask{left:var(--wdd-frame-inset,0px) !important;right:var(--wdd-frame-inset,0px) !important;bottom:var(--wdd-frame-inset,0px) !important;top:var(--wdd-frame-inset,0px) !important;padding:0 !important;border-radius:var(--wdd-surface-radius,0px) !important;overflow:hidden;background:var(--wb-bg-primary,#f2f3f5) !important;z-index:50 !important}
 html body[data-wdd-standalone="1"] #wbs-auto-discovery-mask>.wbs-auto-discovery-modal{width:100% !important;max-width:none !important;height:100% !important;max-height:none !important;border:0 !important;border-radius:0 !important;box-shadow:none !important;background:var(--wb-bg-primary,#ffffff) !important}
 html body[data-wdd-standalone="1"] #wbs-auto-discovery-mask .wbs-auto-discovery-header{background:var(--wb-bg-primary,#ffffff) !important}
-html body[data-wdd-standalone="1"] #wbs-account-order-mask{padding:0 !important;border-radius:0 !important;background:var(--wb-bg-primary,#f2f3f5) !important;z-index:50 !important}
+html body[data-wdd-standalone="1"] #wbs-account-order-mask{left:var(--wdd-frame-inset,0px) !important;right:var(--wdd-frame-inset,0px) !important;bottom:var(--wdd-frame-inset,0px) !important;top:var(--wdd-frame-inset,0px) !important;padding:0 !important;border-radius:var(--wdd-surface-radius,0px) !important;overflow:hidden;background:var(--wb-bg-primary,#f2f3f5) !important;z-index:50 !important}
 html body[data-wdd-standalone="1"] #wbs-account-order-mask>.wbs-account-order-modal{width:100% !important;max-width:none !important;height:100% !important;max-height:none !important;padding:0 !important;border:0 !important;border-radius:0 !important;box-shadow:none !important;background:var(--wb-bg-primary,#ffffff) !important}
 html body[data-wdd-standalone="1"] #wbs-account-order-mask .wbs-account-order-head{margin:0 !important;padding:12px 20px !important;border-bottom:1px solid var(--wb-border-subtle,rgba(0,0,0,.08)) !important;background:var(--wb-bg-primary,#ffffff) !important;width:100% !important;max-width:none !important;box-sizing:border-box !important}
 html body[data-wdd-standalone="1"] #wbs-account-order-mask .wbs-account-order-body{box-sizing:border-box;width:100%;max-width:none !important;margin:0 !important;padding:0 !important;flex:1 1 auto;min-height:0}
@@ -223,11 +234,14 @@ html.wdd-native-titlebar body[data-wdd-standalone="1"] #wbs-token-stats-modal,
 html.wdd-native-titlebar body[data-wdd-standalone="1"] #wbs-conn-graph.wbs-conn-mask,
 html.wdd-native-titlebar body[data-wdd-standalone="1"] #wbs-auto-discovery-mask,
 html.wdd-native-titlebar body[data-wdd-standalone="1"] #wbs-auto-discovery-guide,
-html.wdd-native-titlebar body[data-wdd-standalone="1"] #wbs-account-order-mask{top:36px !important}
+html.wdd-native-titlebar body[data-wdd-standalone="1"] #wbs-account-order-mask{top:calc(var(--wdd-frame-inset,0px) + 36px) !important;border-radius:0 0 var(--wdd-surface-radius,0px) var(--wdd-surface-radius,0px) !important}
+/* 弹窗遮罩与全屏膜层在原生窗口里同样只覆盖圆角表面 不铺到透明边距上 */
+html.wdd-native-titlebar body[data-wdd-standalone="1"] .wbs-modal-mask:not(.wbs-modal-mask-panel){left:var(--wdd-frame-inset,0px) !important;right:var(--wdd-frame-inset,0px) !important;top:var(--wdd-frame-inset,0px) !important;bottom:var(--wdd-frame-inset,0px) !important;border-radius:var(--wdd-surface-radius,0px) !important}
+html.wdd-native-titlebar body[data-wdd-standalone="1"] #wbs-token-stats-modal .wbs-usage-modal-mask{left:var(--wdd-frame-inset,0px) !important;right:var(--wdd-frame-inset,0px) !important;top:var(--wdd-frame-inset,0px) !important;bottom:var(--wdd-frame-inset,0px) !important;border-radius:var(--wdd-surface-radius,0px) !important}
 /* 自绘标题栏：面板顶部显示应用名 最小化 关闭按钮 窗口拖动与边缘缩放由启动器按系统命中处理 */
-#wdd-titlebar{display:none;position:fixed;left:0;right:0;top:0;height:36px;z-index:40;box-sizing:border-box;align-items:center;background:var(--wb-bg-primary,#ffffff);color:var(--wb-color-text-primary,#1f1f1f);border-bottom:1px solid rgba(0,0,0,.07);user-select:none;-webkit-user-select:none;font-family:inherit}
+#wdd-titlebar{display:none;position:fixed;left:var(--wdd-frame-inset,0px);right:var(--wdd-frame-inset,0px);top:var(--wdd-frame-inset,0px);height:36px;z-index:40;box-sizing:border-box;align-items:center;background:var(--wb-bg-primary,#ffffff);color:var(--wb-color-text-primary,#1f1f1f);border-bottom:1px solid rgba(0,0,0,.07);border-radius:var(--wdd-surface-radius,0px) var(--wdd-surface-radius,0px) 0 0;user-select:none;-webkit-user-select:none;font-family:inherit}
 html.wdd-native-titlebar #wdd-titlebar{display:flex}
-#wdd-resize-edges{display:none;position:fixed;inset:0;z-index:2147483647;pointer-events:none}
+#wdd-resize-edges{display:none;position:fixed;left:var(--wdd-frame-inset,0px);right:var(--wdd-frame-inset,0px);top:var(--wdd-frame-inset,0px);bottom:var(--wdd-frame-inset,0px);z-index:2147483647;pointer-events:none}
 html.wdd-native-titlebar #wdd-resize-edges{display:block}
 #wdd-resize-edges i{position:absolute;display:block;pointer-events:auto;touch-action:none}
 #wdd-resize-edges [data-wdd-edge=left]{left:0;top:0;bottom:0;width:6px;cursor:ew-resize}
@@ -256,7 +270,11 @@ html[data-wbs-theme-id="nebula"] #wdd-titlebar .wdd-tb-btn:hover{background:rgba
 html[data-wbs-theme-id="nebula"] #wdd-titlebar .wdd-tb-btn:active{background:rgba(255,255,255,.2)}
 html[data-wbs-theme-id="nebula"] #wdd-titlebar .wdd-tb-btn.wdd-tb-close:hover{background:#e81123;color:#fff}
 html[data-wbs-lite="1"][data-wbs-theme-id="nebula"] #wdd-titlebar{background:#0a0a0a}
-#wdd-boot-log{position:fixed;left:8px;top:44px;z-index:2147483647;max-width:70vw;max-height:40vh;overflow:auto;margin:0;padding:6px 8px;border-radius:8px;background:rgba(170,30,30,.94);color:#fff;font:12px/1.5 Consolas,monospace;white-space:pre-wrap;cursor:pointer;display:none}
+#wdd-boot-log{position:fixed;left:calc(var(--wdd-frame-inset,0px) + 8px);top:calc(var(--wdd-frame-inset,0px) + 44px);z-index:2147483647;max-width:70vw;max-height:40vh;overflow:auto;margin:0;padding:6px 8px;border-radius:8px;background:rgba(170,30,30,.94);color:#fff;font:12px/1.5 Consolas,monospace;white-space:pre-wrap;cursor:pointer;display:none}
+/* 独立应用窗口可拉伸：弹窗与账号选择浮层的高度按窗口收缩 内容超出时在自身内部滚动 不顶出窗口 */
+html body[data-wdd-standalone="1"] .wbs-modal:not(.wbs-auto-editor-modal):not(.wbs-auto-agent-modal):not(.wbs-sess-export-dialog){max-height:calc(100vh - 32px);overflow-y:auto}
+html body[data-wdd-standalone="1"] .wbs-sess-pop{max-height:calc(100vh - 16px);overflow-y:auto}
+html body[data-wdd-standalone="1"] .wbs-sess-pop .wbs-sess-pop-list{max-height:min(302px,calc(100vh - 140px))}
 </style>
 <script>
 (function () {
@@ -264,9 +282,13 @@ html[data-wbs-lite="1"][data-wbs-theme-id="nebula"] #wdd-titlebar{background:#0a
   if (typeof window.wddWindowAction === 'function') document.documentElement.classList.add('wdd-native-titlebar');
   // 独立页面没有宿主客户端提供 --wb-* 令牌 这里按已保存主题（深色 浅色 跟随系统 自定义主题）直接应用到页面自身
   var WDD_THEME = ${safeJsonForScript(theme)};
+  var WDD_PANEL_VERSION = ${safeJsonForScript(version)};
+  var WDD_PANEL_BUILD_ID = ${safeJsonForScript(buildId)};
+  var wddVersionReloading = false;
   var DARK_TOKENS = ${safeJsonForScript(DARK_TOKENS)};
   var LIGHT_TOKENS = ${safeJsonForScript(LIGHT_TOKENS)};
   var lastThemeKey = '';
+  var lastBackgroundKey = '';
   function resolveTheme(payload) {
     var id = String((payload && payload.id) || 'default');
     var dark = !!(payload && payload.dark);
@@ -297,6 +319,9 @@ html[data-wbs-lite="1"][data-wbs-theme-id="nebula"] #wdd-titlebar{background:#0a
     if (!document.body) return;
     var bgLayer = document.getElementById('wdd-bg-layer');
     var maskLayer = document.getElementById('wdd-mask-layer');
+    // 背景图 蒙版 模糊都没变时不再重复写 style 与 CSS 变量，避免每次补拍都触发整页样式重算。
+    var bgKey = String(t.background || '') + '|' + t.mask + '|' + t.blur;
+    if (bgKey === lastBackgroundKey && bgLayer && maskLayer) return;
     if (!bgLayer) {
       bgLayer = document.createElement('div');
       bgLayer.id = 'wdd-bg-layer';
@@ -321,6 +346,7 @@ html[data-wbs-lite="1"][data-wbs-theme-id="nebula"] #wdd-titlebar{background:#0a
     document.documentElement.style.setProperty('--wdd-panel-alpha', String(panelAlpha));
     document.documentElement.style.setProperty('--wdd-panel-blur', Math.round(blurPx * 0.6 * 10) / 10 + 'px');
     bgLayer.style.transform = 'scale(' + (1 + Math.min(0.3, blurPx / 200)) + ')';
+    lastBackgroundKey = bgKey;
   }
   function applyWddTheme(payload) {
     var t = resolveTheme(payload);
@@ -353,21 +379,39 @@ html[data-wbs-lite="1"][data-wbs-theme-id="nebula"] #wdd-titlebar{background:#0a
   // 面板在独立页面里请求本地接口时带上标记 守护进程据此免调试端口直接应用主题并回报已生效
   var origFetch = window.fetch ? window.fetch.bind(window) : null;
   function pollTheme() {
+    // 窗口隐藏或最小化时不请求主题接口 恢复可见后下一拍立即补取。
+    if (document.visibilityState === 'hidden') return;
     var req = origFetch ? origFetch('/panel/theme', { cache: 'no-store' }) : fetch('/panel/theme', { cache: 'no-store' });
     req.then(function (r) { return r.json(); }).then(function (p) {
       if (!p || !p.ok) return;
+      // 更新后守护进程换了新版本（同版本重建靠 buildId 区分）而当前页面还是旧版脚本：
+      // 刷新页面加载新版面板与标题版本
+      var buildChanged = !!(p.buildId && WDD_PANEL_BUILD_ID && String(p.buildId) !== String(WDD_PANEL_BUILD_ID));
+      var versionChanged = !!(p.version && WDD_PANEL_VERSION && String(p.version).replace(/^v/i, '') !== String(WDD_PANEL_VERSION).replace(/^v/i, ''));
+      if (buildChanged || versionChanged) {
+        if (wddVersionReloading) return;
+        wddVersionReloading = true;
+        try { location.reload(); } catch (_) {}
+        return;
+      }
       var t = resolveTheme(p);
       var key = themeKeyOf(t);
       if (key === lastThemeKey) return;
       applyWddTheme(p);
     }).catch(function () {});
   }
-  setInterval(pollTheme, 1500);
+  // 窗口从隐藏恢复可见时立即补一拍，不必等下一个 600ms 间隔。
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'hidden') pollTheme();
+  });
+  // 主题轮询缩短到 600ms：切主题 / 换壁纸后整窗即时换肤（本页主动保存时还会立即应用一次）。
+  setInterval(pollTheme, 600);
 })();
 </script>
 </head>
 <body data-wdd-standalone="1" data-wdd-profile="${escapeHtml(profileName)}">
-<div id="wdd-bg-layer" aria-hidden="true"></div>
+<div id="wdd-surface-frame" aria-hidden="true"></div>
+<div id="wdd-bg-clip" aria-hidden="true"><div id="wdd-bg-layer"></div></div>
 <div id="wdd-mask-layer" aria-hidden="true"></div>
 <div id="wdd-titlebar" role="presentation">
   <div class="wdd-tb-title"><img id="wdd-tb-icon" src="/panel/icon.ico" alt=""><span>${escapeHtml(title)}</span></div>
@@ -476,7 +520,7 @@ html[data-wbs-lite="1"][data-wbs-theme-id="nebula"] #wdd-titlebar{background:#0a
   function openPanel() {
     if (panelShown()) return true;
     try {
-      window.dispatchEvent(new CustomEvent('workdaddy:panel-open', { detail: { open: true } }));
+      window.dispatchEvent(new CustomEvent('workbabby:panel-open', { detail: { open: true } }));
     } catch (_) {}
     if (panelShown()) return true;
     var fab = document.querySelector('.wbs-root .wbs-fab .button');
@@ -487,10 +531,133 @@ html[data-wbs-lite="1"][data-wbs-theme-id="nebula"] #wdd-titlebar{background:#0a
   function tick() {
     attempts++;
     if (openPanel() || attempts >= 20) return;
-    setTimeout(tick, 150);
+    setTimeout(tick, attempts <= 3 ? 30 : 150);
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(tick, 30); });
-  else setTimeout(tick, 30);
+  // 面板脚本与本脚本同页同步执行 解析完立即展开并发出首屏请求 不再等 DOMContentLoaded 与 30ms 定时器；
+  // 若脚本异常或宿主延迟可用 仍由 short/150ms 重试与 DOMContentLoaded 兜底，保持最多 20 次尝试。
+  tick();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { if (!panelShown()) tick(); });
+})();
+</script>
+</body>
+</html>`;
+}
+
+// 独立浮窗页面：成长计划 账号备注在原生外挂小窗里由面板同一份脚本按浮窗模式渲染，
+// 自己请求本地接口与复用领取逻辑，不依赖面板窗口推送内容或整份样式。
+function renderStandaloneTip(options = {}) {
+  const appName = String(options.appName || 'WorkBabby');
+  const version = String(options.version || '');
+  const buildId = String(options.buildId || '');
+  const profileName = String(options.profileName || '');
+  const kind = String(options.kind || 'growth');
+  const uid = String(options.uid || '');
+  const lang = String(options.lang || 'zh');
+  const script = inlineScriptSafe(options.script);
+  const theme = options.theme && typeof options.theme === 'object'
+    ? options.theme
+    : { id: 'default', resolved: 'default', dark: false, colors: {} };
+  const modeJson = safeJsonForScript({ kind, uid, lang });
+  return `<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(appName)}</title>
+<style>
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent !important;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+#wdd-tip-root{position:fixed;left:0;top:0;right:0;bottom:0;overflow:auto;box-sizing:border-box;display:flex;align-items:flex-start;overscroll-behavior:contain}
+#wdd-tip-root>.wbs-status-popover,#wdd-tip-root>.wbs-account-note-popover{position:static !important;left:auto !important;top:auto !important;right:auto !important;bottom:auto !important;z-index:1 !important;flex:1 1 auto;width:100% !important;min-width:0 !important;max-width:none !important;max-height:none !important;height:auto !important;min-height:0 !important;overflow:visible !important;box-sizing:border-box !important;margin:0 !important}
+#wdd-tip-root::-webkit-scrollbar{width:6px;height:6px}
+#wdd-tip-root::-webkit-scrollbar-thumb{background:rgba(128,128,128,.35);border-radius:3px}
+</style>
+<script>
+(function () {
+  // 浮窗与面板同源轮询主题，跟随面板的深浅色与自定义主题色。
+  var WDD_THEME = ${safeJsonForScript(theme)};
+  var WDD_PANEL_VERSION = ${safeJsonForScript(version)};
+  // 浮窗页也必须声明构建号：轮询分支会读它比较 buildId，缺声明会抛 ReferenceError 被 catch 吞掉，主题就永远停在首次加载。
+  var WDD_PANEL_BUILD_ID = ${safeJsonForScript(buildId)};
+  var DARK_TOKENS = ${safeJsonForScript(DARK_TOKENS)};
+  var LIGHT_TOKENS = ${safeJsonForScript(LIGHT_TOKENS)};
+  var lastKey = '';
+  function resolve(payload) {
+    var id = String((payload && payload.id) || 'default');
+    var dark = !!(payload && payload.dark);
+    var resolved = String((payload && payload.resolved) || id);
+    var colors = (payload && payload.colors && typeof payload.colors === 'object') ? payload.colors : {};
+    if (id === 'system') {
+      dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      resolved = dark ? 'dark' : 'default';
+    }
+    var systemStyle = /^([a-z0-9-]+)-system$/.exec(id);
+    if (systemStyle) {
+      dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      resolved = systemStyle[1] + (dark ? '-dark' : '-light');
+      colors = (dark ? payload.colorsDark : payload.colorsLight) || {};
+    }
+    return { id: id, resolved: resolved, dark: dark, colors: colors };
+  }
+  function keyOf(t) { return t.resolved + '|' + (t.dark ? '1' : '0') + '|' + JSON.stringify(t.colors); }
+  function apply(payload) {
+    var t = resolve(payload);
+    var html = document.documentElement;
+    html.setAttribute('data-wbs-theme-id', t.resolved);
+    html.setAttribute('data-theme', t.dark ? 'dark' : 'light');
+    if (t.dark) html.classList.add('cb-dark'); else html.classList.remove('cb-dark');
+    html.style.colorScheme = t.dark ? 'dark' : 'light';
+    var css = t.dark ? DARK_TOKENS : LIGHT_TOKENS;
+    for (var k in t.colors) {
+      if (Object.prototype.hasOwnProperty.call(t.colors, k)) css += k + ':' + t.colors[k] + ';';
+    }
+    var style = document.getElementById('wdd-theme-tokens');
+    if (!style) { style = document.createElement('style'); style.id = 'wdd-theme-tokens'; document.head.appendChild(style); }
+    style.textContent = ':root{' + css + '}';
+    lastKey = keyOf(t);
+  }
+  apply(WDD_THEME);
+  setInterval(function () {
+    if (document.visibilityState === 'hidden') return;
+    fetch('/panel/theme', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (p) {
+      if (!p || !p.ok) return;
+      var buildChanged = !!(p.buildId && WDD_PANEL_BUILD_ID && String(p.buildId) !== String(WDD_PANEL_BUILD_ID));
+      var versionChanged = !!(p.version && WDD_PANEL_VERSION && String(p.version).replace(/^v/i, '') !== String(WDD_PANEL_VERSION).replace(/^v/i, ''));
+      if (buildChanged || versionChanged) {
+        try { location.reload(); } catch (_) {}
+        return;
+      }
+      var t = resolve(p);
+      if (keyOf(t) === lastKey) return;
+      apply(p);
+    }).catch(function () {});
+  }, 450);
+})();
+</script>
+</head>
+<body data-wdd-standalone="1" data-wdd-tip-page="1" data-wdd-profile="${escapeHtml(profileName)}">
+<div id="wdd-tip-root"></div>
+<script>
+// 原生壳按槽位把固定状态直接送到本页：不经过 localStorage，多个外挂浮窗各自独立。
+window.__wddTipSetPinned = function (on) {
+  var root = document.getElementById('wdd-tip-root');
+  var child = root && root.firstElementChild;
+  if (child && child.classList) child.classList.toggle('is-pinned', !!on);
+};
+</script>
+<script>window.__WDD_TIP_MODE__ = ${modeJson};</script>
+<script>${script}</script>
+<script>
+(function () {
+  // 原生绑定偶尔晚于首次导航注册：检测不到就短暂重载一次拿到绑定，避免关闭与尺寸上报失效。
+  if (typeof window.wddTipEvent === 'function' && typeof window.wddTipSize === 'function') {
+    try { sessionStorage.removeItem('wddTipBoot'); } catch (_) {}
+    return;
+  }
+  var tries = 0;
+  try { tries = Number(sessionStorage.getItem('wddTipBoot') || '0') || 0; } catch (_) {}
+  if (tries >= 20) return;
+  try { sessionStorage.setItem('wddTipBoot', String(tries + 1)); } catch (_) {}
+  setTimeout(function () { location.reload(); }, 500);
 })();
 </script>
 </body>
@@ -498,6 +665,6 @@ html[data-wbs-lite="1"][data-wbs-theme-id="nebula"] #wdd-titlebar{background:#0a
 }
 
 module.exports = {
-  renderStandaloneApp, renderStandaloneRobot, inlineScriptSafe, safeJsonForScript,
+  renderStandaloneApp, renderStandaloneRobot, renderStandaloneTip, inlineScriptSafe, safeJsonForScript,
   DARK_TOKENS, LIGHT_TOKENS, HOST_DARK_COLORS, HOST_LIGHT_COLORS,
 };
