@@ -19,7 +19,7 @@ function getWorkBuddyLaunchEnv(profile, dataDir, platform = process.platform, en
   const hasUpdateOrigin = Object.hasOwn(UPDATE_ORIGINS, profile.id);
   if (!dataDir || !path.isAbsolute(dataDir) ||
       (hasUpdateOrigin && (!profile.dataRoot || !path.isAbsolute(profile.dataRoot)))) {
-    throw new Error('无法隔离客户端临时目录 客户端或 WorkDaddy 数据目录不是绝对路径');
+    throw new Error('无法隔离客户端临时目录 客户端或 WorkBabby 数据目录不是绝对路径');
   }
 
   // #424: the official Windows updater restores cached Setup.exe files before
@@ -30,7 +30,7 @@ function getWorkBuddyLaunchEnv(profile, dataDir, platform = process.platform, en
   try {
     fs.mkdirSync(tempDir, { recursive: true, mode: 0o700 });
   } catch (error) {
-    throw new Error('无法创建客户端独立临时目录 请检查 WorkDaddy 数据目录的写入权限', { cause: error });
+    throw new Error('无法创建客户端独立临时目录 请检查 WorkBabby 数据目录的写入权限', { cause: error });
   }
   const overrides = {
     TEMP: tempDir,

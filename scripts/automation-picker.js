@@ -310,7 +310,7 @@ var automationInspectState = { active: false, hoverEl: null, hoverOutline: null,
     function startAutomationInspect() {
       if (automationInspectState.active) return;
       automationInspectState.active = true;
-      // 检查器与 WorkDaddy 面板保持可见；只忽略它们自身的 DOM。
+      // 检查器与 WorkBabby 面板保持可见；只忽略它们自身的 DOM。
       document.addEventListener('mousemove', onAutomationInspectMove, true);
       document.addEventListener('click', onAutomationInspectClick, true);
       document.addEventListener('keydown', onAutomationInspectKey, true);

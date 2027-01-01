@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 'use strict';
 
-// WorkDaddy / CodeDaddy 匿名使用统计接收端（零第三方依赖，Node.js >= 22.5，使用内置 node:sqlite）。
+// WorkBabby / CodeBabby 匿名使用统计接收端（零第三方依赖，Node.js >= 22.5，使用内置 node:sqlite）。
 //
 // 启动：
 //   ADMIN_TOKEN=替换成你的管理令牌 PORT=8787 HOST=127.0.0.1 node collector/server.js
 // 看板：
 //   http://127.0.0.1:8787/admin?token=<ADMIN_TOKEN>
 // 客户端上报：
-//   POST /v1/events   成功返回 204 + X-WorkDaddy-Usage: 1
+//   POST /v1/events   成功返回 204 + X-WorkBabby-Usage: 1
 //
 // 只保存匿名安装标识、产品、版本、系统与功能使用次数；不保存 IP、账号、会话或任何文件内容。
 // 旧版客户端继续上报的页签与偏好字段会被直接忽略，协议保持 v1 兼容。
@@ -546,7 +546,7 @@ function createCollector(options = {}) {
         }
         return pending.then(() => {
           if (res.writableEnded) return;
-          res.writeHead(204, { 'X-WorkDaddy-Usage': '1', 'Cache-Control': 'no-store' });
+          res.writeHead(204, { 'X-WorkBabby-Usage': '1', 'Cache-Control': 'no-store' });
           res.end();
         }, (error) => sendJson(res, error.status || 500, { ok: false, error: error.message || 'write failed' }));
       }).catch((error) => sendJson(res, error.status || 400, { ok: false, error: error.message || 'invalid payload' }));

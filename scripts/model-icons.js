@@ -3,7 +3,7 @@
 // - 只读宿主的 product-snapshots / local_storage / models.json 与安装目录 JS bundle，不写宿主文件、不注入宿主、不走 CDP。
 // - 把宿主品牌图标提取为清洗后的内联 SVG（currentColor 跟随深浅色主题），渐变/裁剪 ID 做确定性命名空间隔离。
 // - 远程 iconUrl 后台抓取后转为内联 SVG 或 data: 图片永久缓存，离线导出只携带 svg / data: 描述符，绝不带 http/file 链接。
-// - 持久化在 WorkDaddy 自己的 DATA_DIR/model-icon-catalog.json：模型下架不删除，使用过的模型 used=true 永不淘汰。
+// - 持久化在 WorkBabby 自己的 DATA_DIR/model-icon-catalog.json：模型下架不删除，使用过的模型 used=true 永不淘汰。
 
 const fs = require('fs');
 const path = require('path');
@@ -1548,7 +1548,7 @@ function fetchRemoteIconOnce(url, options = {}, redirectsLeft = 3) {
     const finish = (value) => { if (!settled) { settled = true; resolve(value); } };
     let req;
     try {
-      req = mod.get(u, { headers: { Accept: 'image/svg+xml,image/*,*/*;q=0.8', 'User-Agent': 'WorkDaddy-ModelIcons/1.0' }, timeout: timeoutMs }, (res) => {
+      req = mod.get(u, { headers: { Accept: 'image/svg+xml,image/*,*/*;q=0.8', 'User-Agent': 'WorkBabby-ModelIcons/1.0' }, timeout: timeoutMs }, (res) => {
         const code = res.statusCode || 0;
         if (code >= 300 && code < 400 && res.headers.location) {
           res.resume();

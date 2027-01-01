@@ -83,7 +83,7 @@ function rowKey(row, columns) {
   return columns.map((name) => valueKey(row ? row[name] : null)).join('\u0000');
 }
 
-// 从备份库挑出主库缺失的模型切换事件行。备份库没有这张表（如 CodeDaddy）时
+// 从备份库挑出主库缺失的模型切换事件行。备份库没有这张表（如 CodeBabby）时
 // 直接跳过；主库缺表或列不匹配时返回错误，避免调用方静默清 journal。
 function planEventRows(backupDb, liveDb, ids) {
   const result = { table: EVENT_TABLE, columns: [], rows: [], primaryKeys: [], error: '' };

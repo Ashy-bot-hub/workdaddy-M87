@@ -92,7 +92,7 @@
     if (!shells.length && !doc.querySelector('.teams-container,.conversation-page-chrome')) {
       shells = Array.from(doc.querySelectorAll('.chat-container'));
     }
-    // CodeDaddy Agents 聊天页（agentManager.html）没有 .conversation-shell，
+    // CodeBabby Agents 聊天页（agentManager.html）没有 .conversation-shell，
     // 会话区是官方 CSS Modules 的 _chatMessageContainer_*，同样作为消息索引的几何锚点。
     if (!shells.length) {
       var ideChat = preferred && preferred.closest
@@ -136,7 +136,7 @@
           conversationElement: messageList,
         };
       }
-      // CodeDaddy Agents 页使用独立的虚拟滚动容器，消息内容在 _chatMessageContainer_* 内。
+      // CodeBabby Agents 页使用独立的虚拟滚动容器，消息内容在 _chatMessageContainer_* 内。
       var ideScroller = doc.querySelector('[class*="_chatMessageContainer_"] [class*="_scroller_"]');
       if (!ideScroller) return null;
       var ideViewport = ideScroller.closest('[class*="_chatMessageContainer_"]') || ideScroller;
@@ -173,7 +173,7 @@
     return false;
   }
 
-  // CodeDaddy Agents 页的 messages.content 是 JSONL 原始块的序列化字符串，
+  // CodeBabby Agents 页的 messages.content 是 JSONL 原始块的序列化字符串，
   // 解析后才能按块取出可读文本，避免索引里显示 "[{\"type\":\"text\",...}]"。
   function parseNavigationContent(value) {
     if (typeof value === 'string' && value.charAt(0) === '[') {
@@ -470,7 +470,7 @@
     };
   }
 
-  // CodeDaddy Agents 页没有 controller.messageStore：轮次索引来自官方 React props
+  // CodeBabby Agents 页没有 controller.messageStore：轮次索引来自官方 React props
   // （messages + questionNav + onScrollToMessage）。包装成同形状适配器，
   // 让 inject.js 的自绘消息索引无需产品分叉即可接管。
   function findIdeChatProps(element) {

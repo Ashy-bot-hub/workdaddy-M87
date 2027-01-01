@@ -122,9 +122,9 @@ function createAvatarIcon(options = {}) {
   const stateFile = path.join(root, 'config.json');
   const desktopOriginalsFile = path.join(root, 'desktop-originals.json');
   const shortcutScriptFile = path.join(root, 'apply-shortcuts.ps1');
-  const fileBase = String(profile.fileBase || 'WorkDaddy');
+  const fileBase = String(profile.fileBase || 'WorkBabby');
   const icoName = fileBase + '.ico';
-  const slug = String(profile.packageName || 'workdaddy');
+  const slug = String(profile.packageName || 'workbabby');
 
   function safeExists(target) {
     try { return fs.existsSync(target); } catch (_) { return false; }
@@ -378,7 +378,7 @@ function createAvatarIcon(options = {}) {
 
   function shortcutArgs(icoPath) {
     return ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', shortcutScriptFile,
-      '-Icon', icoPath, '-Product', String(profile.appName || profile.name || 'WorkDaddy'),
+      '-Icon', icoPath, '-Product', String(profile.appName || profile.name || 'WorkBabby'),
       '-Launcher', fileBase + 'Launcher.exe'];
   }
 
@@ -703,9 +703,9 @@ function createAvatarIcon(options = {}) {
     };
     add(path.join(root, icoName));
     add(path.join(scriptsDir, icoName));
-    add(path.join(scriptsDir, 'WorkDaddy.ico'));
+    add(path.join(scriptsDir, 'WorkBabby.ico'));
     for (const file of versionedIconFiles()) add(file);
-    add(path.join(scriptsDir, 'WorkDaddy-1.2.23.ico'));
+    add(path.join(scriptsDir, 'WorkBabby-1.2.23.ico'));
     // 安装器会把产品图标放在安装目录根；源码树里上一级是仓库根，这里只读不写
     const parent = path.resolve(scriptsDir, '..');
     add(path.join(parent, icoName));
@@ -719,7 +719,7 @@ function createAvatarIcon(options = {}) {
       if (buffer) return { buffer, contentType: 'image/x-icon', file, kind: 'ico' };
     }
     // 所有 ico 都缺失或损坏时退回包内品牌 SVG，页面 <img> 仍能显示品牌图形而不是破图占位
-    for (const name of ['workdaddy-app-icon-source.svg', 'workdaddy-app-icon.svg', 'workdaddy-logo.svg']) {
+    for (const name of ['workbabby-app-icon-source.svg', 'workbabby-app-icon.svg', 'workbabby-logo.svg']) {
       const file = path.join(scriptsDir, 'assets', name);
       const buffer = safeRead(file);
       if (buffer && buffer.length) return { buffer, contentType: 'image/svg+xml', file, kind: 'svg' };
@@ -816,7 +816,7 @@ function createAvatarIcon(options = {}) {
   function backupOriginalIcns(target) {
     const backup = path.join(root, 'original.icns');
     if (safeExists(backup)) return backup;
-    const candidates = [target, path.join(scriptsDir, 'assets', 'WorkDaddy.icns')];
+    const candidates = [target, path.join(scriptsDir, 'assets', 'WorkBabby.icns')];
     for (const candidate of candidates) {
       if (!candidate || !safeExists(candidate)) continue;
       try {

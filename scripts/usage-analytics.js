@@ -36,7 +36,7 @@ const RETRY_JITTER_RATIO = 0.2;
 const PERMANENT_STATUSES = new Set([400, 401, 403, 404, 413, 415, 422]);
 
 // 接收地址走 HTTPS 443，证书是服务器上的自签 IP 证书；这里固定信任它的签发 CA（usage-collector-ca.pem），
-// 不依赖系统证书库。留空表示不上传；本地调试或自托管可用环境变量 WORKDADDY_USAGE_ENDPOINT 覆盖。
+// 不依赖系统证书库。留空表示不上传；本地调试或自托管可用环境变量 WORKBABBY_USAGE_ENDPOINT 覆盖。
 const DEFAULT_ENDPOINT = 'https://140.143.246.193/usage/v1/events';
 const PINNED_HOST = '140.143.246.193';
 const PINNED_CA_FILE = path.join(__dirname, 'usage-collector-ca.pem');
@@ -74,27 +74,27 @@ function normalizeEndpoint(value) {
 }
 
 function resolveEndpoint(env = process.env) {
-  const override = env && env.WORKDADDY_USAGE_ENDPOINT;
+  const override = env && env.WORKBABBY_USAGE_ENDPOINT;
   return normalizeEndpoint(override !== undefined && override !== '' ? override : DEFAULT_ENDPOINT);
 }
 
 // 安装标识放在应用数据目录之外，卸载、清理数据目录或重装都不会换新：
-// Windows  %LOCALAPPDATA%\WorkDaddy\usage-client-id（安装目录在 Programs 下，数据目录在 Roaming）
-// macOS    ~/Library/Application Support/WorkDaddyUsage/client-id
-// Linux    $XDG_STATE_HOME/WorkDaddy/usage-client-id（默认 ~/.local/state）
+// Windows  %LOCALAPPDATA%\WorkBabby\usage-client-id（安装目录在 Programs 下，数据目录在 Roaming）
+// macOS    ~/Library/Application Support/WorkBabbyUsage/client-id
+// Linux    $XDG_STATE_HOME/WorkBabby/usage-client-id（默认 ~/.local/state）
 function usageClientIdPath(options = {}) {
   const platform = options.platform || process.platform;
   const env = options.env || process.env;
   const home = options.home || os.homedir();
   if (platform === 'win32') {
     const base = env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
-    return path.join(base, 'WorkDaddy', 'usage-client-id');
+    return path.join(base, 'WorkBabby', 'usage-client-id');
   }
   if (platform === 'darwin') {
-    return path.join(home, 'Library', 'Application Support', 'WorkDaddyUsage', 'client-id');
+    return path.join(home, 'Library', 'Application Support', 'WorkBabbyUsage', 'client-id');
   }
   const base = env.XDG_STATE_HOME || path.join(home, '.local', 'state');
-  return path.join(base, 'WorkDaddy', 'usage-client-id');
+  return path.join(base, 'WorkBabby', 'usage-client-id');
 }
 
 function readClientIdFile(file) {
@@ -199,12 +199,12 @@ function postUsage(endpoint, payload) {
         headers: {
           'Content-Type': 'application/json',
           'Content-Length': data.length,
-          'X-WorkDaddy-Usage': '1',
-          'User-Agent': 'workdaddy-usage/1',
+          'X-WorkBabby-Usage': '1',
+          'User-Agent': 'workbabby-usage/1',
         },
       }, (res) => {
         const ok = (res.statusCode === 200 || res.statusCode === 204) &&
-          String(res.headers['x-workdaddy-usage'] || '') === '1';
+          String(res.headers['x-workbabby-usage'] || '') === '1';
         const retryAfterSeconds = Math.max(0, Math.min(86400, parseInt(String(res.headers['retry-after'] || ''), 10) || 0));
         res.resume();
         res.on('end', () => finish({ ok, status: res.statusCode, retryAfterMs: retryAfterSeconds * 1000 }));

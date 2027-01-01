@@ -224,7 +224,7 @@ async function updateWallpaperInRenderer(options) {
   let timeout;
   try {
     const load = async () => {
-      const response = await fetch(options.url, { headers: { 'X-WorkDaddy-Token': options.token }, cache: 'no-store', signal: pending.controller.signal });
+      const response = await fetch(options.url, { headers: { 'X-WorkBabby-Token': options.token }, cache: 'no-store', signal: pending.controller.signal });
       if (!response.ok) throw new Error('wallpaper unavailable');
       const blob = await response.blob();
       if (pending.controller.signal.aborted || window.__wbsWallpaperRuntime !== runtime) return false;

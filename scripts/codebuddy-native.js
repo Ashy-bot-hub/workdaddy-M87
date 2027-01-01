@@ -66,7 +66,7 @@ async function replaceNativeSession(session) {
 async function findNativeService(send, channel, predicate) {
   const root = await send('Runtime.evaluate', {
     expression:"process.getBuiltinModule('module').createRequire(process.execPath)('electron').ipcMain._invokeHandlers.get(" + JSON.stringify(channel) + ")",
-    objectGroup:'codedaddy-auth',
+    objectGroup:'codebabby-auth',
   });
   if (root.exceptionDetails || root.result?.type !== 'function') throw new Error('当前 CodeBuddy 版本未找到原生认证入口');
   const seen = new Set();
@@ -136,7 +136,7 @@ async function writeNativeSessions(changes) {
       this._newSessions.delete(change.id);
       // Persisted data is authoritative. A closed window must not make callers
       // roll back files after the metadata transaction has already committed.
-      try { if (typeof this.broadcastV2 === 'function') this.broadcastV2(value.deletedAt == null ? 'upsert' : 'delete', value, 'codedaddy', value.revision); } catch (_) {}
+      try { if (typeof this.broadcastV2 === 'function') this.broadcastV2(value.deletedAt == null ? 'upsert' : 'delete', value, 'codebabby', value.revision); } catch (_) {}
       try { this.notifyAgentManager(value.deletedAt == null ? 'upsert' : 'delete', value.deletedAt == null ? value : {conversationId:change.id}); } catch (_) {}
     }
     return {changed:changes.length};
@@ -182,7 +182,7 @@ async function findSessionOwner(send, onPause, channel, options) {
     const invocation=send('Runtime.callFunctionOn',{objectId:callback,functionDeclaration:options.probe,awaitPromise:true});
     invocation.catch(()=>{}); // Timeout cleanup may run before the invocation settles.
     const event=await paused;
-    const owner=await send('Debugger.evaluateOnCallFrame',{callFrameId:event.callFrames[0].callFrameId,expression:'this',objectGroup:'codedaddy-sessions'});
+    const owner=await send('Debugger.evaluateOnCallFrame',{callFrameId:event.callFrames[0].callFrameId,expression:'this',objectGroup:'codebabby-sessions'});
     await send('Debugger.resume');
     clearTimeout(timer);
     await invocation;
@@ -201,7 +201,7 @@ async function findSessionOwner(send, onPause, channel, options) {
 
 function findLegacySessionService(send, onPause) {
   return findSessionOwner(send, onPause, 'codebuddy:getSession', {
-    probe: "function(){return this(null,'__codedaddy_readonly_probe__');}",
+    probe: "function(){return this(null,'__codebabby_readonly_probe__');}",
     validate: "function(){return this._sessions instanceof Map && this._newSessions instanceof Set && typeof this.enqueueV2Write==='function' && typeof this.notifyAgentManager==='function';}",
   });
 }
@@ -321,12 +321,12 @@ async function reassignSessionOwners(targetUserId, ids, records) {
     // 无法读取真实列信息时沿用旧版完整语句，保持既有行为。
     updateSql = 'UPDATE conversations SET user_id = ?, revision = revision + 1, updated_by = ? ' +
       'WHERE id = ? AND deleted_at IS NULL';
-    baseParams = [uid, 'codedaddy-shared-pool'];
+    baseParams = [uid, 'codebabby-shared-pool'];
   } else {
     const sets = ['user_id = ?'];
     baseParams = [uid];
     if (columns.has('revision')) sets.push('revision = revision + 1');
-    if (columns.has('updated_by')) { sets.push('updated_by = ?'); baseParams.push('codedaddy-shared-pool'); }
+    if (columns.has('updated_by')) { sets.push('updated_by = ?'); baseParams.push('codebabby-shared-pool'); }
     updateSql = 'UPDATE conversations SET ' + sets.join(', ') + ' WHERE id = ?' +
       (columns.has('deleted_at') ? ' AND deleted_at IS NULL' : '');
   }
@@ -437,7 +437,7 @@ async function applySessionBusUpdate(catalog, id, before, after) {
   }
   if (!sets.length) throw new Error('会话元数据字段不可写: ' + id);
   if (!columns || columns.has('revision')) sets.push('revision = revision + 1');
-  if (columns && columns.has('updated_by')) { sets.push('updated_by = ?'); params.push('codedaddy'); }
+  if (columns && columns.has('updated_by')) { sets.push('updated_by = ?'); params.push('codebabby'); }
   await catalog.withImmediateTransaction(async (tx) => {
     const result = await tx.run('UPDATE conversations SET ' + sets.join(', ') + ' WHERE id = ?', [...params, String(id)]);
     const count = Number(result && result.changes);
@@ -459,7 +459,7 @@ async function applySessionBusUpdate(catalog, id, before, after) {
       userId: String(row.user_id || next.userId || ''),
       tenantId: 'personal',
       accountGeneration: this._accountGeneration,
-    }, 'codedaddy-update', version);
+    }, 'codebabby-update', version);
   } catch (_) {}
   return true;
 }
@@ -480,7 +480,7 @@ async function writeSessionBusChanges(changes) {
     if (!change.after) {
       const owner = owners.get(id);
       if (!owner) { skipped++; continue; }
-      const removed = await this.deleteFromMain({ conversationId: id, userId: owner, origin: 'codedaddy' });
+      const removed = await this.deleteFromMain({ conversationId: id, userId: owner, origin: 'codebabby' });
       if (removed && removed.success === false) throw new Error('CodeBuddy 未确认会话删除');
       changed++;
       continue;
@@ -513,7 +513,7 @@ async function writeSessionBusChanges(changes) {
       forkSourceId: change.after.forkSourceId,
       forkSourceRequestId: change.after.forkSourceRequestId,
       createdAt: change.after.createdAt || Date.now(),
-      origin: 'codedaddy',
+      origin: 'codebabby',
     }, 0, {});
     if (!created || created.success !== true) throw new Error('CodeBuddy 未确认会话写入');
     changed++;
@@ -635,7 +635,7 @@ function createCodeBuddyNative({profile,WebSocketCtor}) {
   }
   async function setWindowsVisible(visible) {
     // 只切换主进程 BrowserWindow 窗口状态 不读写认证存储也不改窗口内容。不能用 hide：隐藏全部窗口
-    // 会触发 CodeDaddy 自己的隐藏窗口清理直接退出应用。假退出重启期间把旧客户端最小化，
+    // 会触发 CodeBabby 自己的隐藏窗口清理直接退出应用。假退出重启期间把旧客户端最小化，
     // 避免清掉登录态后旧窗口显示登录页被用户点开浏览器授权 随后进程退出导致这次授权丢失。
     const expression = "(function(){const e=process.getBuiltinModule('module').createRequire(process.execPath)('electron');" +
       "const wins=(e.BrowserWindow&&e.BrowserWindow.getAllWindows())||[];" +

@@ -25,7 +25,7 @@ function sendUsage(body, signal) {
     }, (res) => {
       // Never follow redirects or read/log the response body. A Pages fallback
       // page is not an acknowledgement from the collector.
-      finish({ status: res.headers['x-workdaddy-usage'] === '1' ? res.statusCode : 0 });
+      finish({ status: res.headers['x-workbabby-usage'] === '1' ? res.statusCode : 0 });
       res.destroy();
     });
     timer = setTimeout(() => { finish({ status: 0 }); req.destroy(); }, 5000);
