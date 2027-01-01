@@ -15,14 +15,15 @@ func TestProfileFromLauncherBaseName(t *testing.T) {
 		exeName string
 		want    string
 	}{
-		{"WorkDaddyLauncher.exe", profileCN},
-		{"workdaddylauncher.exe", profileCN},
-		{"WorkDaddyAILauncher.exe", profileAI},
-		{"CodeDaddyCNLauncher.exe", profileCodeCN},
-		{"codedaddycnlauncher.exe", profileCodeCN},
-		{"CodeDaddyLauncher.exe", profileCodeIntl},
+		{"WorkBabbyLauncher.exe", profileCN},
+		{"workbabbylauncher.exe", profileCN},
+		{"WorkBabbyAILauncher.exe", profileAI},
+		{"CodeBabbyLauncher.exe", profileCodeCN},
+		{"codebabbylauncher.exe", profileCodeCN},
+		{"CodeBabbyAILauncher.exe", profileCodeIntl},
+		{"codebabbyailauncher.exe", profileCodeIntl},
 		{"SomeOtherLauncher.exe", ""},
-		{"WorkDaddyLauncher.EXE", profileCN},
+		{"WorkBabbyLauncher.EXE", profileCN},
 	} {
 		if got := profileFromLauncherBaseName(item.exeName); got != item.want {
 			t.Errorf("launcher %q: got %q, want %q", item.exeName, got, item.want)
@@ -32,7 +33,7 @@ func TestProfileFromLauncherBaseName(t *testing.T) {
 
 func TestReadProfilePrefersExplicitThenLauncherNameThenFile(t *testing.T) {
 	// 文件名判定发生在读 profile-id.txt 之前：源码树里 profile-id.txt 恒为
-	// workbuddy-cn，但双击 CodeDaddyCNLauncher.exe 必须认领 codebuddy-cn。
+	// workbuddy-cn，但双击 CodeBabbyLauncher.exe 必须认领 codebuddy-cn，双击 CodeBabbyAILauncher.exe 认领 codebuddy-intl。
 	// 这里用 --profile 显式参数锁定最高优先级，避免文件名覆盖调用方意图。
 	root := t.TempDir()
 	scripts := filepath.Join(root, "scripts")
@@ -59,10 +60,10 @@ func TestReadProfilePrefersExplicitThenLauncherNameThenFile(t *testing.T) {
 		launcher string
 		want     string
 	}{
-		{"CodeDaddyCNLauncher.exe", profileCodeCN},
-		{"CodeDaddyLauncher.exe", profileCodeIntl},
-		{"WorkDaddyLauncher.exe", profileCN},
-		{"WorkDaddyAILauncher.exe", profileAI},
+		{"CodeBabbyLauncher.exe", profileCodeCN},
+		{"CodeBabbyAILauncher.exe", profileCodeIntl},
+		{"WorkBabbyLauncher.exe", profileCN},
+		{"WorkBabbyAILauncher.exe", profileAI},
 	} {
 		if got := readProfileWithLauncher(root, item.launcher); got != item.want {
 			t.Fatalf("launcher %q: got %q, want %q", item.launcher, got, item.want)
@@ -181,7 +182,7 @@ func TestProcessNameDiffersRequiresPositiveMismatch(t *testing.T) {
 		{"NODE.EXE", false},
 		{"", false},
 	} {
-		if got := processNameDiffers(test.name, `C:\WorkDaddy\scripts\runtime\node\node.exe`); got != test.want {
+		if got := processNameDiffers(test.name, `C:\WorkBabby\scripts\runtime\node\node.exe`); got != test.want {
 			t.Errorf("name %q: unrelated=%v, want %v", test.name, got, test.want)
 		}
 	}
@@ -206,7 +207,7 @@ func TestProtectedMatchingProcessStillFailsClosed(t *testing.T) {
 }
 
 func TestLifecycleIgnoresRecycledSystemPID(t *testing.T) {
-	// PID 4 is the protected System process, never a WorkDaddy Node process.
+	// PID 4 is the protected System process, never a WorkBabby Node process.
 	// Exercise the real Windows access-denied inspection without terminating it.
 	t.Setenv("APPDATA", t.TempDir())
 	appDir := t.TempDir()
@@ -226,7 +227,7 @@ func TestLifecycleIgnoresRecycledSystemPID(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if code := stopLifecycle(profileCN, appDir, false); code != 0 {
+	if code := stopLifecycle(profileCN, appDir, false, "", "", false); code != 0 {
 		t.Fatalf("stale PID for protected unrelated process blocks cleanup: %d", code)
 	}
 	for _, name := range []string{"watchdog.pid", ".daemon.lock"} {
@@ -262,7 +263,7 @@ func TestLifecycleIgnoresRecycledReadablePID(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".daemon.lock"), []byte(fmt.Sprintf(`{"pid":%d}`, os.Getpid())), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if code := stopLifecycle(profileCodeCN, t.TempDir(), false); code != 0 {
+	if code := stopLifecycle(profileCodeCN, t.TempDir(), false, "", "", false); code != 0 {
 		t.Fatalf("recycled PID for unrelated readable process blocks cleanup: %d", code)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".daemon.lock")); !os.IsNotExist(err) {

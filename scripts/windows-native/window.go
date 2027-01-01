@@ -6,13 +6,16 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -65,6 +68,7 @@ var (
 	procGetClassNameW            = user32.NewProc("GetClassNameW")
 	procGetWindow                = user32.NewProc("GetWindow")
 	procAttachThreadInput        = user32.NewProc("AttachThreadInput")
+	procAllowSetForegroundWindow = user32.NewProc("AllowSetForegroundWindow")
 	procBringWindowToTop         = user32.NewProc("BringWindowToTop")
 	procGetCurrentThreadId       = kernel32.NewProc("GetCurrentThreadId")
 	procSetTimer                 = user32.NewProc("SetTimer")
@@ -88,6 +92,7 @@ var (
 
 const (
 	wmSetIcon       = 0x0080
+	wmMove          = 0x0003
 	wmSize          = 0x0005
 	wmClose         = 0x0010
 	wmGetMinMaxInfo = 0x0024
@@ -128,6 +133,7 @@ const (
 	gwlStyle       = ^uintptr(15) // -16 GWL_STYLE
 	gwlExStyle     = ^uintptr(19) // -20 GWL_EXSTYLE
 	gwlpWndProc    = ^uintptr(3)  // -4 GWLP_WNDPROC
+	gwlpOwner      = ^uintptr(7)  // -8 GWLP_HWNDPARENT 设置属主窗口
 	wsExToolWindow = 0x00000080
 	wsMaximizeBox  = 0x00010000
 	wsThickFrame   = 0x00040000
@@ -181,7 +187,7 @@ const (
 	standaloneModeRobot = "robot"
 	standaloneModePanel = "panel"
 
-	// 关闭窗口行为：exit 为退出程序，tray 为最小化到托盘只留托盘图标。
+	// 关闭窗口行为：exit 为退出程序，tray 为最小化到托盘（收起面板到悬浮机器人，机器人图标保留）。
 	standaloneCloseExit = "exit"
 	standaloneCloseTray = "tray"
 
@@ -214,12 +220,24 @@ const (
 	// 轮询只做补漏与跟随宿主窗口 前台切换由事件钩子即时通知。
 	standalonePresenceIntervalMs = 100
 	standalonePresenceTimerID    = 1
+	// 外挂浮窗（成长计划 账号备注）：贴在面板窗口外侧的透明小窗 不遮挡面板 不进任务栏。
+	// 默认宽度对应成长计划浮层 620 逻辑像素 最小宽度 280；与面板间距 8 与工作区留白 8。
+	standaloneTipWindowWidth  = 620
+	standaloneTipWindowHeight = 480
+	standaloneTipMinWidth     = 280
+	standaloneTipGap          = 8
+	standaloneTipMargin       = 8
+	// 浮窗最宽槽位（成长计划 460 逻辑像素）：面板窗口最大宽度按工作区动态限制，
+	// 保证面板无论停在工作区哪个位置（最坏居中） 最宽浮窗贴面板外侧仍能以完整宽度显示 不被挤压压缩或裁切。
+	standaloneTipMaxSlotWidth = 460
 
 	wmApp                     = 0x8000
 	standaloneTrayCallbackMsg = wmApp + 1
 	wmStandaloneShowPanel     = wmApp + 2
 	wmStandaloneBlurCheck     = wmApp + 3
 	wmStandalonePresence      = wmApp + 4
+	// 启动后逐个预热外挂浮窗使用的计时器编号。
+	standaloneTipWarmTimerID = 2
 
 	standaloneRobotSideLeft  = "left"
 	standaloneRobotSideRight = "right"
@@ -236,9 +254,9 @@ const (
 	// 机器人显示与隐藏的前几次变化写入启动器日志 便于排查启动后不显示的问题。
 	standalonePresenceLogLimit = 8
 	// 对应宿主彻底退出后自动退出独立应用：宿主消失超过宽限期才退出，短暂重启不算退出；
-	// 进程探测节流到每 500ms 一次，避免每 100ms 轮询都枚举进程。
+	// 进程探测节流到每 1000ms 一次，避免每个 100ms 轮询都枚举进程（5 秒宽限期仍能及时判定退出）。
 	standaloneHostExitGrace     = 5 * time.Second
-	standaloneHostProbeInterval = 500 * time.Millisecond
+	standaloneHostProbeInterval = 1000 * time.Millisecond
 	// 重复点击启动器或激活面板时确保宿主已打开：同一实例的派发节流，避免每次切换窗口都拉起探测任务。
 	standaloneHostEnsureInterval = 10 * time.Second
 	// CodeBuddy 关窗后可能留下父进程已退出、自己还活着的子进程，导致「还有进程」而误判宿主未退出。
@@ -310,9 +328,61 @@ type notifyIconData struct {
 	HBalloonIcon     uintptr
 }
 
+// 外挂浮窗按槽位独立：成长计划 备注 今日明细 总积分明细各一个小窗，互不遮挡。
+// 固定状态由面板下发：固定窗一直保留到面板通知收起 预览窗随鼠标离开安全死区收起。
+type standaloneTipState struct {
+	Slot      string
+	Kind      string
+	UID       string
+	Hwnd      uintptr
+	Eval      func(string)
+	Navigate  func(string)
+	Show      func(bool) error
+	Revealed  bool
+	Visible   bool
+	Ready     bool
+	Loading   bool
+	Loaded    bool
+	Requested bool
+	// 导航/加载超时重试：首次导航失败（如本地页暂时 403/尚未就绪）时页面不会上报 ready，
+	// 记录开始时间与已重试次数，后续面板再次显示该槽位时按间隔重试导航，避免槽位永久不可用。
+	LoadStartedAt time.Time
+	LoadRetries   int
+	Bounds        windowRect
+	Pinned        bool
+	Hold          bool
+	AnchorLeft    int32
+	AnchorTop     int32
+	AnchorW       int32
+	AnchorH       int32
+	DesiredW      int32
+	DesiredH      int32
+	ShowID        int
+	HoverOut      time.Time
+}
+
+var standaloneTipSlotsOrder = []string{"growth", "note", "flow", "summary", "ratelimit"}
+
+const (
+	standaloneTipLoadRetryDelay = 3 * time.Second
+	standaloneTipLoadMaxRetries = 3
+)
+
+// standaloneTipKindForSlot 槽位对应的浮层类型：模型限制徽标槽位名与类型名不同。
+func standaloneTipKindForSlot(slot string) string {
+	switch slot {
+	case "note", "flow", "summary", "rate-limit":
+		return slot
+	case "ratelimit":
+		return "rate-limit"
+	}
+	return "growth"
+}
+
 var (
+	standaloneTips          = map[string]*standaloneTipState{}
 	standaloneOriginalProcs = map[uintptr]uintptr{}
-	standaloneHookProc      = syscall.NewCallback(standaloneWndProc)
+	standaloneHookProc      uintptr
 
 	// 两个窗口：面板窗口显示完整面板并可原生拖拽缩放；机器人窗口是透明小窗始终跟随宿主。
 	standalonePanelHwnd     uintptr
@@ -322,6 +392,7 @@ var (
 	standaloneUIDispatch    func(func())
 	standalonePanelShow     func(bool) error
 	standaloneRobotShow     func(bool) error
+	standaloneTipBaseURL    string
 	standaloneWindowProfile string
 	standaloneSizeSaveMu    sync.Mutex
 	standaloneSizeSaveTimer *time.Timer
@@ -329,8 +400,6 @@ var (
 	// 面板窗口是否显示与当前形态；面板隐藏时窗口不销毁 只收起为悬浮机器人。
 	standalonePanelVisible bool
 	standaloneWindowMode   string
-	// 最小化到托盘后连机器人也隐藏 只保留托盘图标 直到托盘打开面板。
-	standaloneMinimizedToTray bool
 	// 托盘菜单退出或宿主退出时主动结束程序 避免关闭消息再按偏好收进托盘。
 	standaloneQuitRequested bool
 
@@ -338,9 +407,10 @@ var (
 	standaloneRobotStyle = "white"
 	standaloneClosing    bool
 
-	// 宿主前台状态：机器人只在宿主前台时显示并置顶；宿主未启动或最小化时保持显示。
+	// 宿主前台状态：机器人只在宿主前台时显示并置顶；宿主未启动时保持显示，宿主已最小化时隐藏。
 	standaloneHostActive          bool
 	standaloneHostTracked         bool
+	standaloneHostMinimizedNow    bool
 	standaloneHostWindowHandle    uintptr
 	standaloneHostActivatePending bool
 	standaloneHostActivateUntil   time.Time
@@ -407,13 +477,51 @@ var (
 
 	standaloneForegroundHook   uintptr
 	standaloneForegroundHookCb = syscall.NewCallback(standaloneForegroundHookProc)
+	// 前台事件合并标记：Alt-Tab 连续经过多个窗口时只保留一条待处理的 wmStandalonePresence，
+	// 窗口过程处理前清除 刷新期间到来的新事件仍可再投递一条。
+	standalonePresencePostPending int32
+
+	// standaloneTipSlots 缓存：槽位集合只在创建新浮窗时变化 按固定顺序复用切片避免每次分配。
+	standaloneTipSlotsCache      []*standaloneTipState
+	standaloneTipSlotsCacheValid bool
 
 	standaloneTrayAdded        bool
 	standaloneTrayMenuOpen     bool
 	standaloneTrayIcon         uintptr
 	standaloneTaskbarCreatedID uint32
 	standalonePresenceTimerOn  bool
+
+	// 单次 presence 刷新内的缓存：同一 tick 里同一个 PID 的进程路径、同一产品的宿主进程名只取一次，
+	// 避免 100ms 轮询对每个顶层窗口重复 OpenProcess 与读 target 文件。刷新结束即清空 不做跨 tick 缓存。
+	standaloneTickPidPaths  map[uint32]string
+	standaloneTickHostNames map[string][]string
+	standaloneTickForeign   map[string]bool
+
+	// 机器人归属文件读取按短 TTL 缓存：前台变化仍由事件钩子与主轮询即时感知。
+	standaloneRobotSharedAt     time.Time
+	standaloneRobotSharedCached robotSharedState
+	standaloneRobotOwnersAt     time.Time
+	standaloneRobotOwnersCached []robotOwnerCandidate
+
+	// WebView2 渲染子窗口在确认可见后按低频复检 不再每个 100ms tick 枚举子窗口。
+	// 按窗口句柄分别记录：面板与机器人各自复检，互不占用对方的复检窗口。
+	standaloneWebViewVerifyAt = map[uintptr]time.Time{}
+
+	// 外挂浮窗按需预热：启动只创建面板与机器人两个控制器，其余浮窗由计时器逐个创建，
+	// 首帧不再被 5 次串行 WebView2 创建阻塞。
+	standaloneTipWarmNext     int
+	standaloneTipWebData      string
+	standaloneTipWindowTitle  string
+	standaloneTipPixelWidth   int32
+	standaloneTipPixelHeight  int32
+	standaloneTipWebViews     = map[string]webview2.WebView{}
+	standaloneSavedPanelRect  windowRect
+	standaloneSavedPanelRectP string
 )
+
+func init() {
+	standaloneHookProc = syscall.NewCallback(standaloneWndProc)
+}
 
 // standaloneRobotAnchor 机器人相对宿主窗口的锚点：贴边侧 与该侧的水平距离 与宿主底边的垂直距离（逻辑像素）。
 type robotAnchor struct {
@@ -567,6 +675,9 @@ func saveStandaloneWindowSize(profile string) {
 	dpi := windowDPI(hwnd)
 	width := cssValue(rect.Right-rect.Left, dpi)
 	height := cssValue(rect.Bottom-rect.Top, dpi)
+	if maxW := standalonePanelMaxWidthLogical(monitorWorkArea(hwnd), dpi); maxW >= standaloneMinWidth && width > maxW {
+		width = maxW
+	}
 	saveWidth := width >= standaloneMinWidth && width <= 10000
 	saveHeight := height >= standaloneMinHeight && height <= 10000
 	if !saveWidth && !saveHeight {
@@ -594,9 +705,43 @@ func scheduleStandaloneWindowSizeSave() {
 	standaloneSizeSaveMu.Unlock()
 }
 
+// saveStandalonePanelState 一次写入面板尺寸与位置：收起时合并两次读改写 避免重复读盘与写盘。
+func saveStandalonePanelState(profile string, rect windowRect) {
+	hwnd := standalonePanelHwnd
+	if hwnd == 0 || profile == "" || !standalonePanelVisible {
+		return
+	}
+	if rect.Right <= rect.Left || rect.Bottom <= rect.Top {
+		return
+	}
+	dpi := windowDPI(hwnd)
+	width := cssValue(rect.Right-rect.Left, dpi)
+	height := cssValue(rect.Bottom-rect.Top, dpi)
+	if maxW := standalonePanelMaxWidthLogical(monitorWorkArea(hwnd), dpi); maxW >= standaloneMinWidth && width > maxW {
+		width = maxW
+	}
+	saveWidth := width >= standaloneMinWidth && width <= 10000
+	saveHeight := height >= standaloneMinHeight && height <= 10000
+	updateStandaloneWindowPrefs(profile, func(prefs *standaloneWindowPrefs) {
+		if saveWidth {
+			prefs.Width = width
+		}
+		if saveHeight {
+			prefs.Height = height
+		}
+		prefs.PanelX = int(rect.Left)
+		prefs.PanelY = int(rect.Top)
+		prefs.PanelPlaced = true
+	})
+}
+
 // saveStandalonePanelPosition 记住面板矩形左上角位置（屏幕物理像素）。
+// 位置与上次写入一致时跳过写盘 展开收起往返不产生重复磁盘写。
 func saveStandalonePanelPosition(profile string, rect windowRect) {
 	if profile == "" || rect.Right <= rect.Left || rect.Bottom <= rect.Top {
+		return
+	}
+	if standaloneSavedPanelRectP == profile && standaloneSavedPanelRect == rect {
 		return
 	}
 	updateStandaloneWindowPrefs(profile, func(prefs *standaloneWindowPrefs) {
@@ -604,6 +749,8 @@ func saveStandalonePanelPosition(profile string, rect windowRect) {
 		prefs.PanelY = int(rect.Top)
 		prefs.PanelPlaced = true
 	})
+	standaloneSavedPanelRectP = profile
+	standaloneSavedPanelRect = rect
 }
 
 // standalonePanelSize 计算面板矩形尺寸：宽度与高度取上次记住的值（默认 720 与 600 最小 520 与 460 高度含标题栏），
@@ -614,6 +761,9 @@ func standalonePanelSize(profile string, dpi int32, work windowRect) (width, hei
 	height = scaledStandaloneDimension(baseH, dpi)
 	if minW := scaledStandaloneDimension(standaloneMinWidth, dpi); width < minW {
 		width = minW
+	}
+	if maxW := standalonePanelMaxWidth(work, dpi); maxW > 0 && width > maxW {
+		width = maxW
 	}
 	if minH := scaledStandaloneDimension(standaloneMinHeight, dpi); height < minH {
 		height = minH
@@ -805,7 +955,46 @@ func physicalValue(css int, dpi int32) int32 {
 
 // standaloneHostProcessNames 返回当前产品宿主的可执行文件名集合：默认进程名加上 workbuddy-target.json 记录的全部进程名。
 func standaloneHostProcessNames(profile string) []string {
-	return mergeUniqueProcessNames(workBuddyProcessNames(profile), hostTargetProcessNames(profile))
+	if standaloneTickHostNames != nil {
+		if names, ok := standaloneTickHostNames[profile]; ok {
+			return names
+		}
+	}
+	names := mergeUniqueProcessNames(workBuddyProcessNames(profile), hostTargetProcessNames(profile))
+	if standaloneTickHostNames != nil {
+		standaloneTickHostNames[profile] = names
+	}
+	return names
+}
+
+// standaloneProcessPath 在单次 presence 刷新内按 PID 复用进程路径查询，避免同一 tick 重复 OpenProcess。
+func standaloneProcessPath(pid uint32) string {
+	if pid == 0 {
+		return ""
+	}
+	if standaloneTickPidPaths != nil {
+		if path, ok := standaloneTickPidPaths[pid]; ok {
+			return path
+		}
+		path := queryProcessPath(pid)
+		standaloneTickPidPaths[pid] = path
+		return path
+	}
+	return queryProcessPath(pid)
+}
+
+// standaloneForeignCached 在单次 presence 刷新内复用安装目录归属判定，避免每窗口重复 Stat。
+func standaloneForeignCached(profile, path string) bool {
+	if standaloneTickForeign != nil {
+		key := profile + "|" + path
+		if value, ok := standaloneTickForeign[key]; ok {
+			return value
+		}
+		value := isForeignProductInstall(profile, path)
+		standaloneTickForeign[key] = value
+		return value
+	}
+	return isForeignProductInstall(profile, path)
 }
 
 func hostTargetProcessNames(profile string) []string {
@@ -892,7 +1081,7 @@ func standaloneHostProcessMatchesNames(names []string, profile, name, path strin
 	if path == "" {
 		return true
 	}
-	return !isForeignProductInstall(profile, path)
+	return !standaloneForeignCached(profile, path)
 }
 
 // standaloneHostProcessAlive 轻量探测当前产品的宿主是否仍有进程在运行。
@@ -950,7 +1139,7 @@ func standaloneHostRestartHeld(profile string, now time.Time) bool {
 }
 
 // standaloneCheckHostExit 定时探测对应宿主进程：宿主彻底退出超过宽限期后自动退出独立应用，
-// 与托盘菜单的退出走同一条关闭流程；探测按 500ms 节流。
+// 与托盘菜单的退出走同一条关闭流程；探测按 1000ms 节流。
 func standaloneCheckHostExit() bool {
 	if standaloneHostExitQuit || standaloneClosing || standaloneWindowProfile == "" {
 		return standaloneHostExitQuit
@@ -1067,11 +1256,33 @@ func standaloneHostForeground(profile string) bool {
 	if pid == uint32(os.Getpid()) {
 		return true
 	}
-	path := queryProcessPath(pid)
+	path := ""
+	if standaloneTickPidPaths != nil {
+		if cached, ok := standaloneTickPidPaths[pid]; ok {
+			path = cached
+		} else {
+			path = queryProcessPath(pid)
+			standaloneTickPidPaths[pid] = path
+		}
+	} else {
+		path = queryProcessPath(pid)
+	}
 	if path == "" {
 		return false
 	}
-	return workBuddyProcessBelongsToProfile(profile, path)
+	// 先按进程名粗筛：非宿主进程不进入安装目录归属判定 避免每 tick 对每个前台窗口做多次 Stat。
+	name := filepath.Base(path)
+	matched := false
+	for _, candidate := range standaloneHostProcessNames(profile) {
+		if strings.EqualFold(name, candidate) {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return false
+	}
+	return !standaloneForeignCached(profile, path)
 }
 
 // showStandaloneWindow 确保窗口真正可见：SetWindowPos 的 SWP_SHOWWINDOW 直接置位 WS_VISIBLE，
@@ -1138,11 +1349,15 @@ func logStandaloneWebViewState(state string) {
 }
 
 // showStandaloneAppWindow 显示指定窗口并让 WebView2 渲染子窗口同步可见。
+// 已经 reveal 且渲染子窗口可见时只做普通显示，避免每次展开都 IsVisible false→true 双切造成闪帧。
 func showStandaloneAppWindow(hwnd uintptr, setVisible func(bool) error, revealed *bool) {
 	if hwnd == 0 {
 		return
 	}
 	showStandaloneWindow(hwnd)
+	if revealed != nil && *revealed && standaloneWebViewRendered(hwnd) {
+		return
+	}
 	revealStandaloneWebView(hwnd, setVisible, revealed, "show")
 }
 
@@ -1201,15 +1416,11 @@ func standaloneHostWindowScore(hwnd uintptr, names []string) (int64, bool) {
 	if pid == 0 {
 		return 0, false
 	}
-	path := queryProcessPath(pid)
+	path := standaloneProcessPath(pid)
 	if path == "" {
 		return 0, false
 	}
 	name := filepath.Base(path)
-	if isForeignProductInstall(standaloneHostEnumProfile, path) {
-		// 窗口属于其他产品的同名进程 例如国内版与 AI 版都有 WorkBuddy-app.exe
-		return 0, false
-	}
 	matched := false
 	for _, candidate := range names {
 		if strings.EqualFold(name, candidate) {
@@ -1218,6 +1429,10 @@ func standaloneHostWindowScore(hwnd uintptr, names []string) (int64, bool) {
 		}
 	}
 	if !matched {
+		return 0, false
+	}
+	if standaloneForeignCached(standaloneHostEnumProfile, path) {
+		// 窗口属于其他产品的同名进程 例如国内版与 AI 版都有 WorkBuddy-app.exe
 		return 0, false
 	}
 	score := width * height
@@ -1258,8 +1473,8 @@ func standaloneHostAnyWindowEnumProc(hwnd, _ uintptr) uintptr {
 	var pid uint32
 	procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
 	if pid != 0 {
-		path := queryProcessPath(pid)
-		if path != "" && workBuddyProcessBelongsToProfile(standaloneHostAnyWindowProfile, path) {
+		path := standaloneProcessPath(pid)
+		if path != "" && standaloneHostNameMatches(standaloneHostProcessNames(standaloneHostAnyWindowProfile), filepath.Base(path)) && !standaloneForeignCached(standaloneHostAnyWindowProfile, path) {
 			standaloneHostAnyWindowFound = true
 			return 0
 		}
@@ -1292,8 +1507,11 @@ func standaloneHostWindowUsable(hwnd uintptr, profile string) bool {
 	if pid == 0 {
 		return false
 	}
-	path := queryProcessPath(pid)
-	return workBuddyProcessBelongsToProfile(profile, path)
+	path := standaloneProcessPath(pid)
+	if path == "" {
+		return false
+	}
+	return !standaloneForeignCached(profile, path) && standaloneHostNameMatches(standaloneHostProcessNames(profile), filepath.Base(path))
 }
 
 // standaloneHostRect 返回宿主主窗口与所在显示器工作区的交集：悬浮机器人只在这个范围内活动，
@@ -1335,6 +1553,25 @@ func standaloneActivateHostWindow(profile string) uintptr {
 	bringStandaloneWindowToFront(hwnd)
 	standaloneHostWindowHandle = hwnd
 	return hwnd
+}
+
+// standaloneHostMinimized 判断宿主进程仍在但主窗口已最小化或隐藏（与宿主尚未启动区分）：
+// 有属于本产品的顶层窗口却找不到可用的可见主窗口时视为最小化，机器人随宿主一起隐藏。
+func standaloneHostMinimized(profile string) bool {
+	// 缓存的宿主主窗口可见且未最小化时直接判定未最小化 省掉每次轮询的全量窗口枚举。
+	if standaloneHostWindowUsable(standaloneHostWindowHandle, profile) {
+		return false
+	}
+	hwnd := standaloneHostWindow(profile)
+	if hwnd != 0 {
+		standaloneHostWindowHandle = hwnd
+		if iconic, _, _ := procIsIconic.Call(hwnd); iconic != 0 {
+			return true
+		}
+		visible, _, _ := procIsWindowVisible.Call(hwnd)
+		return visible == 0
+	}
+	return standaloneHostHasAnyWindow(profile)
 }
 
 // standaloneForegroundIsSelf 判断当前前台窗口是否属于启动器进程：自身窗口 托盘菜单与弹出的系统对话框都算自己。
@@ -1454,27 +1691,6 @@ func standaloneCloseAction() string {
 		return standaloneCloseExit
 	}
 	return standaloneCloseTray
-}
-
-// standaloneHideToTray 关闭窗口时最小化到托盘：保存面板几何后隐藏面板与机器人 只保留托盘图标。
-func standaloneHideToTray() {
-	panel := standalonePanelHwnd
-	robot := standaloneRobotHwnd
-	if panel == 0 && robot == 0 {
-		return
-	}
-	if panel != 0 && standalonePanelVisible {
-		standalonePanelRect = windowScreenRect(panel)
-		saveStandaloneWindowSize(standaloneWindowProfile)
-		saveStandalonePanelPosition(standaloneWindowProfile, standalonePanelRect)
-		standalonePanelVisible = false
-		procShowWindow.Call(panel, swHide)
-	}
-	standaloneMinimizedToTray = true
-	standaloneWindowMode = standaloneModeRobot
-	if robot != 0 {
-		procShowWindow.Call(robot, swHide)
-	}
 }
 
 // loadStandaloneRobotAutoDock 读取自动贴边开关 默认关闭：没有手动开启过时不自动吸附与收起。
@@ -1677,6 +1893,7 @@ func registerRobotOwner(candidate robotOwnerCandidate) {
 	if err != nil || os.MkdirAll(filepath.Dir(file), 0700) != nil {
 		return
 	}
+	standaloneRobotOwnersAt = time.Time{}
 	_ = os.WriteFile(file, data, 0600)
 }
 
@@ -1688,6 +1905,7 @@ func unregisterRobotOwner(pid uint32) {
 	}
 	standaloneRobotSharedMu.Lock()
 	defer standaloneRobotSharedMu.Unlock()
+	standaloneRobotOwnersAt = time.Time{}
 	_ = os.Remove(file)
 }
 
@@ -1705,6 +1923,17 @@ func robotProcessAlive(pid uint32) bool {
 
 // loadRobotOwnerCandidates 读取登记在册且仍在运行的启动器 自己的登记总是以当前进程为准。
 func loadRobotOwnerCandidates(self robotOwnerCandidate) []robotOwnerCandidate {
+	// 登记目录变化很少：1 秒内复用上一次扫描结果 避免每 100ms ReadDir 并对每个候选 OpenProcess/读文件。
+	if !standaloneRobotOwnersAt.IsZero() && time.Since(standaloneRobotOwnersAt) < time.Second {
+		result := make([]robotOwnerCandidate, 0, len(standaloneRobotOwnersCached)+1)
+		result = append(result, self)
+		for _, candidate := range standaloneRobotOwnersCached {
+			if candidate.PID != self.PID {
+				result = append(result, candidate)
+			}
+		}
+		return result
+	}
 	standaloneRobotSharedMu.Lock()
 	defer standaloneRobotSharedMu.Unlock()
 	result := []robotOwnerCandidate{self}
@@ -1741,6 +1970,8 @@ func loadRobotOwnerCandidates(self robotOwnerCandidate) []robotOwnerCandidate {
 		}
 		result = append(result, candidate)
 	}
+	standaloneRobotOwnersAt = time.Now()
+	standaloneRobotOwnersCached = append(standaloneRobotOwnersCached[:0], result[1:]...)
 	return result
 }
 
@@ -1808,24 +2039,33 @@ func robotOwnerProfile(candidates []robotOwnerCandidate, foregroundPID uint32, f
 }
 
 // loadRobotSharedState 读取四个产品共用的机器人状态 文件缺失或损坏时按空状态处理。
+// 前台轮询每 100ms 会读取一次：按短 TTL 复用内容 避免每个 tick 都读盘解析。
 func loadRobotSharedState() robotSharedState {
+	if !standaloneRobotSharedAt.IsZero() && time.Since(standaloneRobotSharedAt) < 500*time.Millisecond {
+		return standaloneRobotSharedCached
+	}
 	var state robotSharedState
 	dir, err := robotSharedDir()
-	if err != nil {
-		return state
+	if err == nil {
+		if data, readErr := os.ReadFile(filepath.Join(dir, robotSharedStateName)); readErr == nil {
+			_ = json.Unmarshal(data, &state)
+		}
 	}
-	data, err := os.ReadFile(filepath.Join(dir, robotSharedStateName))
-	if err != nil {
-		return state
-	}
-	_ = json.Unmarshal(data, &state)
+	standaloneRobotSharedAt = time.Now()
+	standaloneRobotSharedCached = state
 	return state
+}
+
+// invalidateRobotSharedCache 在写入共用状态后立即失效读取缓存。
+func invalidateRobotSharedCache() {
+	standaloneRobotSharedAt = time.Time{}
 }
 
 // saveRobotSharedState 在现有共用状态上修改后整文件替换写回 返回写入后的状态。
 func saveRobotSharedState(update func(*robotSharedState)) robotSharedState {
 	standaloneRobotSharedMu.Lock()
 	defer standaloneRobotSharedMu.Unlock()
+	standaloneRobotSharedAt = time.Time{}
 	state := loadRobotSharedState()
 	update(&state)
 	dir, err := robotSharedDir()
@@ -1841,6 +2081,8 @@ func saveRobotSharedState(update func(*robotSharedState)) robotSharedState {
 	if os.WriteFile(temp, data, 0600) == nil {
 		_ = os.Rename(temp, target)
 	}
+	standaloneRobotSharedAt = time.Now()
+	standaloneRobotSharedCached = state
 	return state
 }
 
@@ -1863,7 +2105,7 @@ func standaloneForegroundProcess() (uint32, string) {
 	if pid == 0 {
 		return 0, ""
 	}
-	return pid, queryProcessPath(pid)
+	return pid, standaloneProcessPath(pid)
 }
 
 // standaloneRefreshRobotOwner 判定悬浮机器人是否归当前产品显示 并把共用外观同步到机器人小窗；
@@ -1885,11 +2127,11 @@ func standaloneRefreshRobotOwner() {
 	}
 }
 
-// standaloneRobotShouldShow 机器人只在对应宿主为前台窗口时显示：宿主切到后台立刻隐藏；宿主未启动或已最小化时保持显示 保证还能打开面板。
-// 刚启动的一小段时间内也保持显示：把宿主带到前台可能要重试几次 这期间不闪现闪没。
+// standaloneRobotShouldShow 机器人完整跟随宿主窗口显隐：宿主切到后台或主窗口最小化时立刻隐藏；
+// 宿主尚未启动时保持显示 保证还能点开面板。最小化判定优先于启动宽限期。
 // 多个产品同时运行时只有归当前产品显示的那一个机器人才会显示。
 func standaloneRobotShouldShow() bool {
-	if standaloneMinimizedToTray {
+	if standaloneHostMinimizedNow {
 		return false
 	}
 	return standaloneRobotOwned && (standaloneHostActive || !standaloneHostTracked || time.Now().Before(standaloneStartupShowUntil))
@@ -1944,6 +2186,10 @@ func standaloneApplyPresence() {
 	}
 	if panel != 0 {
 		visible, _, _ := procIsWindowVisible.Call(panel)
+		if !standalonePanelVisible && standaloneTipAnyVisible() {
+			// 面板收起或隐藏时外挂浮窗一并隐藏 不留孤立小窗。
+			standaloneTipHideWindow()
+		}
 		if standalonePanelVisible {
 			if visible == 0 {
 				showStandaloneAppWindow(panel, standalonePanelShow, &standalonePanelRevealed)
@@ -1960,6 +2206,10 @@ func standaloneApplyPresence() {
 					after = panel
 				}
 				procSetWindowPos.Call(robot, after, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
+			}
+			// 宿主前台状态改变会切换面板置顶层级：外挂浮窗同步重新摆放 保持与面板同一层级不被盖住。
+			if standaloneTipAnyVisible() {
+				standaloneTipApplyGeometry()
 			}
 		} else if visible != 0 {
 			procShowWindow.Call(panel, swHide)
@@ -2018,8 +2268,19 @@ func standaloneRefreshPresence() {
 	if robot == 0 || standaloneRobotDragActive || standaloneTrayMenuOpen || standaloneClosing {
 		return
 	}
+	// 单次刷新内复用进程路径/宿主名/归属判定：一次刷新结束后清空 不做跨 tick 缓存，
+	// 避免进程退出或窗口切换后状态滞留。
+	standaloneTickPidPaths = make(map[uint32]string, 8)
+	standaloneTickHostNames = make(map[string][]string, 2)
+	standaloneTickForeign = make(map[string]bool, 4)
+	defer func() {
+		standaloneTickPidPaths = nil
+		standaloneTickHostNames = nil
+		standaloneTickForeign = nil
+	}()
 	active := standaloneHostForeground(standaloneWindowProfile)
 	_, tracked := standaloneHostRect(standaloneWindowProfile)
+	hostMinimized := standaloneHostMinimized(standaloneWindowProfile)
 	if standaloneHostActivatePending {
 		if time.Now().After(standaloneHostActivateUntil) {
 			standaloneHostActivatePending = false
@@ -2028,17 +2289,20 @@ func standaloneRefreshPresence() {
 			standaloneHostActivatePending = false
 			if standaloneActivateHostWindow(standaloneWindowProfile) != 0 {
 				active = true
+				hostMinimized = false
 			}
 		}
 	}
-	changed := active != standaloneHostActive || tracked != standaloneHostTracked
+	changed := active != standaloneHostActive || tracked != standaloneHostTracked || hostMinimized != standaloneHostMinimizedNow
 	if tracked && !active && standaloneRetryStartupActivate() {
 		if standaloneActivateHostWindow(standaloneWindowProfile) != 0 {
 			active = standaloneHostForeground(standaloneWindowProfile)
+			hostMinimized = false
 		}
 	}
 	standaloneHostActive = active
 	standaloneHostTracked = tracked
+	standaloneHostMinimizedNow = hostMinimized
 	standaloneRefreshRobotOwner()
 	if changed {
 		standaloneRobotLastActive = time.Now()
@@ -2075,9 +2339,14 @@ func standaloneRetryStartupActivate() bool {
 }
 
 // standaloneCheckWebViewVisibility 检查指定窗口的渲染子窗口可见性：连续两次轮询仍不可见时补切换一次控制器可见性。
+// 确认渲染可见后只按 1 秒低频复检 不再每个 100ms tick 枚举子窗口。
 func standaloneCheckWebViewVisibility(hwnd uintptr, setVisible func(bool) error, revealed *bool, polls *int, logged *bool, visible bool) {
 	if hwnd == 0 || !visible {
 		*polls = 0
+		return
+	}
+	now := time.Now()
+	if *logged && now.Before(standaloneWebViewVerifyAt[hwnd]) {
 		return
 	}
 	if standaloneWebViewRendered(hwnd) {
@@ -2086,6 +2355,7 @@ func standaloneCheckWebViewVisibility(hwnd uintptr, setVisible func(bool) error,
 			*logged = true
 			logStandaloneWebViewState("rendered=true")
 		}
+		standaloneWebViewVerifyAt[hwnd] = now.Add(time.Second)
 		return
 	}
 	*polls++
@@ -2117,13 +2387,17 @@ func standalonePollPresence() {
 	}
 	standaloneCheckWebViewVisibility(standalonePanelHwnd, standalonePanelShow, &standalonePanelRevealed, &standalonePanelHiddenPolls, &standalonePanelRenderLogged, panelVisibleFlag)
 	standaloneCheckWebViewVisibility(standaloneRobotHwnd, standaloneRobotShow, &standaloneRobotRevealed, &standaloneRobotHiddenPolls, &standaloneRobotRenderLogged, robotVisibleFlag)
+	standaloneTipHoverCheck()
 	standaloneRefreshPresence()
 }
 
 // standaloneForegroundHookProc 前台窗口变化时通知自己的窗口过程立即刷新显隐 不等下一次轮询。
+// 连续多个前台事件（如 Alt-Tab 经过 explorer）只保留一条待处理消息 避免重复全量刷新。
 func standaloneForegroundHookProc(_, _, _, _, _, _, _ uintptr) uintptr {
-	if standaloneRobotHwnd != 0 {
-		procPostMessageW.Call(standaloneRobotHwnd, wmStandalonePresence, 0, 0)
+	if standaloneRobotHwnd != 0 && atomic.CompareAndSwapInt32(&standalonePresencePostPending, 0, 1) {
+		if ok, _, _ := procPostMessageW.Call(standaloneRobotHwnd, wmStandalonePresence, 0, 0); ok == 0 {
+			atomic.StoreInt32(&standalonePresencePostPending, 0)
+		}
 	}
 	return 0
 }
@@ -2195,7 +2469,9 @@ func standaloneExpandWindow() {
 		uintptr(int64(standalonePanelRect.Right-standalonePanelRect.Left)), uintptr(int64(standalonePanelRect.Bottom-standalonePanelRect.Top)),
 		swpNoZOrder|swpNoActivate|swpShowWindow)
 	showStandaloneWindow(panel)
-	revealStandaloneWebView(panel, standalonePanelShow, &standalonePanelRevealed, "expand")
+	if !standalonePanelRevealed || !standaloneWebViewRendered(panel) {
+		revealStandaloneWebView(panel, standalonePanelShow, &standalonePanelRevealed, "expand")
+	}
 	saveStandalonePanelPosition(standaloneWindowProfile, standalonePanelRect)
 	standaloneHostActive = standaloneHostForeground(standaloneWindowProfile)
 	bringStandaloneWindowToFront(panel)
@@ -2209,11 +2485,13 @@ func standaloneCollapseWindow() {
 		return
 	}
 	standalonePanelRect = windowScreenRect(panel)
-	saveStandaloneWindowSize(standaloneWindowProfile)
-	saveStandalonePanelPosition(standaloneWindowProfile, standalonePanelRect)
+	saveStandalonePanelState(standaloneWindowProfile, standalonePanelRect)
+	standaloneSavedPanelRectP = standaloneWindowProfile
+	standaloneSavedPanelRect = standalonePanelRect
 	standalonePanelVisible = false
 	standaloneWindowMode = standaloneModeRobot
 	procShowWindow.Call(panel, swHide)
+	standaloneTipHideWindow()
 	standaloneSetRobotDocked(false)
 	standaloneRobotLastActive = time.Now()
 	standaloneHostActive = standaloneHostForeground(standaloneWindowProfile)
@@ -2222,7 +2500,6 @@ func standaloneCollapseWindow() {
 
 // standaloneRobotWindowClick 机器人小窗被单击（没有拖动）：贴边收起时先展开 否则在面板显示与收起之间切换。
 func standaloneRobotWindowClick() {
-	standaloneMinimizedToTray = false
 	if standaloneRobotDocked {
 		standaloneSetRobotDocked(false)
 		standaloneRobotLastActive = time.Now()
@@ -2405,6 +2682,51 @@ func standalonePanelMinTrackSize(hwnd uintptr) (int32, int32) {
 	return width, height
 }
 
+// standalonePanelMaxWidth 返回面板窗口在当前显示器工作区内允许的最大物理宽度：
+// 按物理像素直接计算 不同分辨率与 DPI 下都为最宽的外挂浮窗（standaloneTipMaxSlotWidth）预留一整侧完整空间：
+// 面板贴工作区左/右边缘停靠（机器人展开面板的默认位置）时 浮窗仍能以完整宽度贴外侧显示 不被挤压、压缩或裁切。
+// 旧公式按“面板居中两侧都留浮窗”算得过小 面板贴边明明还有大片空间却无法拉宽 这里按单侧完整空间计算。
+func standalonePanelMaxWidth(work windowRect, dpi int32) int32 {
+	workPx := work.Right - work.Left
+	minPx := scaledStandaloneDimension(standaloneMinWidth, dpi)
+	if workPx <= 0 {
+		return minPx
+	}
+	tipPx := scaledStandaloneDimension(standaloneTipMaxSlotWidth, dpi)
+	marginPx := scaledStandaloneDimension(standaloneTipMargin, dpi)
+	insetPx := scaledStandaloneDimension(standalonePanelFrameInset, dpi)
+	// 面板贴右边缘时左侧可见空间 = workPx - 宽度 + inset - margin；令其 >= 浮窗宽度即得最大宽度。
+	maxPx := workPx - tipPx - marginPx + insetPx
+	if maxPx < minPx {
+		// 工作区小到最小窗口加浮窗都放不下：不再额外限制 仅由工作区本身兜底。
+		maxPx = workPx
+	}
+	if maxPx > workPx {
+		maxPx = workPx
+	}
+	if maxPx < 1 {
+		maxPx = workPx
+	}
+	return maxPx
+}
+
+// standalonePanelMaxWidthLogical 返回面板最大宽度的逻辑像素值 用于保存偏好与尺寸比较。
+func standalonePanelMaxWidthLogical(work windowRect, dpi int32) int {
+	return cssValue(standalonePanelMaxWidth(work, dpi), dpi)
+}
+
+// clampStandalonePanelWidth 把面板窗口矩形收进当前工作区的最大宽度限制（跨屏 DPI 变化或恢复旧偏好时用）。
+func clampStandalonePanelWidth(rect windowRect, work windowRect, dpi int32) windowRect {
+	if rect.Right <= rect.Left {
+		return rect
+	}
+	maxW := standalonePanelMaxWidth(work, dpi)
+	if width := rect.Right - rect.Left; width > maxW {
+		rect.Right = rect.Left + maxW
+	}
+	return rect
+}
+
 // standaloneCallOriginal 把窗口消息交回 WebView2 原来的窗口过程（WebView2 依赖它调整渲染区域与销毁窗口）。
 func standaloneCallOriginal(hwnd, msg, wParam, lParam uintptr) uintptr {
 	if orig := standaloneOriginalProcs[hwnd]; orig != 0 {
@@ -2469,13 +2791,22 @@ func standaloneRequestQuit() {
 func standaloneHandleDpiChanged(hwnd uintptr, lParam uintptr) {
 	if hwnd == standalonePanelHwnd && standalonePanelVisible {
 		if lParam != 0 {
-			rect := (*windowRect)(unsafe.Pointer(lParam))
+			suggested := *(*windowRect)(unsafe.Pointer(lParam))
+			work := monitorWorkArea(hwnd)
+			clamped := clampStandalonePanelWidth(suggested, work, windowDPI(hwnd))
+			w := clamped.Right - clamped.Left
+			h := clamped.Bottom - clamped.Top
+			x, y := clampRectWithinWork(clamped.Left, clamped.Top, w, h, work)
+			rect := windowRect{Left: x, Top: y, Right: x + w, Bottom: y + h}
 			procSetWindowPos.Call(hwnd, 0,
 				uintptr(int64(rect.Left)), uintptr(int64(rect.Top)),
-				uintptr(int64(rect.Right-rect.Left)), uintptr(int64(rect.Bottom-rect.Top)),
+				uintptr(int64(w)), uintptr(int64(h)),
 				swpNoZOrder|swpNoActivate)
-			standalonePanelRect = *rect
+			standalonePanelRect = rect
 			scheduleStandaloneWindowSizeSave()
+			if standaloneTipAnyVisible() {
+				standaloneTipApplyGeometry()
+			}
 		}
 		return
 	}
@@ -2494,9 +2825,17 @@ func standaloneWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		if isRobot && wParam == standalonePresenceTimerID {
 			standalonePollPresence()
 		}
+		if isRobot && wParam == uintptr(standaloneTipWarmTimerID) {
+			// 创建控制器会泵消息：先停掉本次计时器避免重入嵌套再建，创建后按需重新挂下一拍。
+			procKillTimer.Call(hwnd, standaloneTipWarmTimerID)
+			if standaloneCreateNextTip() {
+				procSetTimer.Call(hwnd, standaloneTipWarmTimerID, 320, 0)
+			}
+		}
 		return 0
 	case wmStandalonePresence:
-		// 前台窗口变化的事件钩子通知 立即刷新机器人显隐
+		// 前台窗口变化的事件钩子通知 立即刷新机器人显隐（先清合并标记 刷新期间的新事件可再投递）
+		atomic.StoreInt32(&standalonePresencePostPending, 0)
 		standaloneRefreshPresence()
 		return 0
 	case wmStandaloneShowPanel:
@@ -2568,9 +2907,14 @@ func standaloneWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		// 标题栏与机器人上不弹系统菜单
 		return 0
 	case wmClose:
-		// Alt+F4 等系统关闭入口按同一设置分流；主动退出或已在关闭流程中才真正销毁窗口。
+		// 外挂浮窗收到关闭只收起自身 不退出应用。
+		if tip := standaloneTipByHwnd(hwnd); tip != nil {
+			standaloneTipHideSlot(tip)
+			return 0
+		}
+		// Alt+F4 等系统关闭入口按同一设置分流；托盘档等同收起为悬浮机器人 图标保留 主动退出或已在关闭流程中才真正销毁窗口。
 		if isPanel && !standaloneClosing && !standaloneQuitRequested && standaloneCloseAction() == standaloneCloseTray {
-			standaloneHideToTray()
+			standaloneCollapseWindow()
 			return 0
 		}
 		standaloneBeginClose(hwnd)
@@ -2586,18 +2930,49 @@ func standaloneWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 					info.MinTrackSize.X = minW
 					info.MinTrackSize.Y = minH
 				}
+				// 最大宽度按当前显示器工作区动态限制 避免面板过宽把贴外侧的浮窗挤到压缩或看不见。
+				maxW := standalonePanelMaxWidth(monitorWorkArea(hwnd), windowDPI(hwnd))
+				if maxW < minW {
+					maxW = minW
+				}
+				if maxW > 0 {
+					info.MaxTrackSize.X = maxW
+				}
 			}
+		}
+	case wmMove:
+		// 面板被拖动时外挂浮窗跟着走 始终贴在面板外侧不遮挡。
+		if isPanel && standalonePanelVisible && standaloneTipAnyVisible() {
+			standaloneTipApplyGeometry()
 		}
 	case wmSize:
 		// 普通状态下窗口尺寸变化后防抖保存 面板隐藏或最小化时不覆盖上次尺寸
 		if isPanel && wParam != 1 && standalonePanelVisible {
 			standalonePanelRect = windowScreenRect(hwnd)
+			if standaloneTipAnyVisible() {
+				standaloneTipApplyGeometry()
+			}
 			scheduleStandaloneWindowSizeSave()
 		}
 	case wmExitSizeMove:
-		// 系统拖动缩放结束后立即保存最终尺寸与位置
+		// 系统拖动缩放结束后立即保存最终尺寸与位置；跨到更小分辨率的显示器后同步收回最大宽度限制内。
 		if isPanel && standalonePanelVisible {
-			standalonePanelRect = windowScreenRect(hwnd)
+			rect := windowScreenRect(hwnd)
+			work := monitorWorkAreaForRect(rect)
+			if clamped := clampStandalonePanelWidth(rect, work, windowDPI(hwnd)); clamped != rect {
+				w := clamped.Right - clamped.Left
+				h := clamped.Bottom - clamped.Top
+				x, y := clampRectWithinWork(clamped.Left, clamped.Top, w, h, work)
+				rect = windowRect{Left: x, Top: y, Right: x + w, Bottom: y + h}
+				procSetWindowPos.Call(hwnd, 0,
+					uintptr(int64(rect.Left)), uintptr(int64(rect.Top)),
+					uintptr(int64(w)), uintptr(int64(h)),
+					swpNoZOrder|swpNoActivate)
+				if standaloneTipAnyVisible() {
+					standaloneTipApplyGeometry()
+				}
+			}
+			standalonePanelRect = rect
 			saveStandaloneWindowSize(standaloneWindowProfile)
 			saveStandalonePanelPosition(standaloneWindowProfile, standalonePanelRect)
 		}
@@ -2770,12 +3145,12 @@ func standaloneShowPanelFromTray() {
 		return
 	}
 	standaloneEnsureHostOnActivate()
-	standaloneMinimizedToTray = false
 	// 先把对应宿主窗口带到前台 再展开面板 短时保护覆盖焦点从托盘切到宿主再切到面板的过渡
 	standaloneExpandGuardUntil = time.Now().Add(standaloneExpandGuard)
 	if standaloneActivateHostWindow(standaloneWindowProfile) != 0 {
 		standaloneHostActive = true
 		standaloneHostTracked = true
+		standaloneHostMinimizedNow = false
 	}
 	if standalonePanelVisible {
 		bringStandaloneWindowToFront(standalonePanelHwnd)
@@ -2786,7 +3161,7 @@ func standaloneShowPanelFromTray() {
 	standaloneApplyPresence()
 }
 
-// standaloneWindowAction 处理面板页面的窗口操作：最小化收起为悬浮机器人 关闭按设置退出或最小化到托盘 标题栏拖动与边缘缩放交给系统原生循环。
+// standaloneWindowAction 处理面板页面的窗口操作：最小化收起为悬浮机器人 关闭按设置退出程序或最小化到托盘（同样是收起面板保留悬浮机器人图标） 标题栏拖动与边缘缩放交给系统原生循环。
 func standaloneWindowAction(action string, payload ...string) map[string]interface{} {
 	if standalonePanelHwnd == 0 && standaloneRobotHwnd == 0 {
 		return map[string]interface{}{"ok": false}
@@ -2800,7 +3175,7 @@ func standaloneWindowAction(action string, payload ...string) map[string]interfa
 		standaloneExpandWindow()
 	case "close":
 		if standaloneCloseAction() == standaloneCloseTray {
-			standaloneHideToTray()
+			standaloneCollapseWindow()
 		} else {
 			standaloneRequestQuit()
 		}
@@ -2828,7 +3203,7 @@ func standaloneWindowState() map[string]interface{} {
 	return map[string]interface{}{
 		"ok": true, "mode": standaloneWindowMode, "autoDock": standaloneRobotAutoDock,
 		"docked": standaloneRobotDocked, "style": standaloneRobotStyle,
-		"closeAction": standaloneCloseAction(), "minimizedToTray": standaloneMinimizedToTray,
+		"closeAction": standaloneCloseAction(),
 	}
 }
 
@@ -2876,8 +3251,741 @@ func standaloneRobotState() map[string]interface{} {
 	return state
 }
 
+// standaloneTipRect 计算外挂浮窗的屏幕矩形：贴在面板窗口外侧 不遮挡面板。
+// 优先放面板右侧 右侧放不下翻到左侧；两侧都放不下时取空间大的一侧并在该侧内收窄；
+// 垂直方向按 anchorY 对齐并夹进工作区 高度超出工作区时收矮。gap 是与面板的间距 margin 是工作区留白。
+func standaloneTipRect(panel windowRect, desiredW, desiredH, anchorY int32, work windowRect, gap, margin int32) windowRect {
+	if desiredW < standaloneTipMinWidth {
+		desiredW = standaloneTipMinWidth
+	}
+	workW := work.Right - work.Left
+	workH := work.Bottom - work.Top
+	if workW <= 0 || workH <= 0 {
+		return windowRect{Left: anchorY, Top: anchorY, Right: anchorY, Bottom: anchorY}
+	}
+	maxH := workH - 2*margin
+	if maxH < 80 {
+		maxH = workH
+		margin = 0
+	}
+	if desiredH > maxH {
+		desiredH = maxH
+	}
+	rightSpace := work.Right - margin - (panel.Right + gap)
+	leftSpace := (panel.Left - gap) - (work.Left + margin)
+	var width, left int32
+	switch {
+	case rightSpace >= desiredW:
+		width, left = desiredW, panel.Right+gap
+	case leftSpace >= desiredW:
+		width, left = desiredW, panel.Left-gap-desiredW
+	case rightSpace >= leftSpace && rightSpace > 0:
+		width, left = rightSpace, panel.Right+gap
+	case leftSpace > 0:
+		width, left = leftSpace, panel.Left-gap-leftSpace
+	default:
+		// 面板几乎占满工作区：浮窗退到工作区右缘 宽度不超过工作区。
+		width = desiredW
+		if width > workW-2*margin {
+			width = workW - 2*margin
+		}
+		left = work.Right - margin - width
+	}
+	if width < 1 {
+		width = 1
+	}
+	top := anchorY
+	if top+desiredH > work.Bottom-margin {
+		top = work.Bottom - margin - desiredH
+	}
+	if top < work.Top+margin {
+		top = work.Top + margin
+	}
+	return windowRect{Left: left, Top: top, Right: left + width, Bottom: top + desiredH}
+}
+
+// newStandaloneTipWebView 创建外挂浮窗的 WebView2 控制器：个别环境控制器创建失败时库会空指针崩溃，
+// 兜住单个槽位失败 不影响面板与其它浮窗。
+func newStandaloneTipWebView(options webview2.WebViewOptions) (wv webview2.WebView) {
+	defer func() {
+		if recover() != nil {
+			wv = nil
+		}
+	}()
+	return webview2.NewWithOptions(options)
+}
+
+// standaloneTipSlots 返回已创建窗口的槽位状态，按固定顺序保证层叠摆放稳定。
+// 槽位集合只在创建新浮窗时变化 结果缓存复用 槽位创建处失效重建。
+func standaloneTipSlots() []*standaloneTipState {
+	if standaloneTipSlotsCacheValid {
+		return standaloneTipSlotsCache
+	}
+	list := make([]*standaloneTipState, 0, len(standaloneTipSlotsOrder))
+	for _, slot := range standaloneTipSlotsOrder {
+		if st := standaloneTips[slot]; st != nil && st.Hwnd != 0 {
+			list = append(list, st)
+		}
+	}
+	standaloneTipSlotsCache = list
+	standaloneTipSlotsCacheValid = true
+	return list
+}
+
+func standaloneTipSlotsInvalidate() {
+	standaloneTipSlotsCache = nil
+	standaloneTipSlotsCacheValid = false
+}
+
+// standaloneCreateTipSlot 创建单个浮窗槽位的 WebView2 控制器并预加载对应浮层页面。
+// 启动时不再串行创建全部槽位 由预热计时器在面板显示后逐个创建。
+func standaloneCreateTipSlot(slotName string) bool {
+	if standaloneTipBaseURL == "" || standaloneTipWebData == "" {
+		return false
+	}
+	if st := standaloneTips[slotName]; st != nil && st.Hwnd != 0 {
+		return true
+	}
+	tipWV := newStandaloneTipWebView(webview2.WebViewOptions{
+		Debug:                 false,
+		DataPath:              standaloneTipWebData,
+		AutoFocus:             false,
+		TransparentBackground: true,
+		WindowOptions: webview2.WindowOptions{
+			Title:  standaloneTipWindowTitle,
+			Width:  uint(standaloneTipPixelWidth),
+			Height: uint(standaloneTipPixelHeight),
+			Center: false,
+			Hidden: true,
+		},
+	})
+	if tipWV == nil {
+		return false
+	}
+	tipHandle := uintptr(tipWV.Window())
+	if tipHandle == 0 {
+		tipWV.Destroy()
+		return false
+	}
+	state := &standaloneTipState{
+		Slot:     slotName,
+		Hwnd:     tipHandle,
+		Eval:     tipWV.Eval,
+		Show:     tipWV.SetVisible,
+		Navigate: tipWV.Navigate,
+	}
+	standaloneTips[slotName] = state
+	standaloneTipSlotsInvalidate()
+	standaloneTipWebViews[slotName] = tipWV
+	_ = tipWV.Bind("wddTipSize", standaloneTipSizeBindingFor(slotName))
+	_ = tipWV.Bind("wddTipEvent", standaloneTipEventBindingFor(slotName))
+	installStandaloneWindowHook(tipHandle)
+	// 归属面板窗口：属主关系保证浮窗始终在面板之上 面板被点击抬升或切换层级时
+	// 面板内部显示的浮窗也不会被压到下面看不见。
+	if standalonePanelHwnd != 0 {
+		procSetWindowLongPtrW.Call(tipHandle, gwlpOwner, standalonePanelHwnd)
+	}
+	disableStandaloneSnap(tipHandle)
+	enableStandaloneTransparentWindow(tipHandle)
+	setStandaloneToolWindow(tipHandle, true)
+	// 预加载页面 首次悬浮不必等整页加载；显示哪个账号由 __wddTipSetMode 原地切换。
+	standaloneTipNavigateWith(state, standaloneTipKindForSlot(slotName), "")
+	return true
+}
+
+// standaloneCreateNextTip 按固定顺序创建下一个尚未创建的浮窗槽位 返回是否还有后续槽位。
+func standaloneCreateNextTip() bool {
+	for standaloneTipWarmNext < len(standaloneTipSlotsOrder) {
+		slotName := standaloneTipSlotsOrder[standaloneTipWarmNext]
+		standaloneTipWarmNext++
+		if st := standaloneTips[slotName]; st != nil && st.Hwnd != 0 {
+			continue
+		}
+		standaloneCreateTipSlot(slotName)
+		return standaloneTipWarmNext < len(standaloneTipSlotsOrder)
+	}
+	return false
+}
+
+// standaloneEnsureTipSlot 首次显示某槽位时若尚未预热则当场创建 保证首次悬浮立即可用。
+func standaloneEnsureTipSlot(slot string) *standaloneTipState {
+	slot = standaloneTipNormalizeSlot(slot)
+	if st := standaloneTips[slot]; st != nil && st.Hwnd != 0 {
+		return st
+	}
+	if !standaloneCreateTipSlot(slot) {
+		return nil
+	}
+	return standaloneTips[slot]
+}
+
+func standaloneTipNormalizeSlot(slot string) string {
+	switch slot {
+	case "note", "flow", "summary", "growth", "ratelimit":
+		return slot
+	}
+	return "growth"
+}
+
+func standaloneTipByHwnd(hwnd uintptr) *standaloneTipState {
+	if hwnd == 0 {
+		return nil
+	}
+	for _, st := range standaloneTipSlots() {
+		if st.Hwnd == hwnd {
+			return st
+		}
+	}
+	return nil
+}
+
+func standaloneTipAnyVisible() bool {
+	for _, st := range standaloneTipSlots() {
+		if st.Visible {
+			return true
+		}
+	}
+	return false
+}
+
+func standaloneTipOverlap(a, b windowRect) bool {
+	return a.Left < b.Right && a.Right > b.Left && a.Top < b.Bottom && a.Bottom > b.Top
+}
+
+// standaloneTipBaseRect 把浮窗贴到面板外侧并纵向对齐触发元素中心 不超出工作区。
+// 面板最大宽度已按工作区限制 保证最宽槽位浮窗在面板居中时仍能在任一侧完整显示 不压缩不裁切。
+func standaloneTipBaseRect(panel, visiblePanel windowRect, st *standaloneTipState, work windowRect, margin, dpi int32) windowRect {
+	desiredW := scaledStandaloneDimension(int(st.DesiredW), dpi)
+	desiredH := scaledStandaloneDimension(int(st.DesiredH), dpi)
+	anchorCenter := panel.Top + scaledStandaloneDimension(int(st.AnchorTop)+int(st.AnchorH)/2, dpi)
+	top := anchorCenter - desiredH/2
+	return standaloneTipRect(visiblePanel, desiredW, desiredH, top, work, 0, margin)
+}
+
+// standaloneTipApplyGeometry 按面板当前位置与内容尺寸摆放可见浮窗 不抢焦点。
+// 已固定浮窗只与其它固定浮窗叠放避让 位置稳定；鼠标悬停的预览浮窗始终贴着触发元素，
+// 不再被上一刻还在淡出的预览窗或固定窗把纵向位置一路挤到屏幕最底部。
+func standaloneTipApplyGeometry() {
+	if standalonePanelHwnd == 0 {
+		return
+	}
+	panel := windowScreenRect(standalonePanelHwnd)
+	work := monitorWorkAreaForRect(panel)
+	dpi := windowDPI(standalonePanelHwnd)
+	// 面板可见表面内缩了透明边距：浮窗贴在可见边缘上 与面板表面零间距 只占透明投影区不遮挡内容。
+	inset := scaledStandaloneDimension(standalonePanelFrameInset, dpi)
+	visiblePanel := windowRect{Left: panel.Left + inset, Top: panel.Top + inset, Right: panel.Right - inset, Bottom: panel.Bottom - inset}
+	if visiblePanel.Right <= visiblePanel.Left || visiblePanel.Bottom <= visiblePanel.Top {
+		visiblePanel = panel
+	}
+	margin := scaledStandaloneDimension(standaloneTipMargin, dpi)
+	gap := scaledStandaloneDimension(8, dpi)
+	boundTop := work.Top + margin
+	boundBottom := work.Bottom - margin
+	if boundBottom-boundTop < 1 {
+		boundTop, boundBottom = work.Top, work.Bottom
+	}
+	var pinned []*standaloneTipState
+	var preview []*standaloneTipState
+	for _, st := range standaloneTipSlots() {
+		if !st.Visible {
+			continue
+		}
+		if st.Pinned {
+			pinned = append(pinned, st)
+		} else {
+			preview = append(preview, st)
+		}
+	}
+	var placed []windowRect
+	for _, st := range pinned {
+		desiredH := scaledStandaloneDimension(int(st.DesiredH), dpi)
+		rect := standaloneTipBaseRect(panel, visiblePanel, st, work, margin, dpi)
+		for _, prev := range placed {
+			if !standaloneTipOverlap(rect, prev) {
+				continue
+			}
+			shift := (prev.Bottom + gap) - rect.Top
+			if shift <= 0 {
+				continue
+			}
+			rect.Top += shift
+			rect.Bottom += shift
+			if rect.Bottom > boundBottom {
+				over := rect.Bottom - boundBottom
+				rect.Top -= over
+				rect.Bottom -= over
+				if rect.Top < boundTop {
+					rect.Top = boundTop
+					rect.Bottom = rect.Top + desiredH
+				}
+			}
+		}
+		placed = append(placed, rect)
+		standaloneTipPlaceWindow(st, rect)
+	}
+	// 悬停预览不遮挡已固定浮窗：与固定窗重叠时向下或向上让开，让固定窗继续完整显示。
+	pinnedRects := append([]windowRect(nil), placed...)
+	for _, st := range preview {
+		rect := standaloneTipBaseRect(panel, visiblePanel, st, work, margin, dpi)
+		for _, prev := range pinnedRects {
+			if !standaloneTipOverlap(rect, prev) {
+				continue
+			}
+			height := rect.Bottom - rect.Top
+			below := prev.Bottom + gap
+			if below+height <= boundBottom {
+				rect.Top = below
+				rect.Bottom = below + height
+				continue
+			}
+			above := prev.Top - gap - height
+			if above >= boundTop {
+				rect.Top = above
+				rect.Bottom = above + height
+				continue
+			}
+		}
+		standaloneTipPlaceWindow(st, rect)
+	}
+}
+
+// standaloneTipPlaceWindow 记录浮窗最终矩形并移动到屏幕位置。
+// 浮窗已归属面板窗口（GWLP_HWNDPARENT），同层级下始终位于面板之上；这里只负责在宿主前台时提升到顶层，
+// 不能把面板句柄当 hWndInsertAfter（那会把浮窗插到面板正下方 面板内部的浮窗会被面板整块盖住）。
+func standaloneTipPlaceWindow(st *standaloneTipState, rect windowRect) {
+	if st == nil || st.Hwnd == 0 {
+		return
+	}
+	st.Bounds = rect
+	z := hwndNoTopmost
+	if standaloneHostActive {
+		z = hwndTopmost
+	}
+	procSetWindowPos.Call(st.Hwnd, z,
+		uintptr(int64(rect.Left)), uintptr(int64(rect.Top)),
+		uintptr(int64(rect.Right-rect.Left)), uintptr(int64(rect.Bottom-rect.Top)),
+		swpNoActivate|swpShowWindow)
+}
+
+// standaloneTipOpenSlot 显示单个槽位浮窗并按当前面板位置摆放：窗口不激活 不影响面板焦点与显隐判断。
+func standaloneTipOpenSlot(st *standaloneTipState) {
+	if st == nil || st.Hwnd == 0 || standalonePanelHwnd == 0 || !standalonePanelVisible {
+		return
+	}
+	wasVisible := st.Visible
+	if !st.Visible {
+		st.Visible = true
+		st.Revealed = false
+	}
+	standaloneTipApplyGeometry()
+	if !wasVisible {
+		showStandaloneWindow(st.Hwnd)
+		revealStandaloneWebView(st.Hwnd, st.Show, &st.Revealed, "tip")
+	}
+}
+
+// standaloneTipHideSlot 隐藏单个槽位浮窗：页面保留在内存 下次显示只刷新不清空。
+func standaloneTipHideSlot(st *standaloneTipState) {
+	if st == nil {
+		return
+	}
+	wasPinned := st.Pinned
+	st.Visible = false
+	st.Requested = false
+	st.Pinned = false
+	st.HoverOut = time.Time{}
+	if st.Hwnd != 0 {
+		procShowWindow.Call(st.Hwnd, swHide)
+	}
+	// 固定窗收起后重新摆放其余固定窗 避免留下被它挤开的空位。
+	if wasPinned && standaloneTipAnyVisible() {
+		standaloneTipApplyGeometry()
+	}
+}
+
+// standaloneTipHideWindow 隐藏全部外挂浮窗。
+func standaloneTipHideWindow() {
+	for _, st := range standaloneTipSlots() {
+		standaloneTipHideSlot(st)
+	}
+}
+
+// standaloneTipURLFor 拼出浮窗页面地址：带票据并指定渲染哪种浮层与账号。
+func standaloneTipURLFor(kind, uid string) string {
+	base := standaloneTipBaseURL
+	if base == "" {
+		return ""
+	}
+	sep := "?"
+	if strings.Contains(base, "?") {
+		sep = "&"
+	}
+	return base + sep + "kind=" + url.QueryEscape(kind) + "&uid=" + url.QueryEscape(uid)
+}
+
+func standaloneTipApplyPinnedEval(st *standaloneTipState) {
+	if st == nil || st.Eval == nil {
+		return
+	}
+	flag := "false"
+	if st.Pinned {
+		flag = "true"
+	}
+	standaloneEvalOn(st.Eval, "window.__wddTipSetPinned && window.__wddTipSetPinned("+flag+")")
+}
+
+func standaloneTipNavigateWith(st *standaloneTipState, kind, uid string) {
+	if st == nil {
+		return
+	}
+	if st.Kind != kind || st.UID != uid {
+		st.LoadRetries = 0
+	}
+	st.Kind = kind
+	st.UID = uid
+	st.Ready = false
+	st.Loading = true
+	st.Loaded = true
+	st.LoadStartedAt = time.Now()
+	if pageURL := standaloneTipURLFor(kind, uid); pageURL != "" && st.Navigate != nil {
+		st.Navigate(pageURL)
+	}
+}
+
+// standaloneTipNeedsLoadRetry 判断加载中的槽位是否已超时且仍有重试额度。
+func standaloneTipNeedsLoadRetry(st *standaloneTipState, now time.Time) bool {
+	if st == nil || !st.Loading || st.LoadStartedAt.IsZero() {
+		return false
+	}
+	if st.LoadRetries >= standaloneTipLoadMaxRetries {
+		return false
+	}
+	return now.Sub(st.LoadStartedAt) >= standaloneTipLoadRetryDelay
+}
+
+// standaloneTipShowBinding 面板页通知浮窗显示哪个槽位 账号 与触发位置：参数为 JSON 字符串。
+// 页面已加载时同一槽位切换账号只发 __wddTipSetMode 原地重渲染 不再整页重载。
+func standaloneTipShowBinding(payloadJSON string) map[string]interface{} {
+	if standalonePanelHwnd == 0 || !standalonePanelVisible || standaloneTipBaseURL == "" {
+		return map[string]interface{}{"ok": false}
+	}
+	var meta struct {
+		Slot         string `json:"slot"`
+		Kind         string `json:"kind"`
+		UID          string `json:"uid"`
+		Width        int    `json:"width"`
+		Height       int    `json:"height"`
+		AnchorLeft   int    `json:"anchorLeft"`
+		AnchorTop    int    `json:"anchorTop"`
+		AnchorWidth  int    `json:"anchorWidth"`
+		AnchorHeight int    `json:"anchorHeight"`
+		Pinned       bool   `json:"pinned"`
+		Hold         bool   `json:"hold"`
+		ShowID       int    `json:"showId"`
+	}
+	_ = json.Unmarshal([]byte(payloadJSON), &meta)
+	slot := standaloneTipStringFallback(meta.Slot, meta.Kind)
+	st := standaloneEnsureTipSlot(slot)
+	if st == nil || st.Hwnd == 0 {
+		return map[string]interface{}{"ok": false}
+	}
+	// 已固定的浮窗不接受预览降级：悬停触发项只能预览未固定的浮窗，固定窗必须保留到面板明确收起。
+	if st.Visible && st.Pinned && !meta.Pinned {
+		return map[string]interface{}{"ok": true}
+	}
+	// 同一时刻只允许一个未固定的预览浮窗：打开新浮窗先收起其它未固定槽位，已固定的保留。
+	for _, other := range standaloneTipSlots() {
+		if other == st || !other.Visible || other.Pinned {
+			continue
+		}
+		standaloneTipHideSlot(other)
+		if standalonePanelEval != nil {
+			standaloneEvalOn(standalonePanelEval, "window.__wddTipEvent && window.__wddTipEvent(\"autohide\",\"\","+strconv.Quote(other.Slot)+")")
+		}
+	}
+	kind := meta.Kind
+	if kind == "" {
+		kind = standaloneTipKindForSlot(st.Slot)
+	}
+	switch kind {
+	case "note", "growth", "flow", "summary", "rate-limit":
+	default:
+		kind = standaloneTipKindForSlot(st.Slot)
+	}
+	if meta.Width < 200 {
+		meta.Width = standaloneTipWindowWidth
+	}
+	if meta.Height < 60 {
+		meta.Height = 200
+	}
+	st.Requested = true
+	st.Pinned = meta.Pinned
+	st.Hold = meta.Hold
+	st.ShowID = meta.ShowID
+	st.AnchorLeft = int32(meta.AnchorLeft)
+	st.AnchorTop = int32(meta.AnchorTop)
+	st.AnchorW = int32(meta.AnchorWidth)
+	st.AnchorH = int32(meta.AnchorHeight)
+	st.DesiredW = int32(meta.Width)
+	// 高度只在还没有测量值时才用面板给的默认值；浮窗页面就绪后会按真实内容高度上报并写入 DesiredH。
+	// 再次显示同一槽位时不能重置成默认高度，否则实测较矮的浮窗会被撑出一大片透明空白区域，
+	// 显示在面板内部时会挡住面板点击与悬停。
+	if st.DesiredH <= 0 {
+		st.DesiredH = int32(meta.Height)
+	}
+	st.HoverOut = time.Time{}
+	if !st.Loaded {
+		standaloneTipNavigateWith(st, kind, meta.UID)
+		return map[string]interface{}{"ok": true}
+	}
+	if st.Loading || !st.Ready {
+		// 页面还在加载或切换中：记下目标 等 ready 再决定切模式或直接显示。
+		st.Kind = kind
+		st.UID = meta.UID
+		// 首次导航卡住或失败时页面永远不会发 ready：超时后按额度重试导航。
+		if standaloneTipNeedsLoadRetry(st, time.Now()) {
+			st.LoadRetries++
+			standaloneTipNavigateWith(st, kind, meta.UID)
+		}
+		return map[string]interface{}{"ok": true}
+	}
+	if st.Kind != kind || st.UID != meta.UID {
+		st.Kind = kind
+		st.UID = meta.UID
+		st.Ready = false
+		if st.Eval != nil {
+			standaloneEvalOn(st.Eval, "window.__wddTipSetMode && window.__wddTipSetMode("+strconv.Quote(kind)+","+strconv.Quote(meta.UID)+")")
+		}
+		standaloneTipApplyPinnedEval(st)
+		return map[string]interface{}{"ok": true}
+	}
+	standaloneTipApplyPinnedEval(st)
+	standaloneTipOpenSlot(st)
+	if st.Eval != nil {
+		standaloneEvalOn(st.Eval, "window.__wddTipRefresh && window.__wddTipRefresh()")
+	}
+	return map[string]interface{}{"ok": true}
+}
+
+func standaloneTipStringFallback(first, second string) string {
+	if strings.TrimSpace(first) != "" {
+		return first
+	}
+	return second
+}
+
+// standaloneTipSlotsBinding 面板页据此判断启动器是否支持按槽位多个外挂浮窗。
+func standaloneTipSlotsBinding() map[string]interface{} {
+	return map[string]interface{}{"ok": true, "slots": standaloneTipSlotsOrder}
+}
+
+// standaloneTipHideBinding 面板页按槽位收起浮窗；槽位为空时全部收起。
+func standaloneTipHideBinding(slot string) map[string]interface{} {
+	if slot == "" {
+		standaloneTipHideWindow()
+		return map[string]interface{}{"ok": true}
+	}
+	if st := standaloneTips[standaloneTipNormalizeSlot(slot)]; st != nil {
+		standaloneTipHideSlot(st)
+	}
+	return map[string]interface{}{"ok": true}
+}
+
+func standaloneTipSizeBindingFor(slot string) func(int, int) map[string]interface{} {
+	return func(height int, _ int) map[string]interface{} {
+		st := standaloneTips[slot]
+		if st == nil {
+			return map[string]interface{}{"ok": false}
+		}
+		if height < 40 {
+			height = 40
+		}
+		if int32(height) != st.DesiredH {
+			st.DesiredH = int32(height)
+			if st.Visible {
+				standaloneTipApplyGeometry()
+			}
+		}
+		return map[string]interface{}{"ok": true}
+	}
+}
+
+// standaloneTipEventBindingFor 浮窗页面的请求：就绪 暂停自动收起 关闭 或把备注保存结果同步给面板。
+func standaloneTipEventBindingFor(slot string) func(string, string) map[string]interface{} {
+	return func(event string, payload string) map[string]interface{} {
+		st := standaloneTips[slot]
+		if st == nil {
+			return map[string]interface{}{"ok": false}
+		}
+		switch event {
+		case "ready":
+			st.Loading = false
+			// 浮窗页面就绪时上报自己真正渲染的模式：页面重新加载后会回到初始地址模式，
+			// 这里发现不一致就重新下发目标模式，固定窗重载后也能继续显示原本的内容。
+			var readyMode struct {
+				Kind string `json:"kind"`
+				UID  string `json:"uid"`
+			}
+			if trimmed := strings.TrimSpace(payload); strings.HasPrefix(trimmed, "{") && json.Unmarshal([]byte(trimmed), &readyMode) == nil {
+				if readyMode.Kind != st.Kind || readyMode.UID != st.UID {
+					st.Ready = false
+					if st.Eval != nil {
+						standaloneEvalOn(st.Eval, "window.__wddTipSetMode && window.__wddTipSetMode("+strconv.Quote(st.Kind)+","+strconv.Quote(st.UID)+")")
+					}
+					return map[string]interface{}{"ok": true}
+				}
+			}
+			st.Ready = true
+			st.LoadRetries = 0
+			st.LoadStartedAt = time.Time{}
+			standaloneTipApplyPinnedEval(st)
+			if st.Requested {
+				standaloneTipOpenSlot(st)
+			}
+			return map[string]interface{}{"ok": true}
+		case "hold":
+			st.Hold = payload == "1"
+			return map[string]interface{}{"ok": true}
+		case "hide":
+			wasVisible := st.Visible
+			standaloneTipHideSlot(st)
+			if wasVisible && standalonePanelEval != nil {
+				standaloneEvalOn(standalonePanelEval, "window.__wddTipEvent && window.__wddTipEvent(\"closed\",\"\","+strconv.Quote(slot)+")")
+			}
+			return map[string]interface{}{"ok": true}
+		}
+		if standalonePanelEval != nil {
+			standaloneEvalOn(standalonePanelEval,
+				"window.__wddTipEvent && window.__wddTipEvent("+strconv.Quote(event)+","+strconv.Quote(payload)+","+strconv.Quote(slot)+")")
+		}
+		return map[string]interface{}{"ok": true}
+	}
+}
+
+// standaloneTipHoverCheck 悬浮触发的浮窗：鼠标离开浮窗与触发区域后不做定时延时，
+// 指针在触发区域与浮窗矩形凸包（安全死区）内时保持显示，移出死区立即收起并通知面板。
+func standaloneTipHoverCheck() {
+	if standalonePanelHwnd == 0 || !standalonePanelVisible {
+		return
+	}
+	slots := standaloneTipSlots()
+	active := false
+	for _, st := range slots {
+		if st.Visible && !st.Pinned && !st.Hold {
+			active = true
+			break
+		}
+	}
+	if !active {
+		return
+	}
+	panel := windowScreenRect(standalonePanelHwnd)
+	dpi := windowDPI(standalonePanelHwnd)
+	var cursor point
+	procGetCursorPos.Call(uintptr(unsafe.Pointer(&cursor)))
+	for _, st := range slots {
+		if !st.Visible || st.Pinned || st.Hold {
+			st.HoverOut = time.Time{}
+			continue
+		}
+		// 边界留一点余量：页面 CSS 像素换算到屏幕物理像素存在取整与偏移，贴着触发元素或浮窗边缘时
+		// 不能因为 1-2 像素误差反复判定为离开而闪动。
+		pad := scaledStandaloneDimension(6, dpi)
+		bounds := windowRect{Left: st.Bounds.Left - pad, Top: st.Bounds.Top - pad, Right: st.Bounds.Right + pad, Bottom: st.Bounds.Bottom + pad}
+		inside := cursor.X >= bounds.Left && cursor.X <= bounds.Right &&
+			cursor.Y >= bounds.Top && cursor.Y <= bounds.Bottom
+		left := panel.Left + scaledStandaloneDimension(int(st.AnchorLeft), dpi) - pad
+		top := panel.Top + scaledStandaloneDimension(int(st.AnchorTop), dpi) - pad
+		right := panel.Left + scaledStandaloneDimension(int(st.AnchorLeft+st.AnchorW), dpi) + pad
+		bottom := panel.Top + scaledStandaloneDimension(int(st.AnchorTop+st.AnchorH), dpi) + pad
+		if !inside {
+			inside = cursor.X >= left && cursor.X <= right && cursor.Y >= top && cursor.Y <= bottom
+		}
+		if !inside {
+			anchor := windowRect{Left: left, Top: top, Right: right, Bottom: bottom}
+			inside = standaloneSafeCorridorContains(cursor, anchor, bounds)
+		}
+		if inside {
+			st.HoverOut = time.Time{}
+			continue
+		}
+		standaloneTipHideSlot(st)
+		if standalonePanelEval != nil {
+			autohidePayload := "{\"showId\":" + strconv.Itoa(st.ShowID) + "}"
+			standaloneEvalOn(standalonePanelEval, "window.__wddTipEvent && window.__wddTipEvent(\"autohide\","+strconv.Quote(autohidePayload)+","+strconv.Quote(st.Slot)+")")
+		}
+	}
+}
+
+// standaloneSafeCorridorContains 判断游标是否落在两个轴对齐矩形的凸包（安全死区）内：
+// 从触发区移向浮窗的斜线路径始终在死区里，移出死区即视为离开，立即收起浮窗。
+func standaloneSafeCorridorContains(p point, a, b windowRect) bool {
+	pts := [][2]float64{
+		{float64(a.Left), float64(a.Top)}, {float64(a.Right), float64(a.Top)},
+		{float64(a.Right), float64(a.Bottom)}, {float64(a.Left), float64(a.Bottom)},
+		{float64(b.Left), float64(b.Top)}, {float64(b.Right), float64(b.Top)},
+		{float64(b.Right), float64(b.Bottom)}, {float64(b.Left), float64(b.Bottom)},
+	}
+	sort.Slice(pts, func(i, j int) bool {
+		if pts[i][0] != pts[j][0] {
+			return pts[i][0] < pts[j][0]
+		}
+		return pts[i][1] < pts[j][1]
+	})
+	cross := func(o, p, q [2]float64) float64 {
+		return (p[0]-o[0])*(q[1]-o[1]) - (p[1]-o[1])*(q[0]-o[0])
+	}
+	var lower [][2]float64
+	for i := 0; i < len(pts); i++ {
+		p := pts[i]
+		if i > 0 && p == pts[i-1] {
+			continue
+		}
+		for len(lower) >= 2 && cross(lower[len(lower)-2], lower[len(lower)-1], p) <= 0 {
+			lower = lower[:len(lower)-1]
+		}
+		lower = append(lower, p)
+	}
+	var upper [][2]float64
+	for i := len(pts) - 1; i >= 0; i-- {
+		p := pts[i]
+		if i < len(pts)-1 && p == pts[i+1] {
+			continue
+		}
+		for len(upper) >= 2 && cross(upper[len(upper)-2], upper[len(upper)-1], p) <= 0 {
+			upper = upper[:len(upper)-1]
+		}
+		upper = append(upper, p)
+	}
+	if len(lower) < 2 || len(upper) < 2 {
+		return false
+	}
+	hull := append(append([][2]float64{}, lower[:len(lower)-1]...), upper[:len(upper)-1]...)
+	if len(hull) < 3 {
+		return false
+	}
+	q := [2]float64{float64(p.X), float64(p.Y)}
+	sign := 0
+	for i := range hull {
+		c := cross(hull[i], hull[(i+1)%len(hull)], q)
+		if c > 0 {
+			if sign < 0 {
+				return false
+			}
+			sign = 1
+		} else if c < 0 {
+			if sign > 0 {
+				return false
+			}
+			sign = -1
+		}
+	}
+	return true
+}
+
 // isStandaloneAppProfile 判断该产品是否使用独立应用窗口。
-// 四个产品（WorkDaddy 系与 CodeDaddy 系）统一为独立应用窗口，不再向宿主客户端注入面板。
+// 四个产品（WorkBabby 系与 CodeBabby 系）统一为独立应用窗口，不再向宿主客户端注入面板。
 func isStandaloneAppProfile(profile string) bool {
 	_ = profile
 	return true
@@ -2895,7 +4003,7 @@ func standaloneAppUserModelID(profile string) string {
 			return exe
 		}
 	}
-	return "WorkDaddy.Launcher." + profile
+	return "WorkBabby.Launcher." + profile
 }
 
 // setAppUserModelID 让任务栏按启动器自己的身份分组并显示启动器图标，而不是浏览器图标。
@@ -2924,6 +4032,15 @@ func standaloneRobotUIURL(profile string) string {
 		return ""
 	}
 	return strings.TrimSuffix(panel, "/panel") + "/panel/robot"
+}
+
+// standaloneTipUIURL 外挂浮窗页面地址：渲染成长计划 账号备注等浮层 与面板同源。
+func standaloneTipUIURL(profile string) string {
+	panel := standaloneUIURL(profile)
+	if panel == "" {
+		return ""
+	}
+	return strings.TrimSuffix(panel, "/panel") + "/panel/tip"
 }
 
 // readPanelTicket 读取守护进程写在数据目录里的面板票据；缺失时返回空串。
@@ -2972,6 +4089,13 @@ func activateExistingStandaloneWindow(profile string) {
 	hwnd := findStandaloneWindow(profile)
 	if hwnd == 0 {
 		return
+	}
+	// 第二个启动器进程是用户刚点击启动的 拥有前台权限：先授权已有实例提升自己的窗口到前台，
+	// 否则已有实例的 SetForegroundWindow 会被系统前台锁拦下 面板只在后台打开 看起来像打不开。
+	var pid uint32
+	procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	if pid != 0 {
+		procAllowSetForegroundWindow.Call(uintptr(pid))
 	}
 	procPostMessageW.Call(hwnd, wmStandaloneShowPanel, 0, 0)
 }
@@ -3091,7 +4215,7 @@ func fetchWindowTheme(panelURL string, timeout time.Duration) (windowTheme, bool
 	return windowTheme{Dark: payload.Dark, Colors: payload.Colors}, true
 }
 
-// fetchWindowVersion 从守护进程读取版本号，用于在原生标题栏显示 WorkDaddy vX.Y.Z。
+// fetchWindowVersion 从守护进程读取版本号，用于在原生标题栏显示 WorkBabby vX.Y.Z。
 func fetchWindowVersion(panelURL string, timeout time.Duration) string {
 	if panelURL == "" {
 		return ""
@@ -3199,7 +4323,8 @@ func windowThemeSignature(theme windowTheme) string {
 // watchWindowTheme 轮询当前主题，用户在面板里切换主题后顶部标题栏跟着变色。
 func watchWindowTheme(hwnd uintptr, panelURL string, initial windowTheme, done <-chan struct{}) {
 	last := windowThemeSignature(initial)
-	ticker := time.NewTicker(1200 * time.Millisecond)
+	// 面板主动保存主题时页面已即时应用；这里只负责原生标题栏同步 2.5 秒足够且显著降低空转。
+	ticker := time.NewTicker(2500 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		select {
@@ -3221,7 +4346,7 @@ func watchWindowTheme(hwnd uintptr, panelURL string, initial windowTheme, done <
 }
 
 // runStandaloneAppWindow 创建独立应用的两个原生窗口：面板窗口可拖拽缩放 机器人小窗透明悬浮。
-// 窗口属于 WorkDaddyLauncher.exe 自己，任务栏与顶栏显示的都是启动器图标；两个窗口共用同一个消息循环。
+// 窗口属于 WorkBabbyLauncher.exe 自己，任务栏与顶栏显示的都是启动器图标；两个窗口共用同一个消息循环。
 func runStandaloneAppWindow(appDir, profile string) int {
 	// 两个 WebView2 控制器与窗口消息循环都要求在同一 UI 线程上创建与调用 锁定当前系统线程。
 	runtime.LockOSThread()
@@ -3238,6 +4363,11 @@ func runStandaloneAppWindow(appDir, profile string) int {
 		messageBox(productName(profile), "无法确定本地服务端口，请查看 native-launcher.log 后重试。", mbOK|mbIconError)
 		return exitFailure
 	}
+	tipURL := standaloneTipUIURL(profile)
+	if tipURL == "" {
+		messageBox(productName(profile), "无法确定本地服务端口，请查看 native-launcher.log 后重试。", mbOK|mbIconError)
+		return exitFailure
+	}
 	dir, err := dataDir(profile)
 	if err != nil {
 		messageBox(productName(profile), "无法确定数据目录："+err.Error(), mbOK|mbIconError)
@@ -3245,9 +4375,24 @@ func runStandaloneAppWindow(appDir, profile string) int {
 	}
 	webData := filepath.Join(dir, "webview2")
 	_ = os.MkdirAll(webData, 0700)
-	initialTheme, _ := fetchWindowTheme(url, 900*time.Millisecond)
+	// 标题栏主题与版本号并行获取且只等很短时间：两项目都是装饰信息 不能串行阻塞窗口创建。
+	var (
+		initialTheme windowTheme
+		version      string
+		metaWG       sync.WaitGroup
+	)
+	metaWG.Add(2)
+	go func() {
+		defer metaWG.Done()
+		initialTheme, _ = fetchWindowTheme(url, 600*time.Millisecond)
+	}()
+	go func() {
+		defer metaWG.Done()
+		version = fetchWindowVersion(url, 600*time.Millisecond)
+	}()
+	metaWG.Wait()
 	windowTitle := productName(profile)
-	if version := fetchWindowVersion(url, 900*time.Millisecond); version != "" {
+	if version != "" {
 		windowTitle += " v" + version
 	}
 	// 从 WebView2 环境创建前就声明透明背景 页面首帧之前也不会闪白底
@@ -3261,6 +4406,10 @@ func runStandaloneAppWindow(appDir, profile string) int {
 	standaloneUIDispatch = nil
 	standalonePanelShow = nil
 	standaloneRobotShow = nil
+	standaloneTipBaseURL = ""
+	standaloneTips = map[string]*standaloneTipState{}
+	standaloneTipSlotsInvalidate()
+	atomic.StoreInt32(&standalonePresencePostPending, 0)
 	standaloneWindowProfile = profile
 	standaloneWindowAppDir = appDir
 	// 启动阶段宿主由启动器后台派发，这里的首次激活不再重复派发，超过节流间隔后才兜底补发。
@@ -3301,6 +4450,8 @@ func runStandaloneAppWindow(appDir, profile string) int {
 	systemDPI := currentSystemDPI()
 	panelWidth, panelHeight := standalonePanelSize(profile, systemDPI, primaryWorkArea())
 	robotSize := scaledStandaloneDimension(standaloneRobotWindowSize, systemDPI)
+	tipWidth := scaledStandaloneDimension(standaloneTipWindowWidth, systemDPI)
+	tipHeight := scaledStandaloneDimension(standaloneTipWindowHeight, systemDPI)
 
 	// 面板窗口：可拖拽缩放的整窗面板。
 	panelWV := webview2.NewWithOptions(webview2.WebViewOptions{
@@ -3367,6 +4518,27 @@ func runStandaloneAppWindow(appDir, profile string) int {
 	_ = panelWV.Bind("wddSetRobotStyle", standaloneSetRobotStyle)
 	_ = robotWV.Bind("wddRobotState", standaloneRobotState)
 	_ = robotWV.Bind("wddRobotPointerDown", standaloneRobotPointerDown)
+	standaloneTipBaseURL = panelNavigationURL(dir, tipURL)
+	standaloneTipWebData = webData
+	standaloneTipWindowTitle = windowTitle
+	standaloneTipPixelWidth = tipWidth
+	standaloneTipPixelHeight = tipHeight
+	standaloneTipWarmNext = 0
+	standaloneTipWebViews = map[string]webview2.WebView{}
+	if standaloneTipBaseURL != "" {
+		_ = panelWV.Bind("wddTipShow", standaloneTipShowBinding)
+		_ = panelWV.Bind("wddTipHide", standaloneTipHideBinding)
+		_ = panelWV.Bind("wddTipSlots", standaloneTipSlotsBinding)
+	}
+	// 浮窗控制器可能由预热计时器或首次悬浮时创建 退出时统一销毁。
+	defer func() {
+		for _, tipWV := range standaloneTipWebViews {
+			if tipWV != nil {
+				tipWV.Destroy()
+			}
+		}
+		standaloneTipWebViews = map[string]webview2.WebView{}
+	}()
 
 	installStandaloneWindowHook(panelHandle)
 	installStandaloneWindowHook(robotHandle)
@@ -3400,10 +4572,12 @@ func runStandaloneAppWindow(appDir, profile string) int {
 	standaloneSyncRobotWindowGeometry()
 	standaloneHostActive = standaloneHostForeground(profile)
 	_, standaloneHostTracked = standaloneHostRect(profile)
+	standaloneHostMinimizedNow = standaloneHostMinimized(profile)
 	if standaloneActivateHostWindow(profile) != 0 {
 		// 宿主窗口已在运行：直接把它带到前台 机器人随后显示在宿主窗口里。
 		standaloneHostActive = true
 		standaloneHostTracked = true
+		standaloneHostMinimizedNow = false
 	} else {
 		// 宿主主窗口还没出现：等它出现时再带到前台 让机器人显示在宿主窗口里。
 		standaloneHostActivatePending = true
@@ -3430,7 +4604,11 @@ func runStandaloneAppWindow(appDir, profile string) int {
 
 	panelWV.Navigate(panelNavigationURL(dir, url))
 	robotWV.Navigate(panelNavigationURL(dir, robotURL))
-	// 一个消息循环驱动两个窗口（Go 侧所有窗口消息与 WebView2 回调都在当前线程）。面板窗口关闭即退出应用。
+	// 浮窗外挂小窗在首帧之后再由计时器逐个预热：启动只创建面板与机器人两个控制器。
+	if standaloneTipBaseURL != "" {
+		procSetTimer.Call(robotHandle, standaloneTipWarmTimerID, 900, 0)
+	}
+	// 一个消息循环驱动两个窗口（Go 侧所有窗口消息与 WebView2 回调用都在当前线程）。面板窗口关闭即退出应用。
 	panelWV.Run()
 	return 0
 }
