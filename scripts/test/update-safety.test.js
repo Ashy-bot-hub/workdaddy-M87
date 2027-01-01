@@ -17,7 +17,7 @@ const downloaderSource = (daemon.match(/function downloadUrlToFile\([\s\S]*?\n}\
 assert.ok(downloaderSource, '共享下载函数必须存在');
 
 function temporaryDir(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-update-safety-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-update-safety-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -60,7 +60,7 @@ function releaseOf(version, names) {
     tag_name: 'v' + version,
     assets: names.map((name) => ({
       name,
-      browser_download_url: 'https://github.com/M87shaonv/workdaddy-M87/releases/download/v' + version + '/' + name,
+      browser_download_url: 'https://github.com/M87shaonv/WorkBabby/releases/download/v' + version + '/' + name,
     })),
   };
 }
@@ -78,21 +78,21 @@ test('更新清单优先选包，版本不符或清单无效时回退历史前�
   const raw = {
     schema: 1, version: '5.2.0.16',
     products: { 'workbuddy-cn': {
-      windows: { setup: slot('WorkDaddy-CN-Setup-5.2.0.16.exe', 10), portable: slot('WorkDaddy-CN-Portable-5.2.0.16.zip', 20) },
-      linux: { amd64: slot('WorkDaddy-CN_5.2.0.16_amd64.deb', 30) },
-      macos: { dmg: slot('workdaddy-cn-5.2.0.16.dmg', 40) },
+      windows: { setup: slot('WorkBabby-CN-Setup-5.2.0.16.exe', 10), portable: slot('WorkBabby-CN-Portable-5.2.0.16.zip', 20) },
+      linux: { amd64: slot('WorkBabby-CN_5.2.0.16_amd64.deb', 30) },
+      macos: { dmg: slot('workbabby-cn-5.2.0.16.dmg', 40) },
     } },
   };
   const manifest = S.parseUpdateManifest(JSON.stringify(raw));
-  const release = releaseOf('5.2.0.16', ['WorkDaddy-CN-Setup-5.2.0.16.exe', 'WorkDaddy-CN-Portable-5.2.0.16.zip', 'WorkDaddy-CN_5.2.0.16_amd64.deb', 'workdaddy-cn-5.2.0.16.dmg']);
+  const release = releaseOf('5.2.0.16', ['WorkBabby-CN-Setup-5.2.0.16.exe', 'WorkBabby-CN-Portable-5.2.0.16.zip', 'WorkBabby-CN_5.2.0.16_amd64.deb', 'workbabby-cn-5.2.0.16.dmg']);
   const setup = S.resolveReleaseAsset(release, { profileId: 'workbuddy-cn', manifest });
   assert.equal(manifest.version, '5.2.0.16');
-  assert.equal(setup.asset.name, 'WorkDaddy-CN-Setup-5.2.0.16.exe');
+  assert.equal(setup.asset.name, 'WorkBabby-CN-Setup-5.2.0.16.exe');
   assert.equal(setup.fromManifest, true);
   assert.equal(setup.sha256, HASH);
-  assert.equal(S.resolveReleaseAsset(release, { profileId: 'workbuddy-cn', portable: true, manifest }).asset.name, 'WorkDaddy-CN-Portable-5.2.0.16.zip');
-  assert.equal(S.resolveReleaseAsset(release, { profileId: 'workbuddy-cn', deb: true, arch: 'x64', manifest }).asset.name, 'WorkDaddy-CN_5.2.0.16_amd64.deb');
-  assert.equal(S.resolveReleaseAsset(release, { profileId: 'workbuddy-cn', dmg: true, manifest }).asset.name, 'workdaddy-cn-5.2.0.16.dmg');
+  assert.equal(S.resolveReleaseAsset(release, { profileId: 'workbuddy-cn', portable: true, manifest }).asset.name, 'WorkBabby-CN-Portable-5.2.0.16.zip');
+  assert.equal(S.resolveReleaseAsset(release, { profileId: 'workbuddy-cn', deb: true, arch: 'x64', manifest }).asset.name, 'WorkBabby-CN_5.2.0.16_amd64.deb');
+  assert.equal(S.resolveReleaseAsset(release, { profileId: 'workbuddy-cn', dmg: true, manifest }).asset.name, 'workbabby-cn-5.2.0.16.dmg');
   assert.equal(S.resolveReleaseAsset(release, { profileId: 'workbuddy-ai', manifest }), null, '清单没有该产品时不猜');
   const fallback = S.resolveReleaseAsset(releaseOf('5.2.0.15', ['workdaddy-Setup-5.2.0.15.exe']), { profileId: 'workbuddy-cn', manifest });
   assert.equal(fallback.asset.name, 'workdaddy-Setup-5.2.0.15.exe');
@@ -109,12 +109,12 @@ test('更新清单优先选包，版本不符或清单无效时回退历史前�
   assert.equal(S.parseUpdateManifest('{'), null);
 
   // 不串包：现行统一后缀名与历史旧名都能选中，但不同产品互不抢占。
-  const current = releaseOf('5.2.0.16', ['WorkDaddy-CN-Setup-5.2.0.16.exe', 'WorkDaddy-AI-Setup-5.2.0.16.exe', 'CodeDaddy-CN-Setup-5.2.0.16.exe', 'CodeDaddy-AI-Setup-5.2.0.16.exe']);
+  const current = releaseOf('5.2.0.16', ['WorkBabby-CN-Setup-5.2.0.16.exe', 'WorkBabby-AI-Setup-5.2.0.16.exe', 'CodeBabby-CN-Setup-5.2.0.16.exe', 'CodeBabby-AI-Setup-5.2.0.16.exe']);
   for (const [profileId, expected] of [
-    ['workbuddy-cn', 'WorkDaddy-CN-Setup-5.2.0.16.exe'], ['workbuddy-ai', 'WorkDaddy-AI-Setup-5.2.0.16.exe'],
-    ['codebuddy-cn', 'CodeDaddy-CN-Setup-5.2.0.16.exe'], ['codebuddy-intl', 'CodeDaddy-AI-Setup-5.2.0.16.exe'],
+    ['workbuddy-cn', 'WorkBabby-CN-Setup-5.2.0.16.exe'], ['workbuddy-ai', 'WorkBabby-AI-Setup-5.2.0.16.exe'],
+    ['codebuddy-cn', 'CodeBabby-CN-Setup-5.2.0.16.exe'], ['codebuddy-intl', 'CodeBabby-AI-Setup-5.2.0.16.exe'],
   ]) assert.equal(S.selectReleaseAsset(current, { profileId }).name, expected);
-  const partial = releaseOf('5.2.0.16', ['WorkDaddy-AI-Setup-5.2.0.16.exe', 'CodeDaddy-CN-Setup-5.2.0.16.exe']);
+  const partial = releaseOf('5.2.0.16', ['WorkBabby-AI-Setup-5.2.0.16.exe', 'CodeBabby-CN-Setup-5.2.0.16.exe']);
   assert.equal(S.selectReleaseAsset(partial, { profileId: 'workbuddy-cn' }), null);
   assert.equal(S.selectReleaseAsset(partial, { profileId: 'codebuddy-intl' }), null);
   const historical = releaseOf('5.2.0.15', ['workdaddy-Setup-5.2.0.15.exe', 'workdaddyai-Portable-5.2.0.15.zip', 'codedaddycn-Setup-5.2.0.15.exe', 'codedaddy-Portable-5.2.0.15.zip']);
@@ -123,25 +123,25 @@ test('更新清单优先选包，版本不符或清单无效时回退历史前�
     ['codebuddy-cn', {}, 'codedaddycn-Setup-5.2.0.15.exe'], ['codebuddy-intl', { portable: true }, 'codedaddy-Portable-5.2.0.15.zip'],
   ]) assert.equal(S.selectReleaseAsset(historical, { profileId, ...opts }).name, expected);
   for (const [profileId, prefixes] of Object.entries({
-    'workbuddy-cn': ['WorkDaddy-CN', 'WorkDaddy'], 'workbuddy-ai': ['WorkDaddy-AI', 'workdaddyai'],
-    'codebuddy-cn': ['CodeDaddy-CN', 'codedaddycn'], 'codebuddy-intl': ['CodeDaddy-AI', 'CodeDaddy'],
+    'workbuddy-cn': ['WorkBabby-CN', 'WorkDaddy-CN', 'WorkDaddy'], 'workbuddy-ai': ['WorkBabby-AI', 'WorkDaddy-AI', 'workdaddyai'],
+    'codebuddy-cn': ['CodeBabby-CN', 'CodeDaddy-CN', 'codedaddycn'], 'codebuddy-intl': ['CodeBabby-AI', 'CodeDaddy-AI', 'CodeDaddy'],
   })) assert.deepEqual(S.releaseAssetPrefixesFor(profileId), prefixes);
   assert.deepEqual(S.releaseAssetPrefixesFor('unknown'), []);
 });
 
 test('Linux deb 与 macOS dmg 按产品、架构选包，缺架构不猜', () => {
   const deb = releaseOf('5.2.0.16', [
-    'WorkDaddy-CN_5.2.0.16_amd64.deb', 'WorkDaddy-AI_5.2.0.16_amd64.deb',
-    'CodeDaddy-CN_5.2.0.16_arm64.deb', 'CodeDaddy-AI_5.2.0.16_arm64.deb',
+    'WorkBabby-CN_5.2.0.16_amd64.deb', 'WorkBabby-AI_5.2.0.16_amd64.deb',
+    'CodeBabby-CN_5.2.0.16_arm64.deb', 'CodeBabby-AI_5.2.0.16_arm64.deb',
   ]);
-  assert.equal(S.selectReleaseAsset(deb, { profileId: 'workbuddy-cn', deb: true, arch: 'x64' }).name, 'WorkDaddy-CN_5.2.0.16_amd64.deb');
-  assert.equal(S.selectReleaseAsset(deb, { profileId: 'workbuddy-ai', deb: true, arch: 'amd64' }).name, 'WorkDaddy-AI_5.2.0.16_amd64.deb');
-  assert.equal(S.selectReleaseAsset(deb, { profileId: 'codebuddy-cn', deb: true, arch: 'aarch64' }).name, 'CodeDaddy-CN_5.2.0.16_arm64.deb');
-  assert.equal(S.selectReleaseAsset(deb, { profileId: 'codebuddy-intl', deb: true, arch: 'arm64' }).name, 'CodeDaddy-AI_5.2.0.16_arm64.deb');
+  assert.equal(S.selectReleaseAsset(deb, { profileId: 'workbuddy-cn', deb: true, arch: 'x64' }).name, 'WorkBabby-CN_5.2.0.16_amd64.deb');
+  assert.equal(S.selectReleaseAsset(deb, { profileId: 'workbuddy-ai', deb: true, arch: 'amd64' }).name, 'WorkBabby-AI_5.2.0.16_amd64.deb');
+  assert.equal(S.selectReleaseAsset(deb, { profileId: 'codebuddy-cn', deb: true, arch: 'aarch64' }).name, 'CodeBabby-CN_5.2.0.16_arm64.deb');
+  assert.equal(S.selectReleaseAsset(deb, { profileId: 'codebuddy-intl', deb: true, arch: 'arm64' }).name, 'CodeBabby-AI_5.2.0.16_arm64.deb');
   assert.equal(S.selectReleaseAsset(deb, { profileId: 'workbuddy-cn', deb: true, arch: 'arm64' }), null); assert.equal(S.selectReleaseAsset(deb, { profileId: 'workbuddy-cn', deb: true }), null);
-  const dmg = releaseOf('5.2.0.16', ['workdaddy-cn-5.2.0.16.dmg', 'codedaddy-ai-5.2.0.16.dmg']);
-  assert.equal(S.selectReleaseAsset(dmg, { profileId: 'workbuddy-cn', dmg: true }).name, 'workdaddy-cn-5.2.0.16.dmg');
-  assert.equal(S.selectReleaseAsset(dmg, { profileId: 'codebuddy-intl', dmg: true }).name, 'codedaddy-ai-5.2.0.16.dmg');
+  const dmg = releaseOf('5.2.0.16', ['workbabby-cn-5.2.0.16.dmg', 'codebabby-ai-5.2.0.16.dmg']);
+  assert.equal(S.selectReleaseAsset(dmg, { profileId: 'workbuddy-cn', dmg: true }).name, 'workbabby-cn-5.2.0.16.dmg');
+  assert.equal(S.selectReleaseAsset(dmg, { profileId: 'codebuddy-intl', dmg: true }).name, 'codebabby-ai-5.2.0.16.dmg');
 });
 
 test('共享下载器只跟随白名单重定向，限制体积并清理残留', async (t) => {
@@ -343,7 +343,7 @@ test('轻量更新回退标记与缓存切换：失败后自动改用完整包',
   const end = daemon.indexOf('\n// 启动时读取上次成功的更新源', switchAt);
   assert.ok(start > 0 && switchAt > start && end > switchAt, '回退辅助函数必须可切片');
   const sandbox = {
-    fs, path, Date, Number, Array, Object, String, WORKDADDY_DIR_WIN: dir, log: () => {}, UPDATE_DIR: dir,
+    fs, path, Date, Number, Array, Object, String, WORKBABBY_DIR_WIN: dir, log: () => {}, UPDATE_DIR: dir,
     RUNTIME_FALLBACK_FILE: path.join(dir, 'runtime-fallback.json'), DELTA_FALLBACK_FILE: path.join(dir, 'delta-fallback.json'),
     UPDATE_CHECK_CACHE: path.join(dir, 'update-check.json'), DAEMON_VERSION: '5.2.0.20', PROFILE: { id: 'workbuddy-cn' },
     normalizeAssetSha256: (value) => /^[a-f0-9]{64}$/i.test(String(value || '')) ? String(value).toLowerCase() : null,
@@ -362,12 +362,12 @@ test('轻量更新回退标记与缓存切换：失败后自动改用完整包',
   assert.equal(api.runtimeFallbackBlocked('5.2.0.22'), false, '不同版本不互相阻断');
   const sha = 'a'.repeat(64);
   const cache = {
-    updateMode: 'runtime', latest: '5.2.0.21', assetName: 'WorkDaddy-CN-Runtime-5.2.0.21.zip',
-    fullUpdate: { assetName: 'WorkDaddy-CN-Setup-5.2.0.21.exe', dmgUrl: 'https://github.com/org/repo/releases/download/v5.2.0.21/Setup.exe',
+    updateMode: 'runtime', latest: '5.2.0.21', assetName: 'WorkBabby-CN-Runtime-5.2.0.21.zip',
+    fullUpdate: { assetName: 'WorkBabby-CN-Setup-5.2.0.21.exe', dmgUrl: 'https://github.com/org/repo/releases/download/v5.2.0.21/Setup.exe',
       dmgSize: 100, assetSha256: sha, assetFromManifest: true, assetProfileId: 'workbuddy-cn' },
   };
   const normalized = api.normalizeCachedUpdateMode(cache);
-  assert.deepEqual([normalized.updateMode, normalized.assetName, normalized.assetSha256, normalized.fullUpdate], ['full', 'WorkDaddy-CN-Setup-5.2.0.21.exe', sha, null]);
+  assert.deepEqual([normalized.updateMode, normalized.assetName, normalized.assetSha256, normalized.fullUpdate], ['full', 'WorkBabby-CN-Setup-5.2.0.21.exe', sha, null]);
   assert.equal(api.applyFullUpdateToState(cache.fullUpdate), true);
   assert.deepEqual([sandbox.updateState.updateMode, sandbox.updateState.packagePath, sandbox.updateState.downloaded], ['full', null, false]);
   // 重试链路：本地脚本不支持或同版本有失败标记时必须切完整包，不能复用残留 Runtime 包。

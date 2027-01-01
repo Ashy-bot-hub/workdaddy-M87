@@ -18,7 +18,7 @@ function sliceBetween(source, startMarker, endMarker) {
 }
 
 test('静默 Setup 下 EnsureWorkBuddyClosed 与关闭弹窗不触发任何模态框', () => {
-  const iss = read('scripts/win/workdaddy.iss');
+  const iss = read('scripts/win/workbabby.iss');
   const fn = sliceBetween(iss, 'function EnsureWorkBuddyClosed(): Boolean;', 'function ShowElevatedSessionConsent(): Boolean;');
   const guardAt = fn.indexOf('if WizardSilent then');
   const dialogAt = fn.indexOf('ShowWorkBuddyCloseDialog()');
@@ -36,7 +36,7 @@ test('静默 Setup 下 EnsureWorkBuddyClosed 与关闭弹窗不触发任何模�
 });
 
 test('静默 Setup 快速失败与其余交互路径无模态框', () => {
-  const iss = read('scripts/win/workdaddy.iss');
+  const iss = read('scripts/win/workbabby.iss');
   const validate = sliceBetween(iss, 'function ValidateClientSelection(const ShowError: Boolean): Boolean;', 'procedure InitializeWizard();');
   assert.match(validate, /if \(not Result\) and ShowError and \(not WizardSilent\) then/, 'ValidateClientSelection 静默不出错弹框');
   const confirm = sliceBetween(iss, 'function ConfirmElevatedInstall(): Boolean;', 'function RobocopySetupTree(');
@@ -183,7 +183,7 @@ test('Go 原生启动器未 spawn 分支不触发恢复且不删除时间戳整�
 });
 
 test('Setup 回滚点用同卷改名且按清单差集回拷用户文件，失败原路恢复不堆失败目录', () => {
-  const iss = read('scripts/win/workdaddy.iss');
+  const iss = read('scripts/win/workbabby.iss');
   const prepare = sliceBetween(iss, 'function PrepareToInstall(var NeedsRestart: Boolean): String;', 'procedure DeinitializeSetup();');
   const stopAt = prepare.indexOf('--stop-lifecycle');
   const renameAt = prepare.indexOf('RenameFile(AppDir, SetupBackupDir)');
@@ -219,7 +219,7 @@ test('Setup 回滚点用同卷改名且按清单差集回拷用户文件，失�
 });
 
 test('安装器 Pascal 常量加 WD_ 前缀避开 Inno Setup 6.7+ 内置标识符', () => {
-  const iss = read('scripts/win/workdaddy.iss');
+  const iss = read('scripts/win/workbabby.iss');
   const code = iss.slice(iss.indexOf('[Code]'));
   assert.doesNotMatch(code, /^\s*(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)\s*=/m,
     '不得重复声明 Inno Setup 6.7+ 内置的 FILE_ATTRIBUTE_* 常量，否则安装包编译直接失败');
@@ -266,4 +266,32 @@ test('早退记为未改动、半份备份清理且 Setup 健康确认后回拷�
   assert.match(userFns, /if \(Test-Path -LiteralPath \$dest\) \{ continue \}/, '新包已有文件不覆盖');
   const launcher = read('scripts/win-launcher.js');
   assert.ok(launcher.includes("state.terminal === 'unmodified'") && launcher.includes("after.terminal === 'unmodified'"), '恢复等待识别 unmodified 终态');
+});
+
+test('安装器卸载注册表键统一按单花括号 GUID 拼接，并清理旧版畸形卸载键', () => {
+  const iss = read('scripts/win/workbabby.iss');
+  // /DAppGuid 为 [Setup] AppId 的转义传入 {{GUID}；ISPP 在 Pascal 字符串里原样保留双左花括号，
+  // 直接拼 `\{#AppGuid}_is1` 会查错/写错键：旧品牌安装检测失效、卸载入口指向旧 unins000.exe。
+  const helper = sliceBetween(iss, 'function UninstallKeyPath(): String;', 'function DetectLegacyInstall(): Boolean;');
+  assert.match(helper, /G := '\{#AppGuid\}'|GuidText := '\{#AppGuid\}'/, '从 {#AppGuid} 取 GUID 文本');
+  assert.match(helper, /Delete\([^,]+, 1, 1\)/, '双左花括号必须归并为单左花括号');
+  assert.doesNotMatch(iss, /UninstallKey\s*:=\s*'Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\\{#AppGuid\}_is1'/, '不得直接拼接原始 {#AppGuid}');
+  assert.equal((iss.match(/UninstallKey\s*:=\s*UninstallKeyPath\(\);/g) || []).length, 2, '旧安装检测与卸载入口两处都必须走 UninstallKeyPath');
+  assert.match(iss, /procedure CleanupMalformedUninstallKey\(\);[\s\S]*?RegDeleteKeyIncludingSubkeys/, '旧版写入的 {{GUID}_is1 畸形键需要清理');
+  assert.match(iss, /RenameUninstallerAndFixEntries\(\);\s*\n\s*CleanupMalformedUninstallKey\(\);/, '安装成功后同时修正卸载入口并清理畸形键');
+});
+
+test('旧品牌默认目录重定向升级成功后回收旧名安装回滚点，静默原地升级不重定向', () => {
+  const iss = read('scripts/win/workbabby.iss');
+  assert.match(iss, /LegacyRedirected:\s*Boolean;/, '需要记录本次安装是否发生过旧品牌目录重定向');
+  assert.match(iss, /function ShouldRedirectLegacyDir\(\): Boolean;[\s\S]*?LegacyUsesDefaultDir\(\) and \(not HasExplicitDirParameter\(\)\) and[\s\S]*?LegacyInstalledDir/, '仅显式 /DIR=旧目录 的静默自动更新不重定向；不带 /DIR 的交互与静默安装都重定向');
+  assert.match(iss, /function HasExplicitDirParameter\(\): Boolean;[\s\S]*?ExpandConstant\('\{param:DIR\|\}'\)[\s\S]*?GetCmdTail\(\)/, '显式 /DIR 检测优先用 {param:DIR|}，并用命令行尾部兜底');
+  assert.match(iss, /if CompareText\(OldDir, TrimTrailingSlash\(ExpandConstant\('\{app\}'\)\)\) = 0 then\s*\n\s*begin[\s\S]*?DeleteLegacyFileIfExists\(OldDir \+ '\\scripts\\' \+ OldBase \+ '\.ico'\);[\s\S]*?Log\('原地升级目录不删除 scripts 与卸载器 仅清理旧品牌专属文件/, '同目录原地升级只清理旧品牌专属文件名，不删 scripts/卸载器');
+  assert.equal((iss.match(/ShouldRedirectLegacyDir\(\) then/g) || []).length, 2, '目录页与静默兜底共用同一个重定向判定');
+  assert.equal((iss.match(/WizardForm\.DirEdit\.Text := LegacyRedirectDir\(\);\s*\n\s*LegacyRedirected := True;/g) || []).length, 2, '两处重定向都要置位 LegacyRedirected');
+  const deinitStart = iss.indexOf('procedure DeinitializeSetup();');
+  assert.ok(deinitStart >= 0, '缺少 DeinitializeSetup');
+  const deinit = iss.slice(deinitStart);
+  assert.match(deinit, /SetupInstallSucceeded and LegacyInstallDetected then/, '仅在安装成功后清理旧品牌快捷方式/目录');
+  assert.match(deinit, /\(LegacyRedirected or \(CompareText\(TrimTrailingSlash\(LegacyInstalledDir\), TrimTrailingSlash\(ExpandConstant\('\{app\}'\)\)\) = 0\)\) and\s*\n\s*SetupBackupMade and[^;]*\(not SetupRestoreWarning\)[\s\S]*?DelTree\(SetupBackupDir, True, True, True\)/, '旧名回滚点在重定向或原地升级成功且用户文件回拷无警告时删除');
 });

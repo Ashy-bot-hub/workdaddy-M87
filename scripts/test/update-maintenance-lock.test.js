@@ -7,20 +7,17 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const test = require('node:test');
 const vm = require('node:vm');
-
 const root = path.join(__dirname, '..');
 const readSource = (name) => fs.readFileSync(path.join(root, name), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
 const lock = require('../update-maintenance-lock.js');
 const service = require('../update-service.js');
-
 function tempDir(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-maint-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-maint-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   return dir;
 }
-
 function runPowerShellHarness(script) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-maint-ps-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-maint-ps-'));
   try {
     const psPath = path.join(dir, 'run.ps1');
     fs.writeFileSync(psPath, '\uFEFF' + script, 'utf8');
@@ -34,7 +31,6 @@ function runPowerShellHarness(script) {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
-
 function extractPsFunction(rawSource, name) {
   const source = rawSource.replace(/\r\n/g, '\n');
   const start = source.indexOf(`function ${name} {`);
@@ -43,7 +39,6 @@ function extractPsFunction(rawSource, name) {
   assert.ok(end > start, `PowerShell 函数 ${name} 必须以顶层 } 结束`);
   return source.slice(start, end + 3);
 }
-
 test('维护锁原子写入、PID 存活与释放按 attemptId 精确匹配', (t) => {
   const dir = tempDir(t);
   assert.equal(lock.isMaintenanceActive(dir), false);
@@ -57,7 +52,6 @@ test('维护锁原子写入、PID 存活与释放按 attemptId 精确匹配', (t
   assert.equal(lock.isMaintenanceActive(dir), false);
   assert.equal(fs.existsSync(lock.maintenanceLockPath(dir)), false);
 });
-
 test('维护锁对死 PID、崩溃残留、半写与硬过期做有界判定', (t) => {
   const dir = tempDir(t);
   const file = lock.maintenanceLockPath(dir);
@@ -86,7 +80,6 @@ test('维护锁对死 PID、崩溃残留、半写与硬过期做有界判定', (
   fs.statSync = () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); };
   try { assert.equal(lock.isMaintenanceActive(dir), true, 'stat 失败的不可读锁仍 fail-closed'); assert.equal(lock.evaluateMaintenanceStartup({ dataDir: dir, appDir: dir, now: Date.now() }).action, 'block', 'stat 失败的锁启动判定仍阻塞'); } finally { fs.statSync = realStat; }
 });
-
 test('原生启动器身份严格核对路径、属主并排除 helper 分支', { skip: process.platform !== 'win32' }, () => {
   const boundary = extractPsFunction(readSource('windows-process-boundary.ps1'), 'Get-NativeLauncherHelperArguments') + '\n' +
     extractPsFunction(readSource('windows-process-boundary.ps1'), 'Test-NativeLauncherIdentity');
@@ -104,25 +97,25 @@ function Test-StrictCommandTokenPath {
   param([string]$Token, [string]$ExpectedPath)
   return ($Token -ieq $ExpectedPath)
 }
-$expected = 'E:\\WorkDaddy-CN\\WorkDaddyLauncher.exe'
+$expected = 'E:\\WorkBabby-CN\\WorkBabbyLauncher.exe'
 $resident = [pscustomobject]@{
-  Name = 'WorkDaddyLauncher.exe'; Owner = 'HOST\\user'
+  Name = 'WorkBabbyLauncher.exe'; Owner = 'HOST\\user'
   ExecutablePath = $expected; Arguments = @($expected)
 }
 $stopHelper = [pscustomobject]@{
-  Name = 'WorkDaddyLauncher.exe'; Owner = 'HOST\\user'
-  ExecutablePath = $expected; Arguments = @($expected, '--stop-lifecycle', '--app-dir', 'E:\\WorkDaddy-CN')
+  Name = 'WorkBabbyLauncher.exe'; Owner = 'HOST\\user'
+  ExecutablePath = $expected; Arguments = @($expected, '--stop-lifecycle', '--app-dir', 'E:\\WorkBabby-CN')
 }
 $relaunch = [pscustomobject]@{
-  Name = 'WorkDaddyLauncher.exe'; Owner = 'HOST\\user'
+  Name = 'WorkBabbyLauncher.exe'; Owner = 'HOST\\user'
   ExecutablePath = $expected; Arguments = @($expected, '--desktop-shell-relaunch')
 }
 $foreign = [pscustomobject]@{
-  Name = 'WorkDaddyLauncher.exe'; Owner = 'HOST\\user'
-  ExecutablePath = 'D:\\Other\\WorkDaddyLauncher.exe'; Arguments = @('D:\\Other\\WorkDaddyLauncher.exe')
+  Name = 'WorkBabbyLauncher.exe'; Owner = 'HOST\\user'
+  ExecutablePath = 'D:\\Other\\WorkBabbyLauncher.exe'; Arguments = @('D:\\Other\\WorkBabbyLauncher.exe')
 }
 $otherOwner = [pscustomobject]@{
-  Name = 'WorkDaddyLauncher.exe'; Owner = 'HOST\\other'
+  Name = 'WorkBabbyLauncher.exe'; Owner = 'HOST\\other'
   ExecutablePath = $expected; Arguments = @($expected)
 }
 $lines = @(
@@ -138,15 +131,14 @@ try { Test-NativeLauncherIdentity -Process $otherOwner -ExpectedLauncher $expect
   assert.equal(output[0], 'resident=1,helper=0,relaunch=1,foreign=0');
   assert.equal(output[1], 'owner-blocked');
 });
-
 test('四产品原生启动器路径解析与 profile-id 回退门控', { skip: process.platform !== 'win32' }, (t) => {
   const dir = tempDir(t);
   const resolve = extractPsFunction(readSource('windows-process-boundary.ps1'), 'Resolve-ExpectedNativeLauncher');
   const files = {
-    'workbuddy-cn': 'WorkDaddyLauncher.exe',
-    'workbuddy-ai': 'WorkDaddyAILauncher.exe',
-    'codebuddy-cn': 'CodeDaddyCNLauncher.exe',
-    'codebuddy-intl': 'CodeDaddyLauncher.exe',
+    'workbuddy-cn': 'WorkBabbyLauncher.exe',
+    'workbuddy-ai': 'WorkBabbyAILauncher.exe',
+    'codebuddy-cn': 'CodeBabbyLauncher.exe',
+    'codebuddy-intl': 'CodeBabbyAILauncher.exe',
   };
   for (const name of Object.values(files)) fs.writeFileSync(path.join(dir, name), '');
   const quote = (value) => value.replace(/'/g, "''");
@@ -155,29 +147,54 @@ test('四产品原生启动器路径解析与 profile-id 回退门控', { skip: 
   let script = resolve + '\n';
   for (const [profile, name] of Object.entries(files)) script += check(profile, name) + '\n';
   assert.deepEqual(runPowerShellHarness(script).split(/\r?\n/).map((line) => line.trim()), ['True', 'True', 'True', 'True']);
-
-  // 只有产品专属启动器缺失且 profile-id.txt 缺失或等于当前 profile 时才回退旧名。
-  fs.unlinkSync(path.join(dir, 'CodeDaddyLauncher.exe'));
+  // 产品专属启动器缺失且没有任何旧品牌启动器时，返回首选新名（不回退到别的产品）。
+  fs.unlinkSync(path.join(dir, 'CodeBabbyAILauncher.exe'));
   fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'scripts', 'profile-id.txt'), 'codebuddy-intl\n', 'utf8');
-  assert.equal(runPowerShellHarness(resolve + '\n' + check('codebuddy-intl', 'WorkDaddyLauncher.exe')).trim(), 'True');
+  assert.equal(runPowerShellHarness(resolve + '\n' + check('codebuddy-intl', 'CodeBabbyAILauncher.exe')).trim(), 'True');
+  // 旧品牌（≤ 5.2.0.25）启动器按 profile 回退：WorkDaddy / WorkDaddyAI / CodeDaddyCN / CodeDaddy。
+  const legacyFiles = {
+    'workbuddy-cn': 'WorkDaddyLauncher.exe',
+    'workbuddy-ai': 'WorkDaddyAILauncher.exe',
+    'codebuddy-cn': 'CodeDaddyCNLauncher.exe',
+    'codebuddy-intl': 'CodeDaddyLauncher.exe',
+  };
+  for (const name of Object.values(legacyFiles)) fs.writeFileSync(path.join(dir, name), '');
+  for (const name of Object.values(files)) fs.writeFileSync(path.join(dir, name), '');
+  for (const [profile, legacyName] of Object.entries(legacyFiles)) {
+    const newName = files[profile];
+    fs.unlinkSync(path.join(dir, newName));
+    fs.writeFileSync(path.join(dir, 'scripts', 'profile-id.txt'), profile + '\n', 'utf8');
+    assert.equal(runPowerShellHarness(resolve + '\n' + check(profile, legacyName)).trim(), 'True', profile + ' 旧品牌启动器回退');
+    fs.writeFileSync(path.join(dir, newName), '');
+  }
+  // profile-id 指向其它产品时拒绝跨产品旧名回退，返回首选新名。
+  fs.unlinkSync(path.join(dir, 'CodeBabbyAILauncher.exe'));
   fs.writeFileSync(path.join(dir, 'scripts', 'profile-id.txt'), 'workbuddy-cn\n', 'utf8');
-  assert.equal(runPowerShellHarness(resolve + '\n' + check('codebuddy-intl', 'CodeDaddyLauncher.exe')).trim(), 'True');
+  assert.equal(runPowerShellHarness(resolve + '\n' + check('codebuddy-intl', 'CodeBabbyAILauncher.exe')).trim(), 'True');
+  // 通用旧名兜底（老开发目录只有 WorkDaddyLauncher.exe、无 profile-id）可用，但受 profile-id 门控。
+  const genericDir = tempDir(t);
+  fs.writeFileSync(path.join(genericDir, 'WorkDaddyLauncher.exe'), '');
+  fs.mkdirSync(path.join(genericDir, 'scripts'), { recursive: true });
+  const genericCheck = (profile, name) =>
+    `(Resolve-ExpectedNativeLauncher -AppDir '${quote(genericDir)}' -Profile '${profile}') -eq '${quote(path.join(genericDir, name))}'`;
+  assert.equal(runPowerShellHarness(resolve + '\n' + genericCheck('codebuddy-intl', 'WorkDaddyLauncher.exe')).trim(), 'True');
+  fs.writeFileSync(path.join(genericDir, 'scripts', 'profile-id.txt'), 'workbuddy-cn\n', 'utf8');
+  assert.equal(runPowerShellHarness(resolve + '\n' + genericCheck('codebuddy-intl', 'CodeBabbyAILauncher.exe')).trim(), 'True');
 });
-
 test('回滚时安装目录已移走仍可校验原生启动器路径', { skip: process.platform !== 'win32' }, (t) => {
   const assertPath = extractPsFunction(readSource('windows-process-boundary.ps1'), 'Assert-ExpectedNativeLauncherPath');
-  const missingApp = path.join(tempDir(t), 'WorkDaddy-CN');
-  const expected = path.join(missingApp, 'CodeDaddyCNLauncher.exe');
+  const missingApp = path.join(tempDir(t), 'WorkBabby-CN');
+  const expected = path.join(missingApp, 'CodeBabbyLauncher.exe');
   const script = `
 ${assertPath}
 (Assert-ExpectedNativeLauncherPath -ExpectedLauncher '${expected.replace(/'/g, "''")}' -AppDir '${missingApp.replace(/'/g, "''")}') -eq '${expected.replace(/'/g, "''")}'
+(Assert-ExpectedNativeLauncherPath -ExpectedLauncher '${path.join(missingApp, 'WorkDaddyLauncher.exe').replace(/'/g, "''")}' -AppDir '${missingApp.replace(/'/g, "''")}') -eq '${path.join(missingApp, 'WorkDaddyLauncher.exe').replace(/'/g, "''")}'
 try { Assert-ExpectedNativeLauncherPath -ExpectedLauncher 'C:\\Windows\\notepad.exe' -AppDir '${missingApp.replace(/'/g, "''")}' } catch { 'blocked' }
 `;
   const output = runPowerShellHarness(script).split(/\r?\n/).map((line) => line.trim());
-  assert.deepEqual(output, ['True', 'blocked']);
+  assert.deepEqual(output, ['True', 'True', 'blocked']);
 });
-
 test('更新脚本错误码细化与 PS 维护锁写入释放', { skip: process.platform !== 'win32' }, (t) => {
   const dir = tempDir(t);
   const apply = readSource('apply-update.ps1');
@@ -215,18 +232,16 @@ $removed = -not (Test-Path -LiteralPath $lockFile)
   assert.equal(service.UPDATE_FAILURE_POLICY['native-launcher-busy'].retryable, true);
   assert.equal(service.UPDATE_FAILURE_POLICY['maintenance-lock-active'].retryable, true);
 });
-
 test('进程边界 Go JS PS 三侧接线完整且维护锁在重启前释放', () => {
   const boundary = readSource('windows-process-boundary.ps1');
   assert.match(boundary, /\[string\]\$ExpectedNativeLauncher = ''/);
-  assert.doesNotMatch(boundary, /'WorkDaddyLauncher\.exe'/, '打包脚本会品牌替换该字面量，旧名回退须动态拼接');
-  const lifecycle = boundary.slice(boundary.indexOf('function Stop-VerifiedWorkDaddyLifecycle'));
+  assert.doesNotMatch(boundary, /'WorkBabbyLauncher\.exe'/, '打包脚本会品牌替换该字面量，旧名回退须动态拼接');
+  const lifecycle = boundary.slice(boundary.indexOf('function Stop-VerifiedWorkBabbyLifecycle'));
   const lifecycleEnd = lifecycle.indexOf('\nfunction ', 1);
   const body = lifecycle.slice(0, lifecycleEnd > 0 ? lifecycleEnd : undefined);
   assert.ok(body.indexOf('Stop-VerifiedNativeLauncher') < body.indexOf('Get-VerifiedNodeProcessesForScript'), '原生启动器必须先于 Node 生命周期终止');
   assert.ok(body.indexOf('Wait-VerifiedFileUnlocked -Path $ExpectedNativeLauncher') > 0, '末尾等待启动器镜像解锁');
   assert.match(body, /stop 阶段结束后 watchdog\/daemon 再次启动，拒绝进入 backup/);
-
   const apply = readSource('apply-update.ps1');
   assert.match(apply, /Stop-WatchdogAndPort[\s\S]{0,260}-ExpectedNativeLauncher \(Resolve-ExpectedNativeLauncher/);
   assert.match(apply, /Write-ApplyMaintenanceLock/);
@@ -237,20 +252,17 @@ test('进程边界 Go JS PS 三侧接线完整且维护锁在重启前释放', (
   const catchIndex = apply.indexOf('} catch {', restartIndex);
   const firstRollback = apply.indexOf('Set-ApplyStage \'rollback\'', catchIndex);
   assert.ok(!calls.some((index) => index > catchIndex && index < firstRollback), '回滚替换目录期间必须保持维护锁');
-
   const mainGo = readSource('windows-native/main.go');
   assert.match(mainGo, /exitMaintenanceLock\s+=\s+21/);
   const mainBody = mainGo.slice(mainGo.indexOf('func main() {'));
   assert.ok(mainBody.indexOf('helperMain(appDir, profile)') < mainBody.indexOf('if maintenanceLockActive(profile)'), 'helper 分支必须豁免维护锁');
   assert.match(mainGo, /if code == exitMaintenanceLock \{\s*\/\/ 更新安装期间 JS 启动链主动退出/);
   assert.match(readSource('windows-native/window.go'), /if maintenanceLockActive\(standaloneWindowProfile\)/);
-
   for (const name of ['win-launcher.js', 'watchdog.js', 'daemon.js']) {
     assert.match(readSource(name), /require\('\.\/update-maintenance-lock\.js'\)/, name + ' 未接入维护锁');
   }
   assert.match(readSource('profiles.js'), /'update-maintenance-lock\.js'/);
 });
-
 test('死 PID 维护锁在恢复计划与备份存在时可接管，半写锁保持 fail-closed', (t) => {
   const now = Date.now();
   const plan = { state: 'applying', attemptId: 'attempt-7', targetVersion: '5.2.0.25' };
@@ -277,7 +289,6 @@ test('死 PID 维护锁在恢复计划与备份存在时可接管，半写锁保
   assert.equal(lock.canRecoverMaintenanceLock({ ...base, lock: { unreadable: true, active: true, mtimeMs: now } }), false, '半写不可读锁 fail-closed');
   assert.equal(lock.canRecoverMaintenanceLock({ ...base, lock: { unreadable: false, active: true, lock: null } }), false, '不可解析锁 fail-closed');
   assert.equal(lock.canRecoverMaintenanceLock({ ...base, lock: { attemptId: 'attempt-7', pid: 999999 } }), false, '缺少时间字段不接管');
-
   // 半写锁文件通过 readMaintenanceLock 读出后同样不可接管。
   const dir = tempDir(t);
   const file = lock.maintenanceLockPath(dir);
@@ -286,7 +297,6 @@ test('死 PID 维护锁在恢复计划与备份存在时可接管，半写锁保
   const halfWritten = lock.readMaintenanceLock(dir);
   assert.equal(lock.canRecoverMaintenanceLock({ ...base, lock: halfWritten, lockFile: true }), false);
 });
-
 test('启动判定覆盖死锁接管、未改动继续启动、能力门控与回执终态', (t) => {
   const dir = tempDir(t);
   const dataDir = path.join(dir, 'data');
@@ -300,31 +310,26 @@ test('启动判定覆盖死锁接管、未改动继续启动、能力门控与�
     attemptId: 'attempt-9', pid: 999999, stage: 'copy', profile: 'workbuddy-cn',
     createdAt: new Date(now - 1000).toISOString(), deadlineAt: new Date(now + 600000).toISOString(),
   };
-
   assert.equal(lock.evaluateMaintenanceStartup({ dataDir, appDir, now, pidAlive: false }).action, 'start');
   writeLock(deadLock);
   writePlan({ state: 'armed', attemptId: 'attempt-9' });
   let decision = lock.evaluateMaintenanceStartup({ dataDir, appDir, now, pidAlive: false });
   assert.equal(decision.action, 'start', '死 PID 加非活跃计划不阻塞启动');
   assert.equal(decision.releaseLock, true);
-
   writePlan({ state: 'applying', attemptId: 'attempt-9' });
   decision = lock.evaluateMaintenanceStartup({ dataDir, appDir, now, pidAlive: false });
   assert.equal(decision.action, 'start', 'applying 但无备份且未产生 ATTEMPT 视为未改动');
   assert.equal(decision.reason, 'unmodified-no-backup');
-
   fs.mkdirSync(path.join(appDir, '.old-delta'));
   fs.writeFileSync(path.join(appDir, 'scripts', 'apply-update.ps1'), "$RecoverOnly\n", 'utf8');
   decision = lock.evaluateMaintenanceStartup({ dataDir, appDir, now, pidAlive: false });
   assert.equal(decision.action, 'manual', '旧脚本无能力标记只提示手动恢复');
   assert.equal(decision.reason, 'recover-only-unsupported');
-
   fs.writeFileSync(path.join(appDir, 'scripts', 'apply-update.ps1'),
     "param($RecoverOnly)\n$WbsApplyCapabilities = 'deltaPatch,recoverOnly,forceCleanup'\n", 'utf8');
   decision = lock.evaluateMaintenanceStartup({ dataDir, appDir, now, pidAlive: false });
   assert.equal(decision.action, 'recover');
   assert.equal(decision.attemptId, 'attempt-9');
-
   fs.writeFileSync(lock.applyLogPath(dataDir),
     '[apply] 2026-12-30T00:00:00Z ATTEMPT {"attemptId":"attempt-9","status":"installing"}\n', 'utf8');
   assert.equal(lock.evaluateMaintenanceStartup({ dataDir, appDir, now, pidAlive: false }).action, 'recover');
@@ -334,13 +339,11 @@ test('启动判定覆盖死锁接管、未改动继续启动、能力门控与�
   decision = lock.evaluateMaintenanceStartup({ dataDir, appDir, now, pidAlive: false });
   assert.equal(decision.action, 'start', 'FINAL restored 后不再重复恢复');
   assert.equal(decision.reason, 'receipt-terminal-success');
-
   fs.appendFileSync(lock.applyLogPath(dataDir),
     '[apply] 2026-12-30T00:00:04Z FINAL {"attemptId":"attempt-9","kind":"final","outcome":"manualRequired"}\n', 'utf8');
   decision = lock.evaluateMaintenanceStartup({ dataDir, appDir, now, pidAlive: false });
   assert.equal(decision.action, 'manual', '最后一条 FINAL manualRequired 为准');
 });
-
 test('回执解析按 attemptId 取最后一条并识别 done 与旧脚本 error', () => {
   const text = [
     '[apply] ATTEMPT {"attemptId":"a1","status":"installing"}',
@@ -362,7 +365,6 @@ test('回执解析按 attemptId 取最后一条并识别 done 与旧脚本 error
   assert.equal(lock.applyScriptSupportsRecoverOnly("$WbsApplyCapabilities = 'deltaPatch'\n$RecoverOnly"), false);
   assert.equal(lock.applyScriptSupportsRecoverOnly('param($RuntimePatch)'), false);
 });
-
 test('5.14.2 官方 stub-heal 辅助进程不阻塞启动与更新停止，回滚先校验备份', () => {
   const helper = extractPsFunction(readSource('windows-process-boundary.ps1'), 'Test-OfficialStubHelperCommandLine');
   const psScript = helper + String.raw`
@@ -380,7 +382,6 @@ if (-not (Test-OfficialStubHelperCommandLine -CommandLine $otherCjs)) { Write-Ou
   assert.match(psResult, /heal=helper/);
   assert.match(psResult, /main=host/);
   assert.match(psResult, /cjs=host/, '任意 .cjs 参数不当作官方 stub-heal 辅助进程');
-
   const launcher = readSource('win-launcher.js');
   const start = launcher.indexOf('function isPrewarmProcess(process) {');
   const end = launcher.indexOf('\nfunction workBuddyProcessEnumeration', start);
@@ -391,7 +392,6 @@ if (-not (Test-OfficialStubHelperCommandLine -CommandLine $otherCjs)) { Write-Ou
   assert.equal(sandbox.isHelper({ CommandLine: '"E:\\WorkBuddy\\WorkBuddy.exe" --wb-activation-tray-host' }), true);
   assert.equal(sandbox.isHelper({ CommandLine: '"E:\\WorkBuddy\\WorkBuddy.exe"' }), false);
   assert.equal(sandbox.isHelper({ CommandLine: '"E:\\WorkBuddy\\WorkBuddy.exe" C:\\tmp\\other-task.cjs' }), false);
-
   const rollback = readSource('apply-update.ps1').slice(readSource('apply-update.ps1').indexOf('function Rollback-App'));
   const backupCheck = rollback.indexOf('if (-not (Test-Path -LiteralPath $oldDaemon -PathType Leaf))');
   const deleteNew = rollback.indexOf('Remove-Item -LiteralPath $TargetDir -Recurse -Force');

@@ -10,17 +10,17 @@ const crypto = require('crypto');
 const { PACKAGE_NAMES, packageNameFor, assetPrefixFor } = require('./profiles.js');
 
 // 发布资产前缀白名单（大小写不敏感、整段匹配）：
-//   - 现行统一命名：assetPrefix（WorkDaddy-CN / WorkDaddy-AI / CodeDaddy-CN / CodeDaddy-AI）
-//   - 5.2.0.16 之前的历史命名：旧资产前缀（WorkDaddy / WorkDaddy-AI / CodeDaddy-CN /
-//     CodeDaddy）与 5.2.0.7–5.2.0.15 的小写包名（workdaddy / workdaddyai / codedaddycn /
-//     codedaddy，含 WorkDaddyAI / CodeDaddyCN 大小写变体）。
-// 新客户端因此既能更新到统一命名的新版本，也能选中历史 Release 里的旧名资产；
+//   - 现行统一命名：assetPrefix（WorkBabby-CN / WorkBabby-AI / CodeBabby-CN / CodeBabby-AI）
+//   - 5.2.0.25 及更早版本的历史命名：旧资产前缀（WorkDaddy-CN / WorkDaddy-AI / CodeDaddy-CN /
+//     CodeDaddy-AI 以及更早的 WorkDaddy / CodeDaddy）与 5.2.0.7–5.2.0.15 的小写包名
+//     （workdaddy / workdaddyai / codedaddycn / codedaddy，含 WorkDaddyAI / CodeDaddyCN 大小写变体）。
+// 新客户端因此既能更新到改名后的新版本，也能选中历史 Release 里的旧名资产；
 // 发布端只产出一套统一命名的文件，不再生成别名副本。
 const HISTORICAL_RELEASE_PREFIXES = {
-  'workbuddy-cn': ['WorkDaddy'],
-  'workbuddy-ai': ['workdaddyai'],
-  'codebuddy-cn': ['codedaddycn'],
-  'codebuddy-intl': ['CodeDaddy'],
+  'workbuddy-cn': ['WorkDaddy-CN', 'WorkDaddy'],
+  'workbuddy-ai': ['WorkDaddy-AI', 'workdaddyai'],
+  'codebuddy-cn': ['CodeDaddy-CN', 'codedaddycn'],
+  'codebuddy-intl': ['CodeDaddy-AI', 'CodeDaddy'],
 };
 
 function releaseAssetPrefixesFor(profileId) {
@@ -38,13 +38,13 @@ function releaseAssetPrefixesFor(profileId) {
 }
 
 // Linux 安装包命名与 Windows/macOS 不同：<资产前缀>_<版本>_<架构>.deb。
-// 必须按产品精确匹配，避免 WorkDaddy-CN 抢到 WorkDaddy-AI 的包；历史 Release 的
-// 旧前缀（WorkDaddy / WorkDaddyAI / CodeDaddyCN / CodeDaddy）继续识别。
+// 必须按产品精确匹配，避免 WorkBabby-CN 抢到 WorkBabby-AI 的包；历史 Release 的
+// 旧前缀（WorkDaddy / WorkDaddyAI / CodeDaddyCN / CodeDaddy 与统一后缀旧名）继续识别。
 const LINUX_DEB_PREFIXES = {
-  'workbuddy-cn': ['WorkDaddy-CN', 'WorkDaddy'],
-  'workbuddy-ai': ['WorkDaddy-AI', 'WorkDaddyAI'],
-  'codebuddy-cn': ['CodeDaddy-CN', 'CodeDaddyCN'],
-  'codebuddy-intl': ['CodeDaddy-AI', 'CodeDaddy'],
+  'workbuddy-cn': ['WorkBabby-CN', 'WorkDaddy-CN', 'WorkDaddy'],
+  'workbuddy-ai': ['WorkBabby-AI', 'WorkDaddy-AI', 'WorkDaddyAI'],
+  'codebuddy-cn': ['CodeBabby-CN', 'CodeDaddy-CN', 'CodeDaddyCN'],
+  'codebuddy-intl': ['CodeBabby-AI', 'CodeDaddy-AI', 'CodeDaddy'],
 };
 
 function linuxDebPrefixesFor(profileId) {
@@ -428,7 +428,7 @@ function buildPowerShellDownloadScript(options) {
     '  $resp = $null',
     '  $req = [Net.HttpWebRequest]::Create($url)',
     "  $req.Method = 'GET'",
-    `  $req.UserAgent = ${quotePowerShell(opts.userAgent || 'WorkDaddy')}`,
+    `  $req.UserAgent = ${quotePowerShell(opts.userAgent || 'WorkBabby')}`,
     "  $req.Accept = 'application/octet-stream'",
     '  $req.Timeout = 30000',
     '  $req.ReadWriteTimeout = 90000',
@@ -582,7 +582,7 @@ function buildPowerShellGetScript(options) {
     `$url = ${quotePowerShell(opts.url)}`,
     '  $req = [Net.HttpWebRequest]::Create($url)',
     "  $req.Method = 'GET'",
-    `  $req.UserAgent = ${quotePowerShell(opts.userAgent || 'WorkDaddy')}`,
+    `  $req.UserAgent = ${quotePowerShell(opts.userAgent || 'WorkBabby')}`,
     "  $req.Accept = 'application/vnd.github+json'",
     `  $req.Timeout = ${timeoutMs}`,
     `  $req.ReadWriteTimeout = ${timeoutMs}`,

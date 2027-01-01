@@ -187,6 +187,7 @@ test('成功判定只认 plan.succeeded 或 installVerified，pid 变化与回�
   const ctx = createSandbox();
   const activePlan = planOf({ revision: 3, state: 'applying', targetVersion: '6.0.0', targetBuildId: 'b2', attemptId: 'att1' });
   assert.equal(ctx.sandbox.updateStatusSucceeded(baseStatus({ version: '6.0.0', latest: '6.0.0', hasUpdate: false, plan: planOf({ state: 'succeeded', targetVersion: '6.0.0', targetBuildId: 'b2' }) }), planOf({ state: 'succeeded' })), true);
+  assert.equal(ctx.sandbox.updateStatusSucceeded(baseStatus({ version: '6.0.0', latest: '6.1.0', hasUpdate: true, plan: planOf({ state: 'succeeded', targetVersion: '6.0.0', targetBuildId: 'b2' }) }), planOf({ state: 'succeeded', targetVersion: '6.0.0', targetBuildId: 'b2' })), false, '旧 succeeded 计划不能吞掉下一次新版本提示');
   assert.equal(ctx.sandbox.updateStatusSucceeded(baseStatus({ version: '6.0.0', latest: '6.0.0', hasUpdate: false, plan: activePlan,
     installVerified: { version: '6.0.0', targetVersion: '6.0.0', buildId: 'b2', at: '2026-12-30T00:00:00Z' } }), activePlan), true, 'installVerified 匹配目标版本与 buildId 才成功');
   const rollback = baseStatus({ version: '5.2.0.24', latest: '6.0.0', plan: activePlan, installVerified: { version: '5.2.0.24', targetVersion: '6.0.0', buildId: 'b1' } });
