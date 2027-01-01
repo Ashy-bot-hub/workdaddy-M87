@@ -125,7 +125,7 @@ function collectText(value, out, state, depth) {
   }
 }
 
-// 单个 .json 文件（CodeDaddy 旧历史树的 index.json / messages/*.json）是一整份
+// 单个 .json 文件（CodeBabby 旧历史树的 index.json / messages/*.json）是一整份
 // JSON 文档，不是 JSONL；整份解析失败时退回逐行解析，避免一处格式差异丢正文。
 async function readJsonDocument(file, chunks, state) {
   let text;
@@ -167,7 +167,7 @@ function createSessionSearch(options = {}) {
   const dataRoot = options.dataRoot ? path.resolve(String(options.dataRoot)) : '';
   const listSessions = typeof options.listSessions === 'function' ? options.listSessions : null;
   // 可选的正文定位注入：默认实现只认 <dataRoot>/projects/<项目>/<id>.jsonl。
-  // 宿主把正文放在别处（CodeDaddy 的 per-account 历史树）时由 daemon 注入解析器，
+  // 宿主把正文放在别处（CodeBabby 的 per-account 历史树）时由 daemon 注入解析器，
   // 产品差异不进本文件。不传时行为与之前逐字一致。
   //   resolveTranscriptDirs()          -> 目录列表（替换默认的 projects 目录）
   //   resolveTranscriptFiles(sessionId)-> 额外候选正文文件（与默认结果合并）
@@ -540,9 +540,33 @@ function createSessionSearch(options = {}) {
 
     let session = sessionCache.get(sessionId) || null;
     let sessionsLoaded = false;
+    // 批次索引由调用方一次性读取会话列表快照传入，批次内所有会话共用同一份快照，
+    // 不再每个会话都全表 loadSessions 一次；单会话调用仍保持原有刷新语义。
+    if (Array.isArray(indexOptions.sessions)) {
+      if (indexOptions.sessionsOwned !== true) {
+        cacheSessions(indexOptions.sessions);
+        totalSessions = indexOptions.sessions.length;
+        if (invalidated()) return { indexed: false, reason: 'invalidated' };
+      }
+      sessionsLoaded = true;
+      session = sessionCache.get(sessionId) || null;
+      if (!indexOptions.force && removedIds.has(sessionId)) {
+        // 批次快照可能早于删除操作：命中墓碑时必须重新读取实时会话列表确认，
+        // 不能凭旧快照把已删除的会话复活并清掉墓碑。
+        const liveSessions = await loadSessions();
+        if (invalidated()) return { indexed: false, reason: 'invalidated' };
+        if (!liveSessions) return { indexed: false, reason: 'list-unavailable' };
+        cacheSessions(liveSessions);
+        totalSessions = liveSessions.length;
+        session = sessionCache.get(sessionId) || null;
+        if (!session) return { indexed: false, reason: 'removed' };
+        removedIds.delete(sessionId);
+      }
+      if (!session) return { indexed: false, reason: 'missing-session' };
+    }
     // 遇到墓碑先确认会话是否真实存在：会话恢复后必须清除墓碑并正常索引，
     // 不能因为旧墓碑一直跳过它。
-    if (!indexOptions.force && removedIds.has(sessionId)) {
+    if (!Array.isArray(indexOptions.sessions) && !indexOptions.force && removedIds.has(sessionId)) {
       const sessions = await loadSessions();
       if (invalidated()) return { indexed: false, reason: 'invalidated' };
       if (!sessions) return { indexed: false, reason: 'list-unavailable' };
@@ -555,7 +579,7 @@ function createSessionSearch(options = {}) {
     }
     // 标题、账号归属、工作区都可能在没有改动消息文件的情况下变化。
     // 增量索引必须重新读取会话元数据，否则会一直使用首次缓存里的旧标题/旧账号。
-    if (!session || (indexOptions.refreshMetadata !== false && !sessionsLoaded)) {
+    if (!Array.isArray(indexOptions.sessions) && (!session || (indexOptions.refreshMetadata !== false && !sessionsLoaded))) {
       const sessions = await loadSessions();
       if (invalidated()) return { indexed: false, reason: 'invalidated' };
       if (!sessions) return { indexed: false, reason: 'list-unavailable' };
@@ -619,6 +643,10 @@ function createSessionSearch(options = {}) {
     // 读文件期间可能刚发生删除或索引失效；写入前再检查一次，避免把旧正文写回。
     if (invalidated()) return { indexed: false, reason: 'invalidated' };
     if (!indexOptions.force && removedIds.has(sessionId)) return { indexed: false, reason: 'removed' };
+    // FTS 事务是同步写：前后各让出一次事件循环，避免长批次索引把实时搜索/HTTP 请求卡住。
+    await new Promise((resolve) => setImmediate(resolve));
+    if (invalidated()) return { indexed: false, reason: 'invalidated' };
+    if (!indexOptions.force && removedIds.has(sessionId)) return { indexed: false, reason: 'removed' };
     const ok = writeDoc({
       id: sessionId,
       uid: meta.uid,
@@ -630,7 +658,78 @@ function createSessionSearch(options = {}) {
       sourceSize,
       body: body || '',
     });
+    await new Promise((resolve) => setImmediate(resolve));
     return ok ? { indexed: true, reason: 'indexed' } : { indexed: false, reason: 'write-failed' };
+  }
+
+  // 批次索引（定时脏会话批量刷入）：只读取一次会话列表快照和项目目录，
+  // 批次内会话共享元数据；逐条仍各自检查失效/墓碑并在写入间让出事件循环。
+  async function indexSessionsNow(sessionIds, indexOptions = {}) {
+    const ids = (Array.isArray(sessionIds) ? sessionIds : [sessionIds])
+      .map((id) => String(id == null ? '' : id));
+    const results = [];
+    const serial = Number.isInteger(indexOptions.invalidationSerial)
+      ? indexOptions.invalidationSerial
+      : invalidationSerial;
+    const invalidated = () => closed || serial !== invalidationSerial;
+    await initialize();
+    if (!db) return ids.map(() => ({ indexed: false, reason: 'unavailable' }));
+    const validIds = [];
+    const invalidReasons = new Map();
+    for (const id of ids) {
+      if (!validSessionId(id)) invalidReasons.set(id, 'invalid-id');
+      else if (!validIds.includes(id)) validIds.push(id);
+    }
+    if (!validIds.length) {
+      return ids.map((id) => ({ indexed: false, reason: invalidReasons.get(id) || 'invalid-id' }));
+    }
+    if (!ensureIndexCleared()) {
+      return ids.map(() => ({ indexed: false, reason: 'clear-failed' }));
+    }
+    let sessions = null;
+    if (indexOptions.sessions === undefined) {
+      sessions = await loadSessions();
+      if (invalidated()) return ids.map(() => ({ indexed: false, reason: 'invalidated' }));
+      if (!sessions) return ids.map(() => ({ indexed: false, reason: 'list-unavailable' }));
+    } else if (Array.isArray(indexOptions.sessions)) {
+      sessions = indexOptions.sessions;
+    }
+    if (Array.isArray(sessions)) {
+      cacheSessions(sessions);
+      totalSessions = sessions.length;
+    }
+    if (invalidated()) return ids.map(() => ({ indexed: false, reason: 'invalidated' }));
+    let projectDirs = indexOptions.projectDirs;
+    if (!projectDirs) {
+      projectDirs = await projectDirectories();
+      if (invalidated()) return ids.map(() => ({ indexed: false, reason: 'invalidated' }));
+    }
+    const sharedOptions = {
+      ...indexOptions,
+      ...(Array.isArray(sessions) ? { sessions, sessionsOwned: true } : {}),
+      projectDirs,
+      invalidationSerial: serial,
+    };
+    const indexedMap = new Map();
+    for (let i = 0; i < validIds.length; i++) {
+      if (invalidated()) break;
+      const id = validIds[i];
+      try {
+        indexedMap.set(id, await indexSessionNow(id, sharedOptions));
+      } catch (error) {
+        fail('批次索引会话失败', error);
+        indexedMap.set(id, { indexed: false, reason: 'error' });
+      }
+      if ((i + 1) % INDEX_BATCH_SIZE === 0) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+    for (const id of ids) {
+      if (indexedMap.has(id)) results.push(indexedMap.get(id));
+      else if (invalidReasons.has(id)) results.push({ indexed: false, reason: invalidReasons.get(id) });
+      else results.push({ indexed: false, reason: invalidated() ? 'invalidated' : 'skipped' });
+    }
+    return results;
   }
 
   function start() {
@@ -887,13 +986,50 @@ function createSessionSearch(options = {}) {
     return build;
   }
 
+  // 同一拍到期的脏会话合并成一批：只查一次会话列表并共享元数据快照。
+  const dirtyQueue = new Set();
+  let dirtyFlushHandle = null;
+  function enqueueDirtySession(sessionId) {
+    if (closed || !validSessionId(sessionId)) return;
+    dirtyQueue.add(sessionId);
+    if (dirtyFlushHandle) return;
+    dirtyFlushHandle = setImmediate(() => {
+      dirtyFlushHandle = null;
+      const ids = Array.from(dirtyQueue);
+      dirtyQueue.clear();
+      if (!ids.length || closed) return;
+      indexSessionsNow(ids)
+        .then((results) => {
+          if (!Array.isArray(results)) return;
+          results.forEach((result, index) => {
+            if (result && result.reason === 'error') fail('延迟索引失败', new Error(ids[index] || 'unknown'));
+          });
+        })
+        .catch((error) => fail('延迟索引失败', error));
+    });
+    if (typeof dirtyFlushHandle.unref === 'function') dirtyFlushHandle.unref();
+  }
+  function dropDirtySession(sessionId) {
+    dirtyQueue.delete(sessionId);
+    if (!dirtyQueue.size && dirtyFlushHandle) {
+      try { clearImmediate(dirtyFlushHandle); } catch (_) {}
+      dirtyFlushHandle = null;
+    }
+  }
+  function clearDirtyQueue() {
+    dirtyQueue.clear();
+    if (dirtyFlushHandle) {
+      try { clearImmediate(dirtyFlushHandle); } catch (_) {}
+      dirtyFlushHandle = null;
+    }
+  }
   function scheduleSession(sessionId) {
     if (!validSessionId(sessionId) || closed) return false;
     const previous = pendingTimers.get(sessionId);
     if (previous) clearTimeout(previous);
     const timer = setTimeout(() => {
       pendingTimers.delete(sessionId);
-      indexSessionNow(sessionId).catch((error) => fail('延迟索引失败', error));
+      enqueueDirtySession(sessionId);
     }, DEBOUNCE_MS);
     if (typeof timer.unref === 'function') timer.unref();
     pendingTimers.set(sessionId, timer);
@@ -909,6 +1045,7 @@ function createSessionSearch(options = {}) {
   function removeSession(sessionId) {
     const pending = pendingTimers.get(sessionId);
     if (pending) { clearTimeout(pending); pendingTimers.delete(sessionId); }
+    dropDirtySession(sessionId);
     removedIds.add(sessionId);
     if (!db) return false;
     try {
@@ -1004,6 +1141,7 @@ function createSessionSearch(options = {}) {
     if (!closed && initialized && state !== 'degraded') state = 'ready';
     for (const timer of pendingTimers.values()) { try { clearTimeout(timer); } catch (_) {} }
     pendingTimers.clear();
+    clearDirtyQueue();
     removedIds.clear();
     if (!db) return false;
     if (!clearIndexDocs()) return false;
@@ -1140,6 +1278,7 @@ function createSessionSearch(options = {}) {
       try { clearTimeout(timer); } catch (_) {}
     }
     pendingTimers.clear();
+    clearDirtyQueue();
     sessionCache.clear();
     if (db) {
       try { db.close(); } catch (_) {}
@@ -1160,6 +1299,7 @@ function createSessionSearch(options = {}) {
     adoptOwner,
     invalidate,
     indexSessionNow,
+    indexSessionsNow,
     search,
     status,
     close,

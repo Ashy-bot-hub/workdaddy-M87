@@ -206,7 +206,7 @@ function validClientDataNode(node) {
 }
 
 // 按目录 mtime 复用未变化子树的统计结果，只深入发生变化的目录，
-// 刷新时不再对十几万个文件逐个 stat，同时保留 WorkDaddy 与 CodeDaddy 各自的多个根目录。
+// 刷新时不再对十几万个文件逐个 stat，同时保留 WorkBabby 与 CodeBabby 各自的多个根目录。
 async function scanClientDirectory(dir, dirStat, cachedNode, kind, isRoot, limit, state) {
   let entries;
   try { entries = await limit(() => fs.promises.readdir(dir, { withFileTypes: true })); }
@@ -802,6 +802,8 @@ function createStorageUsageService(options = {}) {
   function persistUsageCache() {
     writeUsageCache(dataDir, profile, states, previews);
   }
+  // 服务生命周期内复用已解析的客户端数据缓存，避免每次刷新都同步重读并解析大 JSON。
+  const clientDataCacheMemory = { roots: null };
   const scanners = {
     clientTemp: async () => {
       try {
@@ -846,10 +848,13 @@ function createStorageUsageService(options = {}) {
     },
     backups: async () => inspectBackupsDetailed(layout, { now: now() }),
     clientData: async () => {
-      const roots = readClientDataCache(dataDir, profile);
-      const cache = { roots: roots || {} };
+      if (!clientDataCacheMemory.roots) {
+        clientDataCacheMemory.roots = readClientDataCache(dataDir, profile) || {};
+      }
+      const cache = { roots: clientDataCacheMemory.roots };
       const data = await inspectClientData(layout, { cache });
       writeClientDataCache(dataDir, profile, cache.roots);
+      clientDataCacheMemory.roots = cache.roots;
       return { data, preview: null };
     },
     setupBackup: async () => {
@@ -941,6 +946,8 @@ function createStorageUsageService(options = {}) {
     if (key === 'logs' || key === 'backups' || key === 'setupBackup') view.lastResult = cleanupState[key] || null;
     return view;
   }
+  let warmActive = false;
+  let warmChain = null;
   return {
     layout,
     getClientTemp({ refresh = false } = {}) {
@@ -1048,7 +1055,20 @@ function createStorageUsageService(options = {}) {
       });
     },
     warm() {
-      for (const key of categoryKeys) ensure(key, {});
+      if (warmActive) return;
+      const staleKeys = categoryKeys.filter((key) => {
+        const state = states[key];
+        return !state.data || Date.now() - state.updatedAt > OVERVIEW_STALE_MS;
+      });
+      if (!staleKeys.length) return;
+      warmActive = true;
+      // 逐个分类串行预热，避免首屏后同时并发多棵目录扫描把磁盘 IO 打满。
+      warmChain = staleKeys.reduce((chain, key) => chain.then(() => startScan(key)), Promise.resolve())
+        .catch(() => {})
+        .then(() => {
+          warmActive = false;
+          warmChain = null;
+        });
     },
     refresh(key) {
       if (key && states[key]) return startScan(key);

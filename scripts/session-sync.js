@@ -12,6 +12,13 @@ const { WINDOWS_TRANSIENT_CODES } = require('./atomic-file-write.js');
 const { buildTranscriptFileIndex } = require('./transcript-file-index.js');
 const identityKeys = new Set(['sessionId', 'conversationId', 'ownerConversationId', 'session_id', 'conversation_id']);
 const SKIP_LOCAL_DIR = /^workspace\/sessions\/[^/]+\/(?:modify_backup|\.modify_backup_meta)$/;
+// 会话体积扫描的目录级缓存：键为绝对目录路径，校验目录 mtime/ctime/size 指纹，
+// 并在短 TTL 后重新遍历；含会话日志（.jsonl/.log）的叶子目录会被原地追加，永不缓存。
+// 写入/删除/改名会立刻改变目录指纹，下一次扫描必然重新统计，不会返回过期目录列表。
+const SIZE_DIR_CACHE_TTL_MS = 15000;
+const SIZE_DIR_CACHE_LIMIT = 20000;
+const SIZE_DIR_CACHE = new Map();
+function clearSessionSizeDirectoryCache() { SIZE_DIR_CACHE.clear(); }
 const SYNC_BACKUP_DIR = /^sync-[A-Za-z0-9_-]+$/;
 const DEFAULT_SYNC_BACKUP_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const RUNTIME_IDENTITY_REPAIR = Symbol('runtime-identity-repair');
@@ -31,7 +38,7 @@ let hashWorkerSeq = 0;
 const hashWorkerPool = [];
 
 function hashWorkerLimit() {
-  const raw = Number.parseInt(process.env.WORKDADDY_HASH_WORKERS, 10);
+  const raw = Number.parseInt(process.env.WORKBABBY_HASH_WORKERS, 10);
   if (!Number.isFinite(raw)) return 1;
   return Math.min(2, Math.max(1, raw));
 }
@@ -226,15 +233,70 @@ async function readSessionSizes(root, ids) {
     })());
     return sharedStats.get(relative);
   }
+  // 目录内并行 lstat：大附件目录（数百个文件）串行遍历会让单次列表刷新卡 200ms+。
+  // 所有路径仍逐个 lstat（拒绝符号链接、读取实时大小），只改变遍历顺序。
+  const VISIT_CONCURRENCY = 8;
+  async function visitChildren(dir, relative, names) {
+    let next = 0;
+    let hasDirectory = false;
+    const worker = async () => {
+      // 每个 worker 只累加到本地变量，最后合并：`total += await ...` 会在 await
+      // 恢复时用旧值覆盖其它 worker 的增量。
+      let subtotal = 0;
+      while (next < names.length) {
+        const name = names[next++];
+        const childRelative = relative + '/' + name;
+        if (SKIP_LOCAL_DIR.test(childRelative)) continue;
+        const child = path.join(dir, name);
+        const info = await stat(child);
+        if (!info) continue;
+        if (info.isFile()) { subtotal += info.size; continue; }
+        if (!info.isDirectory()) throw Error('unsupported file');
+        hasDirectory = true;
+        subtotal += await visitWithInfo(child, childRelative, info);
+      }
+      return subtotal;
+    };
+    const count = Math.min(VISIT_CONCURRENCY, names.length);
+    const totals = await Promise.all(Array.from({ length: count }, worker));
+    return { total: totals.reduce((sum, value) => sum + value, 0), hasDirectory };
+  }
+  async function visitWithInfo(file, relative, info) {
+    if (!info) return 0;
+    if (info.isFile()) return info.size;
+    if (!info.isDirectory()) throw Error('unsupported file');
+    const now = Date.now();
+    const signature = info.mtimeMs + ':' + info.ctimeMs + ':' + info.size;
+    const cached = SIZE_DIR_CACHE.get(file);
+    if (cached && cached.signature === signature && now - cached.at < SIZE_DIR_CACHE_TTL_MS) return cached.total;
+    let names = [];
+    try { names = await fs.promises.readdir(file); }
+    catch (error) { if (error && error.code === 'ENOENT') return 0; throw error; }
+    const { total, hasDirectory } = await visitChildren(file, relative, names);
+    // 含子目录的节点不缓存整棵子树：子目录内新增/删除文件只改变子目录 mtime，
+    // 父目录 mtime 不变，缓存父级会漏掉变化。叶子目录（只含文件）按指纹+短 TTL 缓存，
+    // 附件目录里绝大多数文件都落在叶子目录，避免每次列表刷新逐文件 lstat。
+    // 会话日志（.jsonl / .log）会被宿主原地追加，文件增长不改变目录 mtime/size，
+    // 这类叶子目录不缓存，保证活动会话体积始终读取实时大小。
+    const hasGrowingFile = names.some((name) => /\.(jsonl|log)$/i.test(String(name)));
+    if (!hasDirectory && !hasGrowingFile) {
+      if (SIZE_DIR_CACHE.size >= SIZE_DIR_CACHE_LIMIT) {
+        for (const [key, entry] of SIZE_DIR_CACHE) {
+          if (now - entry.at >= SIZE_DIR_CACHE_TTL_MS) SIZE_DIR_CACHE.delete(key);
+        }
+        if (SIZE_DIR_CACHE.size >= SIZE_DIR_CACHE_LIMIT) SIZE_DIR_CACHE.clear();
+      }
+      SIZE_DIR_CACHE.set(file, { signature, total, at: now });
+    } else {
+      SIZE_DIR_CACHE.delete(file);
+    }
+    return total;
+  }
   async function visit(file, relative) {
     if (SKIP_LOCAL_DIR.test(relative)) return 0;
     const info = await stat(file);
     if (!info) return 0;
-    if (info.isFile()) return info.size;
-    if (!info.isDirectory()) throw Error('unsupported file');
-    let total = 0;
-    for (const entry of await fs.promises.readdir(file)) total += await visit(path.join(file, entry), relative + '/' + entry);
-    return total;
+    return visitWithInfo(file, relative, info);
   }
   let transcriptIndex;
   try { transcriptIndex = await buildTranscriptFileIndex(root); }
@@ -1531,7 +1593,7 @@ async function repairRuntimeIdentity(snapshot, options) {
 }
 
 module.exports = {
-  readSessionSizes, readSnapshot, readSnapshotAsync, readSessionFingerprintAsync, readSessionQuickFingerprintAsync, compareSnapshots, selectTargetSnapshot,
+  readSessionSizes, clearSessionSizeDirectoryCache, readSnapshot, readSnapshotAsync, readSessionFingerprintAsync, readSessionQuickFingerprintAsync, compareSnapshots, selectTargetSnapshot,
   applySnapshot, applySnapshotAsync, repairRuntimeIdentity, pruneSyncBackups, planSyncBackupCleanup, recoverSyncBackups, inspectSyncBackups,
   hashWorkerTimeoutMs, hashWorkerLimit,
 };

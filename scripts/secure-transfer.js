@@ -23,6 +23,12 @@ const EXPORT_COMPRESSION = 'gzip';
 // 信封上写 protected:false，导入端据此自动识别，不必让用户猜密码或空着提交。
 // 兼容旧版（v2 JSON）也能带这个标记，旧客户端本身不认它，所以旧版导出仍要求密码。
 const PUBLIC_EXPORT_PASSWORD = 'workdaddy:public-export:v1';
+// 导出报文品牌标识固定在旧名 WorkDaddy：旧版本客户端与旧导出文件必须继续互通。
+const EXPORT_ENVELOPE_BRAND = 'WorkDaddy';
+const EXPORT_READ_BRANDS = new Set(['WorkDaddy', 'WorkBabby']);
+function exportTypeMatches(value, kind) {
+  return value === 'WorkDaddy-' + kind || value === 'WorkBabby-' + kind;
+}
 
 function requiredPassword(value) {
   const password = typeof value === 'string' ? value : '';
@@ -99,7 +105,7 @@ function passwordlessAllowedForKind(kind) {
 
 function createEncryptedExport(kind, payload, password, createdAt, options) {
   const normalizedKind = normalizeExportKind(kind);
-  if (!payload || typeof payload !== 'object' || payload.exportType !== 'WorkDaddy-' + normalizedKind) {
+  if (!payload || typeof payload !== 'object' || !exportTypeMatches(payload.exportType, normalizedKind)) {
     throw new Error('导出数据类型不匹配');
   }
   const passwordless = !!(options && options.passwordless);
@@ -109,7 +115,7 @@ function createEncryptedExport(kind, payload, password, createdAt, options) {
   const compressed = zlib.gzipSync(Buffer.from(JSON.stringify(payload), 'utf8'));
   const encrypted = encryptBinary(compressed, password, { passwordless });
   return JSON.stringify({
-    wbsExport: 'WorkDaddy',
+    wbsExport: EXPORT_ENVELOPE_BRAND,
     version: EXPORT_VERSION,
     exportType: normalizedKind,
     createdAt: createdAt || new Date().toISOString(),
@@ -127,14 +133,14 @@ function createEncryptedExport(kind, payload, password, createdAt, options) {
 // 旧客户端不认 protected 标记，永不接受无密码导出。
 function createLegacyEncryptedExport(kind, payload, password, createdAt, options) {
   const normalizedKind = normalizeExportKind(kind);
-  if (!payload || typeof payload !== 'object' || payload.exportType !== 'WorkDaddy-' + normalizedKind) {
+  if (!payload || typeof payload !== 'object' || !exportTypeMatches(payload.exportType, normalizedKind)) {
     throw new Error('导出数据类型不匹配');
   }
   if (options && options.passwordless) throw new Error('旧版兼容导出不允许无密码');
   const passwordless = false;
   const encrypted = encryptExport(JSON.stringify(payload), password, { passwordless });
   return JSON.stringify({
-    wbsExport: 'WorkDaddy',
+    wbsExport: EXPORT_ENVELOPE_BRAND,
     version: 2,
     exportType: normalizedKind,
     createdAt: createdAt || new Date().toISOString(),
@@ -149,7 +155,7 @@ function openEncryptedExport(content, expectedKind, password, profileId, options
   let envelope;
   try { envelope = JSON.parse(String(content || '')); }
   catch (_) { throw new Error('文件不是有效的导出 JSON'); }
-  if (!envelope || envelope.wbsExport !== 'WorkDaddy' || ![2, EXPORT_VERSION].includes(Number(envelope.version))) {
+  if (!envelope || !EXPORT_READ_BRANDS.has(envelope.wbsExport) || ![2, EXPORT_VERSION].includes(Number(envelope.version))) {
     throw new Error('不是有效的 ' + currentAppName(profileId) + ' 加密导出文件');
   }
   if (envelope.exportType && envelope.exportType !== normalizedKind) throw new Error('导出文件类型不匹配');
@@ -176,7 +182,7 @@ function openEncryptedExport(content, expectedKind, password, profileId, options
     if (/密码|损坏|salt/.test(String(error && error.message))) throw error;
     throw new Error('导出数据无法解析或已损坏');
   }
-  if (!payload || payload.exportType !== 'WorkDaddy-' + normalizedKind) throw new Error('导出文件类型不匹配');
+  if (!payload || !exportTypeMatches(payload.exportType, normalizedKind)) throw new Error('导出文件类型不匹配');
   return payload;
 }
 

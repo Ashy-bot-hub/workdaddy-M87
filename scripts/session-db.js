@@ -618,7 +618,7 @@ function createSessionDb(options = {}) {
   const sqliteModule = options.disableNodeSqlite
     ? null
     : (Object.prototype.hasOwnProperty.call(options, 'nodeSqlite') ? options.nodeSqlite : loadNodeSqlite());
-  const sqliteCommand = options.sqliteCommand || process.env.WORKDADDY_SQLITE3 || 'sqlite3';
+  const sqliteCommand = options.sqliteCommand || process.env.WORKBABBY_SQLITE3 || 'sqlite3';
   // CLI 执行的唯一入口：默认走 runCli，测试可注入假 CLI，避免依赖本机是否装了 sqlite3。
   const runCommand = typeof options.cliRunner === 'function' ? options.cliRunner : runCli;
   const readRetryDelays = Array.isArray(options.readRetryDelaysMs) ? options.readRetryDelaysMs : READ_RETRY_DELAYS_MS;
@@ -629,12 +629,19 @@ function createSessionDb(options = {}) {
     : options.cacheReadConnections === true;
 
   if (sqliteModule && typeof sqliteModule.DatabaseSync === 'function') {
-    return {
+    const api = {
       backend: 'node:sqlite',
-      async all(sql, params = []) {
-        const values = normalizeParameters(sql, params);
-        const collect = (conn) => conn.prepare(sql).all(...values)
-          .map((row) => Object.fromEntries(Object.entries(row)));
+      async allMany(queries) {
+        if (!Array.isArray(queries)) throw new TypeError('sqlite 查询列表必须是数组');
+        if (!queries.length) return [];
+        const prepared = queries.map((item) => ({
+          sql: String(item && item.sql || ''),
+          values: normalizeParameters(item && item.sql, item && item.params || []),
+        }));
+        // 同一条只读连接上顺序执行多条查询：一次打开即可完成多条读取，
+        // 每条查询仍是独立隐式读事务，不会把连接留在未结束的快照里。
+        const collect = (conn) => prepared.map(({ sql, values }) => conn.prepare(sql).all(...values)
+          .map((row) => Object.fromEntries(Object.entries(row))));
         // 同步等待总预算：整次查询的累计阻塞时间不能超过 READ_RETRY_BUDGET_MS。
         const startedAt = Date.now();
         for (let attempt = 0; ; attempt += 1) {
@@ -643,7 +650,7 @@ function createSessionDb(options = {}) {
           let failure = null;
           try {
             if (!cacheReadConnections) {
-              // 不复用的库：每次查询单独开一个只读连接，读完立刻关闭，
+              // 不复用的库：本次读取单独开一个只读连接，读完立刻关闭，
               // 不把用户的一次性库文件长期锁在进程里。
               const conn = new sqliteModule.DatabaseSync(dbPath, { readOnly: true });
               try {
@@ -683,6 +690,10 @@ function createSessionDb(options = {}) {
           }
           await wait(delay);
         }
+      },
+      async all(sql, params = []) {
+        const results = await api.allMany([{ sql, params }]);
+        return results[0] || [];
       },
       async run(sql, params = []) {
         const dbPath = resolveDbPath();
@@ -727,10 +738,19 @@ function createSessionDb(options = {}) {
         }
       },
     };
+    // 解构调用（const { all } = db）同样可用：方法内部引用闭包 api 而不是 this。
+    for (const name of ['allMany', 'all', 'run', 'transaction']) api[name] = api[name].bind(api);
+    return api;
   }
 
-  return {
+  const cliApi = {
     backend: 'sqlite3-cli',
+    async allMany(queries) {
+      if (!Array.isArray(queries)) throw new TypeError('sqlite 查询列表必须是数组');
+      const results = [];
+      for (const item of queries) results.push(await cliApi.all(item && item.sql, item && item.params || []));
+      return results;
+    },
     async all(sql, params = []) {
       const compiled = bindCliSql(sql, params);
       const startedAt = Date.now();
@@ -791,6 +811,8 @@ function createSessionDb(options = {}) {
       return preparedStatements.map(() => ({ changes: null, lastInsertRowid: null }));
     },
   };
+  for (const name of ['allMany', 'all', 'run', 'transaction']) cliApi[name] = cliApi[name].bind(cliApi);
+  return cliApi;
 }
 
 module.exports = {

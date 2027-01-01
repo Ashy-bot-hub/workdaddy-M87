@@ -20,7 +20,7 @@ const {
 } = require('../shared-session-pool.js');
 
 function temporaryRoot(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-data-integrity-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-data-integrity-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -295,6 +295,16 @@ test('无密码信封只允许会话导出，账号与快捷短语仍强制密�
   }, 'pw-123456');
   assert.throws(() => secureTransfer.openEncryptedExport(locked, 'accounts', '', 'workbuddy-cn'), /密码不能为空/);
   assert.equal(secureTransfer.openEncryptedExport(locked, 'accounts', 'pw-123456', 'workbuddy-cn').accounts.length, 1);
+  assert.equal(JSON.parse(locked).wbsExport, 'WorkDaddy', '导出端固定写旧协议信封标识');
+  const legacyEnvelope = JSON.parse(locked);
+  legacyEnvelope.wbsExport = 'WorkBabby';
+  assert.equal(secureTransfer.openEncryptedExport(JSON.stringify(legacyEnvelope), 'accounts', 'pw-123456', 'workbuddy-cn').accounts.length, 1,
+    '读取端继续兼容改名过渡期写出的 WorkBabby 信封');
+  const transitional = secureTransfer.createEncryptedExport('accounts', {
+    exportType: 'WorkBabby-accounts', accounts: [],
+  }, 'pw-123456');
+  assert.equal(secureTransfer.openEncryptedExport(transitional, 'accounts', 'pw-123456', 'workbuddy-cn').accounts.length, 0,
+    '读取端继续兼容 WorkBabby 前缀的 exportType');
 
   const sessions = { exportType: 'WorkDaddy-sessions', sessions: [] };
   const text = secureTransfer.createEncryptedExport('sessions', sessions, '', undefined, { passwordless: true });
