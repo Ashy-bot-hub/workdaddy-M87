@@ -1,5 +1,5 @@
 /**
- * WorkDaddy 官方 CodeBuddy CLI 插件（Mods）。
+ * WorkBabby 官方 CodeBuddy CLI 插件（Mods）。
  *
  * 在 `codebuddy` 交互界面中原生提供以下斜杠命令（全部走 command.run，不触发模型请求）：
  *   /check [条件]  一键签到全部账号（或指定账号），输出账号/手机号/签到/积分/今日消耗/限流列表
@@ -7,7 +7,7 @@
  *                  `/switch <序号>` 再回车切换；带条件（序号/手机号/昵称/uid）可直接提交切换
  *   /limits        各账号限流模型与解除时间
  *   /history [天数] 近 7 / 30 / 90 天积分消耗趋势（默认 7 天）
- *   /wdd           查看 WorkDaddy 插件命令用法与简要说明（本地文本，不触发模型请求）
+ *   /wdd           查看 WorkBabby 插件命令用法与简要说明（本地文本，不触发模型请求）
  *
  * 命令展示：全部命令在 session.start 通过 $.command.register 注册到官方斜杠命令表，
  * 输入 / 时的补全列表与 /help 的 commands 标签页都会显示名称和 description（官方面板
@@ -25,7 +25,7 @@
  *
  * 约束：hooks 模块运行在受限沙箱中，不能 import 任何 Node 内建模块，也没有 process/Buffer。
  * 所有文件与子进程操作都通过 host API（$）完成；真正的签到/切号由
- * scripts/codebuddy-cli-bridge.js 复用 WorkDaddy 后台服务完成。
+ * scripts/codebuddy-cli-bridge.js 复用 WorkBabby 后台服务完成。
  */
 
 const PLUGIN_VERSION = '1.3.6';
@@ -38,7 +38,7 @@ const AUTO_CHECKIN_DELAY_MS = 4000;
 const PLUGIN_UPDATE_DELAY_MS = 6000;
 const PLUGIN_UPDATE_TIMEOUT_MS = 30000;
 const PLUGIN_UPDATE_INTERVAL_MS = 24 * 3600 * 1000;
-// 输入框下方常驻的一行命令速查（官方状态行会带插件名前缀，这里不重复写 WorkDaddy）。
+// 输入框下方常驻的一行命令速查（官方状态行会带插件名前缀，这里不重复写 WorkBabby）。
 const COMMAND_HINT = '/check 签到 · /switch 切号 · /limits 限流 · /history 积分';
 
 // 选择列表缓存（本次会话内有效）：避免每次键入 /switch 都拉起桥接进程。
@@ -109,14 +109,14 @@ async function bridgeCandidates($, root, cfg) {
   if (root) add(root + '/../codebuddy-cli-bridge.js');
   const localAppData = await envValue($, 'LOCALAPPDATA');
   if (localAppData) {
-    for (const dirName of ['WorkDaddy', 'WorkDaddy AI', 'WorkDaddyAI', 'CodeDaddy CN', 'CodeDaddyCN', 'CodeDaddy', 'WorkBuddy Code CN', 'WorkBuddy Code']) {
+    for (const dirName of ['WorkBabby', 'WorkBabby AI', 'WorkBabbyAI', 'CodeBabby', 'CodeBabbyAI', 'CodeBabby AI', 'CodeBabby CN', 'CodeBabbyCN', 'WorkBuddy Code CN', 'WorkBuddy Code']) {
       add(localAppData + '/Programs/' + dirName + '/scripts/codebuddy-cli-bridge.js');
     }
   }
-  for (const appName of ['WorkDaddy', 'WorkDaddy AI', 'CodeDaddy CN', 'CodeDaddy', 'WorkBuddy Code CN', 'WorkBuddy Code']) {
+  for (const appName of ['WorkBabby', 'WorkBabby AI', 'CodeBabby', 'CodeBabby AI', 'CodeBabby CN', 'WorkBuddy Code CN', 'WorkBuddy Code']) {
     add('/Applications/' + appName + '.app/Contents/Resources/scripts/codebuddy-cli-bridge.js');
   }
-  for (const dirName of ['workdaddy', 'workdaddy-ai', 'codedaddy-cn', 'codedaddy', 'WorkDaddy', 'WorkDaddyAI', 'CodeDaddy-CN', 'CodeDaddy']) {
+  for (const dirName of ['workbabby', 'workbabby-ai', 'codebabby-cn', 'codebabby', 'WorkBabby', 'WorkBabbyAI', 'CodeBabby-CN', 'CodeBabby', 'CodeBabbyAI', 'CodeBabby AI']) {
     add('/opt/' + dirName + '/scripts/codebuddy-cli-bridge.js');
   }
   return list;
@@ -177,7 +177,7 @@ async function runBridge($, args, options) {
     if (await pathExists($, candidate)) { bridgePath = candidate; break; }
   }
   if (!bridgePath) {
-    return { ok: false, error: '未找到 WorkDaddy 桥接脚本 codebuddy-cli-bridge.js，请重新运行安装脚本 node scripts/codebuddy-cli-plugin-install.js' };
+    return { ok: false, error: '未找到 WorkBabby 桥接脚本 codebuddy-cli-bridge.js，请重新运行安装脚本 node scripts/codebuddy-cli-plugin-install.js' };
   }
   const argv = [bridgePath];
   if (info.cfg.dataDir) argv.push('--data-dir', String(info.cfg.dataDir));
@@ -199,14 +199,14 @@ async function runBridge($, args, options) {
     const stderr = firstLine(result && result.stderr);
     const exitCode = result && result.exitCode;
     if (exitCode === 0 && !firstLine(stdout)) {
-      lastError = 'WorkDaddy 桥接脚本没有返回结果';
+      lastError = 'WorkBabby 桥接脚本没有返回结果';
       continue;
     }
-    if (result && result.isStdoutTruncated) lastError = 'WorkDaddy 输出过长被截断';
+    if (result && result.isStdoutTruncated) lastError = 'WorkBabby 输出过长被截断';
     else lastError = stderr || ('桥接脚本退出码 ' + exitCode + (firstLine(stdout) ? '：' + firstLine(stdout) : ''));
     if (exitCode === 0) break;
   }
-  return { ok: false, error: lastError || '调用 WorkDaddy 后台失败' };
+  return { ok: false, error: lastError || '调用 WorkBabby 后台失败' };
 }
 
 function bridgeFailure(result, fallback) {
@@ -280,7 +280,7 @@ async function runAutoCheckinInner($) {
     if (!result || !result.ok) {
       const error = (result && result.error) || '签到失败';
       await writeAutoCheckinState($, { date: today, at: Date.now(), ok: false, source: 'auto', error: error });
-      try { $.ui.toast('WorkDaddy 自动签到失败：' + error); } catch (_) {}
+      try { $.ui.toast('WorkBabby 自动签到失败：' + error); } catch (_) {}
       return;
     }
     const summary = result.summary || {};
@@ -289,7 +289,7 @@ async function runAutoCheckinInner($) {
     if (Number(summary.failed || 0) > 0) parts.push('失败 ' + Number(summary.failed));
     if (Number(summary.expired || 0) > 0) parts.push('登录过期 ' + Number(summary.expired));
     if (Number(summary.inactive || 0) > 0) parts.push('未开放 ' + Number(summary.inactive));
-    try { $.ui.toast('WorkDaddy 今日自动签到：' + parts.join(' · ')); } catch (_) {}
+    try { $.ui.toast('WorkBabby 今日自动签到：' + parts.join(' · ')); } catch (_) {}
   } finally {
     autoCheckinRunning = false;
   }
@@ -334,7 +334,7 @@ async function runPluginUpdateInner($) {
     const next = { at: now, ok: ok, updated: updated, version: String((result && (result.toVersion || result.version)) || '') };
     try { await $.store.set('pluginUpdate', next); } catch (_) {}
     if (updated && result.toVersion) {
-      try { $.ui.toast('WorkDaddy 插件已自动更新到 ' + result.toVersion + '，重启 codebuddy 后生效'); } catch (_) {}
+      try { $.ui.toast('WorkBabby 插件已自动更新到 ' + result.toVersion + '，重启 codebuddy 后生效'); } catch (_) {}
     }
   } catch (_) {
     try { await $.store.set('pluginUpdate', { at: now, ok: false }); } catch (_) {}
@@ -475,7 +475,7 @@ async function runBridgeText($, argv, statusText, timeoutMs, fallback) {
 const EXTRA_COMMANDS = [
   {
     name: 'limits',
-    description: 'WorkDaddy：查看各账号限流模型、解除时间与剩余时间',
+    description: 'WorkBabby：查看各账号限流模型、解除时间与剩余时间',
     status: '正在读取限流状态',
     timeoutMs: LIST_TIMEOUT_MS,
     fallback: '读取限流状态失败',
@@ -483,7 +483,7 @@ const EXTRA_COMMANDS = [
   },
   {
     name: 'history',
-    description: 'WorkDaddy：查看近 7/30/90 天积分消耗趋势（默认 7 天）',
+    description: 'WorkBabby：查看近 7/30/90 天积分消耗趋势（默认 7 天）',
     argumentHint: '[7|30|90]',
     status: '正在统计积分消耗历史',
     timeoutMs: HISTORY_TIMEOUT_MS,
@@ -496,7 +496,7 @@ const EXTRA_COMMANDS = [
 ];
 
 const HELP_TEXT = [
-  '## WorkDaddy 插件命令',
+  '## WorkBabby 插件命令',
   '',
   '- `/check [账号]`：一键签到全部账号（可带序号 / 手机号 / 昵称条件），查看积分、今日消耗与限流',
   '- `/switch [序号|手机号|昵称]`：切换账号；不带参数时列出账号、积分与限流状态，输入 `/switch` 后可用上下键选择账号',
@@ -504,7 +504,7 @@ const HELP_TEXT = [
   '- `/history [7|30|90]`：查看近 7 / 30 / 90 天积分消耗趋势（默认 7 天）',
   '- `/wdd`：查看本说明',
   '',
-  '说明：每天首次打开会话会自动签到一次（可用 WDD_AUTO_CHECKIN=0 关闭）。输入 `/` 打开命令补全列表；`/help` 的 commands 标签页列出包含 WorkDaddy 在内的全部命令与说明；`?` 显示官方快捷键说明。',
+  '说明：每天首次打开会话会自动签到一次（可用 WDD_AUTO_CHECKIN=0 关闭）。输入 `/` 打开命令补全列表；`/help` 的 commands 标签页列出包含 WorkBabby 在内的全部命令与说明；`?` 显示官方快捷键说明。',
 ].join('\n');
 
 // 全部注册到官方斜杠命令表的命令：/ 补全与 /help 的 commands 标签页都会显示名称和 description。
@@ -512,12 +512,12 @@ const HELP_TEXT = [
 const COMMAND_SPECS = [
   {
     name: 'check',
-    description: 'WorkDaddy：一键签到全部账号，查看积分、今日消耗与限流（可带账号条件）',
+    description: 'WorkBabby：一键签到全部账号，查看积分、今日消耗与限流（可带账号条件）',
     argumentHint: '[账号]',
   },
   {
     name: 'switch',
-    description: 'WorkDaddy：切换账号（不带参数时列出账号、积分与限流状态）',
+    description: 'WorkBabby：切换账号（不带参数时列出账号、积分与限流状态）',
     argumentHint: '[序号|手机号|昵称]',
   },
 ].concat(
@@ -526,7 +526,7 @@ const COMMAND_SPECS = [
     if (command.argumentHint) spec.argumentHint = command.argumentHint;
     return spec;
   }),
-  [{ name: 'wdd', description: 'WorkDaddy：查看插件命令用法与简要说明' }]
+  [{ name: 'wdd', description: 'WorkBabby：查看插件命令用法与简要说明' }]
 );
 
 /**
@@ -545,7 +545,7 @@ async function registerPluginCommands($) {
   }
   if (state.failed.length) {
     const detail = state.failed.map(function (item) { return '/' + item.name + ' ' + item.error; }).join('；');
-    await readTranscript($, 'WorkDaddy 命令注册失败：' + detail);
+    await readTranscript($, 'WorkBabby 命令注册失败：' + detail);
   }
   try { await $.store.set('commandRegistration', state); } catch (_) {}
   return state;
@@ -597,7 +597,7 @@ export function register(on) {
       const text = await handleCheck($, args);
       return { text: text };
     } catch (error) {
-      return { text: 'WorkDaddy 签到失败: ' + ((error && error.message) || String(error)) };
+      return { text: 'WorkBabby 签到失败: ' + ((error && error.message) || String(error)) };
     }
   });
 
@@ -607,7 +607,7 @@ export function register(on) {
       const text = await handleSwitch($, args);
       return { text: text };
     } catch (error) {
-      return { text: 'WorkDaddy 切换账号失败: ' + ((error && error.message) || String(error)) };
+      return { text: 'WorkBabby 切换账号失败: ' + ((error && error.message) || String(error)) };
     }
   });
 
@@ -650,7 +650,7 @@ export function register(on) {
       try {
         output = await handleSwitchForLog($, switchMatch.query);
       } catch (error) {
-        output = 'WorkDaddy 切换账号失败: ' + ((error && error.message) || String(error));
+        output = 'WorkBabby 切换账号失败: ' + ((error && error.message) || String(error));
       }
       await readTranscript($, output);
       return { drop: '' };
@@ -662,12 +662,12 @@ export function register(on) {
       try {
         output = stripMarkdown(await handleCheck($, checkMatch.query));
       } catch (error) {
-        output = 'WorkDaddy 签到失败: ' + ((error && error.message) || String(error));
+        output = 'WorkBabby 签到失败: ' + ((error && error.message) || String(error));
       }
       await readTranscript($, output);
       return { drop: '' };
     }
-    // 兜底：command.register 未能注册 /wdd 时，仍可输入 /wdd 查看 WorkDaddy 命令说明。
+    // 兜底：command.register 未能注册 /wdd 时，仍可输入 /wdd 查看 WorkBabby 命令说明。
     if (/^\/wdd\s*$/i.test(text)) {
       await readTranscript($, stripMarkdown(HELP_TEXT));
       return { drop: '' };
