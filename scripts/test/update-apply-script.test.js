@@ -25,7 +25,7 @@ function extractPsFunction(source, name) {
 
 const psQuote = (value) => "'" + String(value).replace(/'/g, "''") + "'";
 
-function tempDir(t, prefix = 'workdaddy-apply-test-') {
+function tempDir(t, prefix = 'workbabby-apply-test-') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 }));
   return dir;
@@ -39,7 +39,7 @@ function writeFile(root, rel, content) {
 }
 
 function runPowerShellHarness(script, timeoutMs = 120000) {
-  const harnessDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-apply-ps-'));
+  const harnessDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-apply-ps-'));
   try {
     const psPath = path.join(harnessDir, 'run.ps1');
     const encodingPrefix = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\r\n";
@@ -56,7 +56,7 @@ function runPowerShellHarness(script, timeoutMs = 120000) {
 }
 
 function buildZipWithEntries(zipPath, items) {
-  const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-zip-stage-'));
+  const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-zip-stage-'));
   try {
     const payload = items.map((item, index) => {
       const filePath = path.join(stageDir, `entry-${index}.bin`);
@@ -186,7 +186,7 @@ test('宿主温和关闭 8 秒有界、归属校验隔离，原生启动器优�
   assert.match(recordsFn, /WorkBuddy-app/);
   assert.match(recordsFn, /Test-WorkBuddyProcessOwnedByInstall/);
   const ownedFn = extractPsFunction(boundary, 'Test-WorkBuddyProcessOwnedByInstall');
-  assert.match(ownedFn, /Get-WorkDaddyInstallRoot/);
+  assert.match(ownedFn, /Get-WorkBabbyInstallRoot/);
   assert.match(ownedFn, /Get-WorkBuddyExclusiveBinaryNames/);
   const nativeStop = extractPsFunction(boundary, 'Stop-VerifiedNativeLauncher');
   const closeIndex = nativeStop.indexOf('CloseMainWindow');
@@ -207,7 +207,7 @@ test('真实 PowerShell：安装根归属与 WorkBuddy-app.exe 实体进程隔�
   const root = tempDir(t);
   const cnRoot = path.join(root, 'WorkBuddyCN');
   const aiRoot = path.join(root, 'WorkBuddyAI');
-  const appDir = path.join(root, 'WorkDaddy');
+  const appDir = path.join(root, 'WorkBabby');
   const bareRoot = path.join(root, 'BareHost');
   fs.mkdirSync(path.join(cnRoot, 'versions', '5.14.1'), { recursive: true });
   fs.mkdirSync(path.join(aiRoot, 'versions', '5.13.4'), { recursive: true });
@@ -221,7 +221,7 @@ test('真实 PowerShell：安装根归属与 WorkBuddy-app.exe 实体进程隔�
   const script = [
     "$ErrorActionPreference = 'Stop'",
     extractPsFunction(boundary, 'Get-WorkBuddyExclusiveBinaryNames'),
-    extractPsFunction(boundary, 'Get-WorkDaddyInstallRoot'),
+    extractPsFunction(boundary, 'Get-WorkBabbyInstallRoot'),
     extractPsFunction(boundary, 'Test-WorkBuddyProcessOwnedByInstall'),
     `$cnExe = ${exe(cnRoot, 'versions/5.14.1/WorkBuddy-app.exe')}`,
     `$aiExe = ${exe(aiRoot, 'versions/5.13.4/WorkBuddy-app.exe')}`,
@@ -235,7 +235,7 @@ test('真实 PowerShell：安装根归属与 WorkBuddy-app.exe 实体进程隔�
     "$r.aiByCn = Test-WorkBuddyProcessOwnedByInstall -Process ([pscustomobject]@{ ExecutablePath = $aiExe }) -AppDir $appDir -Profile 'workbuddy-cn'",
     "$r.underAppDir = Test-WorkBuddyProcessOwnedByInstall -Process ([pscustomobject]@{ ExecutablePath = $appExe }) -AppDir $appDir -Profile 'codebuddy-cn'",
     "$r.bareShared = Test-WorkBuddyProcessOwnedByInstall -Process ([pscustomobject]@{ ExecutablePath = $bareExe }) -AppDir $appDir -Profile 'workbuddy-cn'",
-    '$r.installRoot = Get-WorkDaddyInstallRoot -BinaryPath $cnExe',
+    '$r.installRoot = Get-WorkBabbyInstallRoot -BinaryPath $cnExe',
     "Write-Output ('OWN_RESULT=' + ($r | ConvertTo-Json -Compress))",
   ].join('\r\n');
   const line = runPowerShellHarness(script).split(/\r?\n/).find((item) => item.startsWith('OWN_RESULT='));
@@ -276,7 +276,7 @@ test('真实 PowerShell：增量预检拒绝重复、越界、双向清单、sha
     ['undeclared', withManifest(manifest(), [{ name: 'scripts/extra.js', content: 'x' }])],
     ['missingDeclared', [mf(manifest({ files: [jsFiles[0], { path: 'scripts/missing.js', sha256: sha('x') }, { path: 'scripts/new.js', sha256: jsFiles[1].sha256 }] })), ...core]], // new.js present; missing.js absent
     ['shaMismatch', withManifest(manifest({ files: [jsFiles[0], { path: 'scripts/new.js', sha256: '0'.repeat(64) }] }))],
-    ['removedProtected', withManifest(manifest({ removed: ['scripts/win/workdaddy.iss'] }))],
+    ['removedProtected', withManifest(manifest({ removed: ['scripts/win/workbabby.iss'] }))],
     ['removedRuntime', withManifest(manifest({ removed: ['scripts/runtime/node/node.exe'] }))],
     ['tooManyEntries', withManifest(manifest()), 2, 0],
     ['tooLarge', withManifest(manifest()), 0, 10],
