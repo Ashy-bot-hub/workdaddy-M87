@@ -35,6 +35,18 @@ function classifyCheckinResult({ httpOk, code, message }) {
   return { ok, already, inactive, code: normalizedCode, message: text };
 }
 
+// 网络未就绪、超时、服务端 5xx/429 属于暂时性失败：短暂延迟后可重试，不能按确定性失败长时间冷却。
+// 凭据过期、活动未开启等其余失败不在此列。
+const TRANSIENT_CHECKIN_MESSAGE = /fetch failed|network|timed?\s*out|timeout|abort|ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EPIPE|socket|offline|网络|超时/i;
+function isTransientCheckinFailure(result) {
+  if (!result || result.ok || result.inactive === true) return false;
+  const status = Number(result.status);
+  if (Number.isFinite(status) && status >= 400) return status >= 500 || status === 408 || status === 429;
+  const code = Number(result.code);
+  if (Number.isFinite(code) && code === -1) return true;
+  return TRANSIENT_CHECKIN_MESSAGE.test(String(result.message || ''));
+}
+
 function tokenIssuerOrigin(accessToken) {
   try {
     const part = String(accessToken || '').split('.')[1];
@@ -94,4 +106,4 @@ function resolveCheckinIdentity(account = {}, knownIdentities = {}) {
   return uid;
 }
 
-module.exports = { classifyCheckinResult, tokenIssuerOrigin, checkinEndpointsForToken, resolveCheckinIdentity, ISSUER_HOST_MAP, INACTIVE_MESSAGE, ALREADY_MESSAGE };
+module.exports = { classifyCheckinResult, isTransientCheckinFailure, tokenIssuerOrigin, checkinEndpointsForToken, resolveCheckinIdentity, ISSUER_HOST_MAP, INACTIVE_MESSAGE, ALREADY_MESSAGE };

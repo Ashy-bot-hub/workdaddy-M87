@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { createSessionDb } = require('./session-db.js');
 const { classifyCheckinResult } = require('./checkin-result.js');
@@ -59,11 +60,52 @@ function validDate(value) {
   return text;
 }
 
+// 临时目录里的库多是一次性测试/导入库：Windows 上长期持有只读句柄会锁住文件，
+// 连临时目录都删不掉。默认只在长期存活的正式数据目录复用只读连接；临时路径
+// 退化为按次批量开关（同一次读取的多条查询仍复用同一条连接）。
+function isEphemeralDbPath(dbPath) {
+  try {
+    const dir = path.resolve(path.dirname(dbPath));
+    const roots = [os.tmpdir(), process.env.TEMP, process.env.TMP]
+      .filter(Boolean)
+      .map((item) => path.resolve(item));
+    const normalize = (value) => (process.platform === 'win32' ? value.toLowerCase() : value);
+    const target = normalize(dir);
+    return roots.some((root) => {
+      const base = normalize(root);
+      return target === base || target.startsWith(base + path.sep);
+    });
+  } catch (_) {
+    return false;
+  }
+}
+
 function createCreditUsageStore(options = {}) {
   const dbPath = path.resolve(String(options.dbPath || ''));
   const profileId = validIdentity(options.profileId, 'profile id');
-  const db = options.adapter || createSessionDb({ dbPath });
+  const cacheReadConnections = typeof options.cacheReadConnections === 'boolean'
+    ? options.cacheReadConnections
+    : !isEphemeralDbPath(dbPath);
+  const db = options.adapter || createSessionDb({
+    dbPath,
+    cacheReadConnections,
+    ...(options.nodeSqlite !== undefined ? { nodeSqlite: options.nodeSqlite } : {}),
+    ...(options.disableNodeSqlite === true ? { disableNodeSqlite: true } : {}),
+    ...(Array.isArray(options.readRetryDelaysMs) ? { readRetryDelaysMs: options.readRetryDelaysMs } : {}),
+  });
+  async function readMany(queries) {
+    if (typeof db.allMany === 'function') return db.allMany(queries);
+    const results = [];
+    for (const item of queries) results.push(await db.all(item.sql, item.params || []));
+    return results;
+  }
   let initPromise = null;
+  // 限流表过期行清理节流时间：读接口最多每分钟做一次维护写。
+  let rateLimitCleanupAt = 0;
+  // 请求级归属增量缓存：首次全量读取后只按 rowid 追新增行。
+  // 记录只增不删且 uid 是主键一部分（同一请求不会原地改归属），
+  // 因此增量结果与每次全表扫描等价；库文件被替换时按文件身份重置。
+  let requestOwnersCache = null;
 
   function initialize() {
     if (initPromise) return initPromise;
@@ -136,6 +178,39 @@ function createCreditUsageStore(options = {}) {
         CREATE INDEX IF NOT EXISTS idx_daily_checkin_uid_date
         ON daily_checkin_records (profile_id, uid, checkin_date)
       `);
+      // 每日收益账本：只记官方返回的发放金额，同一来源同一凭证幂等，金额只增不减。
+      await db.run(`
+        CREATE TABLE IF NOT EXISTS daily_reward_records (
+          profile_id TEXT NOT NULL,
+          uid TEXT NOT NULL,
+          reward_date TEXT NOT NULL,
+          source TEXT NOT NULL,
+          amount REAL NOT NULL,
+          ref TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (profile_id, uid, reward_date, source, ref)
+        )
+      `);
+      await db.run(`
+        CREATE INDEX IF NOT EXISTS idx_daily_reward_uid_date
+        ON daily_reward_records (profile_id, uid, reward_date)
+      `);
+      // 官方积分逐笔包出现记录：拉新等奖励没有发放时间，只能按包首次出现归到当天；
+      // last_total 记录该包已见过的最新总额，后续同包累加只记新增的差额。
+      await db.run(`
+        CREATE TABLE IF NOT EXISTS credit_grant_lots (
+          profile_id TEXT NOT NULL,
+          uid TEXT NOT NULL,
+          lot_key TEXT NOT NULL,
+          first_seen_at INTEGER NOT NULL,
+          last_total REAL NOT NULL DEFAULT 0,
+          PRIMARY KEY (profile_id, uid, lot_key)
+        )
+      `);
+      const grantLotColumns = await db.all('PRAGMA table_info(credit_grant_lots)');
+      if (!grantLotColumns.some((column) => String(column && column.name) === 'last_total')) {
+        await db.run('ALTER TABLE credit_grant_lots ADD COLUMN last_total REAL NOT NULL DEFAULT 0');
+      }
       await db.run(`
         CREATE TABLE IF NOT EXISTS model_rate_limit_records (
           profile_id TEXT NOT NULL,
@@ -295,13 +370,30 @@ function createCreditUsageStore(options = {}) {
     const usageDate = String(date || '');
     const dayRange = localDayRange(usageDate);
     const placeholders = accountUids.map(() => '?').join(',');
-    const rows = await db.all(
-      `SELECT uid, ROUND(SUM(credit), 2) AS used, COUNT(*) AS count
-       FROM credit_usage_records
-       WHERE profile_id = ? AND usage_date = ? AND uid IN (${placeholders})
-       GROUP BY uid`,
-      [profileId, usageDate, ...accountUids]
-    );
+    const [rows, syncedRows, modelRows] = await readMany([
+      {
+        sql: `SELECT uid, ROUND(SUM(credit), 2) AS used, COUNT(*) AS count
+              FROM credit_usage_records
+              WHERE profile_id = ? AND usage_date = ? AND uid IN (${placeholders})
+              GROUP BY uid`,
+        params: [profileId, usageDate, ...accountUids],
+      },
+      {
+        sql: `SELECT uid
+              FROM credit_usage_sync_state
+              WHERE profile_id = ? AND uid IN (${placeholders})
+                AND last_success_at >= ? AND last_success_at < ?`,
+        params: [profileId, ...accountUids, dayRange.start, dayRange.end],
+      },
+      // 按模型拆分当日消耗：账单原始 model 写法原样返回，展示层按模型目录归一取名称与官方图标。
+      {
+        sql: `SELECT uid, model, ROUND(SUM(credit), 2) AS used, COUNT(*) AS count
+              FROM credit_usage_records
+              WHERE profile_id = ? AND usage_date = ? AND uid IN (${placeholders}) AND model <> ''
+              GROUP BY uid, model ORDER BY uid ASC, used DESC`,
+        params: [profileId, usageDate, ...accountUids],
+      },
+    ]);
     const result = {};
     for (const row of rows) {
       const count = Number(row.count);
@@ -309,16 +401,18 @@ function createCreditUsageStore(options = {}) {
       if (!accountUids.includes(row.uid) || !Number.isFinite(used) || !Number.isSafeInteger(count) || count <= 0) continue;
       result[row.uid] = { date: usageDate, used, count, synced: true };
     }
-    const syncedRows = await db.all(
-      `SELECT uid
-       FROM credit_usage_sync_state
-       WHERE profile_id = ? AND uid IN (${placeholders})
-         AND last_success_at >= ? AND last_success_at < ?`,
-      [profileId, ...accountUids, dayRange.start, dayRange.end]
-    );
     for (const row of syncedRows) {
       if (!accountUids.includes(row.uid) || result[row.uid]) continue;
       result[row.uid] = { date: usageDate, used: 0, count: 0, synced: true };
+    }
+    for (const row of modelRows) {
+      const item = result[row.uid];
+      const used = Number(row.used);
+      const count = Number(row.count);
+      const model = String(row.model || '');
+      if (!item || !model || !Number.isFinite(used) || !Number.isSafeInteger(count) || count <= 0) continue;
+      if (!Array.isArray(item.models)) item.models = [];
+      item.models.push({ model, used, count });
     }
     return result;
   }
@@ -350,18 +444,22 @@ function createCreditUsageStore(options = {}) {
     const to = validDate(toDate);
     if (from > to) throw new Error('用量日期范围无效');
     const placeholders = accountUids.map(() => '?').join(',');
-    const rows = await db.all(
-      `SELECT uid, usage_date AS date, ROUND(SUM(credit), 2) AS used, COUNT(*) AS count
-       FROM credit_usage_records
-       WHERE profile_id = ? AND usage_date >= ? AND usage_date <= ? AND uid IN (${placeholders})
-       GROUP BY uid, usage_date ORDER BY usage_date ASC, uid ASC`,
-      [profileId, from, to, ...accountUids]
-    );
+    const [rows, coverage] = await readMany([
+      {
+        sql: `SELECT uid, usage_date AS date, ROUND(SUM(credit), 2) AS used, COUNT(*) AS count
+              FROM credit_usage_records
+              WHERE profile_id = ? AND usage_date >= ? AND usage_date <= ? AND uid IN (${placeholders})
+              GROUP BY uid, usage_date ORDER BY usage_date ASC, uid ASC`,
+        params: [profileId, from, to, ...accountUids],
+      },
+      {
+        sql: `SELECT uid, usage_date, synced_at FROM credit_history_days
+              WHERE profile_id = ? AND usage_date >= ? AND usage_date <= ? AND uid IN (${placeholders})`,
+        params: [profileId, from, to, ...accountUids],
+      },
+    ]);
     const result = new Map(rows.map(row => [row.uid + ':' + row.date,
       { uid: String(row.uid), date: String(row.date), used: Number(row.used) || 0, count: Number(row.count) || 0, cached: true, complete: false }]));
-    const coverage = await db.all(`SELECT uid, usage_date, synced_at FROM credit_history_days
-      WHERE profile_id = ? AND usage_date >= ? AND usage_date <= ? AND uid IN (${placeholders})`,
-      [profileId, from, to, ...accountUids]);
     for (const row of coverage) {
       const key = row.uid + ':' + row.usage_date;
       const item = result.get(key) || { uid: row.uid, date: row.usage_date, used: 0, count: 0, cached: true };
@@ -413,19 +511,69 @@ function createCreditUsageStore(options = {}) {
   // sessions.user_id 完全解耦：共享池切号会改写会话归属，却改不动这张表。
   // token 用量记录里有同一个 request_id，据此把每笔用量对回真实账号，
   // 不必依赖「会话当时属于谁」这类推断，也不会因为迁移留下未归属。
-  async function listRequestOwners() {
-    await initialize();
-    const rows = await db.all(
-      'SELECT request_id, uid FROM credit_usage_records WHERE profile_id = ?',
-      [profileId]
-    );
-    const owners = new Map();
+  function requestOwnerFileIdentity() {
+    try {
+      const stat = fs.statSync(dbPath);
+      // 部分 Windows/网络文件系统 inode 恒为 0：退回大小+修改时间组合，避免库文件被替换后
+      // 继续沿用旧增量缓存；inode 有效时仍按文件身份判断，写入新增行不触发全量重扫。
+      if (Number(stat.ino) > 0) return String(stat.dev) + ':' + String(stat.ino);
+      return String(stat.dev) + ':' + String(stat.size) + ':' + String(stat.mtimeMs);
+    } catch (_) {
+      return '';
+    }
+  }
+  function requestOwnerMapOf(rows, base) {
+    const owners = base ? new Map(base) : new Map();
+    let maxRowId = 0;
     for (const row of rows) {
+      const rowId = Number(row.row_id);
+      if (Number.isSafeInteger(rowId) && rowId > maxRowId) maxRowId = rowId;
       const id = String(row.request_id || '').trim();
       const uid = String(row.uid || '').trim();
       if (id && uid) owners.set(id, uid);
     }
-    return owners;
+    return { owners, maxRowId };
+  }
+  // 调用方（token 统计）需要全量请求归属来覆盖「全部」周期的历史用量，
+  // 不能按最近 7 天截断；这里改成按 rowid 增量追新：首次读全量，之后每次只读
+  // 新增行，等价于全表结果但不再每 60 秒扫一遍整张表。
+  // options.since / options.until 可按 request_time 窗口读取（给只要窗口归属的调用方）。
+  async function listRequestOwners(options = {}) {
+    await initialize();
+    const query = options && typeof options === 'object' ? options : {};
+    const since = Number.isFinite(Number(query.since)) ? Number(query.since) : null;
+    const until = Number.isFinite(Number(query.until)) ? Number(query.until) : null;
+    if (since !== null || until !== null) {
+      const clauses = ['profile_id = ?'];
+      const params = [profileId];
+      if (since !== null) { clauses.push('request_time >= ?'); params.push(since); }
+      if (until !== null) { clauses.push('request_time < ?'); params.push(until); }
+      const rows = await db.all(
+        `SELECT request_id, uid FROM credit_usage_records WHERE ${clauses.join(' AND ')} ORDER BY rowid`,
+        params
+      );
+      return requestOwnerMapOf(rows, null).owners;
+    }
+    const identity = requestOwnerFileIdentity();
+    const reused = requestOwnersCache && requestOwnersCache.identity === identity;
+    if (!reused || query.full === true) {
+      const rows = await db.all(
+        'SELECT rowid AS row_id, request_id, uid FROM credit_usage_records WHERE profile_id = ? ORDER BY rowid',
+        [profileId]
+      );
+      const built = requestOwnerMapOf(rows, null);
+      requestOwnersCache = { identity, lastRowId: built.maxRowId, owners: built.owners };
+      return new Map(built.owners);
+    }
+    const rows = await db.all(
+      'SELECT rowid AS row_id, request_id, uid FROM credit_usage_records WHERE profile_id = ? AND rowid > ? ORDER BY rowid',
+      [profileId, requestOwnersCache.lastRowId]
+    );
+    if (!rows.length) return new Map(requestOwnersCache.owners);
+    const merged = requestOwnerMapOf(rows, requestOwnersCache.owners);
+    const lastRowId = Math.max(requestOwnersCache.lastRowId, merged.maxRowId);
+    requestOwnersCache = { identity, lastRowId, owners: merged.owners };
+    return new Map(merged.owners);
   }
 
   // ---- 会话归属时间段 ----
@@ -760,28 +908,38 @@ function createCreditUsageStore(options = {}) {
     const timestamp = Number(now === undefined ? Date.now() : now);
     if (!Number.isSafeInteger(timestamp) || timestamp < 0) throw new Error('限流查询时间无效');
     const placeholders = accountUids.map(() => '?').join(',');
-    await db.run(
-      `DELETE FROM model_rate_limit_records
-       WHERE profile_id = ? AND uid IN (${placeholders})
-         AND ((reset_at IS NOT NULL AND reset_at <= ?)
-           OR (reset_at IS NULL AND observed_at <= ?)
-           -- 官方成功用量晚于观察时间 说明这个账号在这个模型上确实跑通过 
-           -- 这条 429 已不成立 切号错记 官方提前解封都走这里 
-           -- 免费额度是账号级记录 不能按某个模型的成功用量自愈 只认官方额度进度与解封时间
-           OR (model_rate_limit_records.scope <> 'free' AND EXISTS (SELECT 1 FROM credit_usage_records
-                       WHERE credit_usage_records.profile_id = model_rate_limit_records.profile_id
-                         AND credit_usage_records.uid = model_rate_limit_records.uid
-                         AND credit_usage_records.model = model_rate_limit_records.model_id
-                         AND credit_usage_records.request_time > model_rate_limit_records.observed_at)))`,
-      [profileId, ...accountUids, timestamp, timestamp - UNKNOWN_RESET_RATE_LIMIT_TTL_MS]
-    );
+    // 读路径不再每次请求都执行 DELETE：在 SELECT 里排除已过期与已被成功用量自愈的记录，
+    // 过期行清理降为最多每 60 秒一次的维护写，避免 GET /api/accounts 每次轮询都写库。
     const rows = await db.all(
       `SELECT uid, model_id, model_name, reset_at, observed_at, source, reason_code, scope
-       FROM model_rate_limit_records
-       WHERE profile_id = ? AND uid IN (${placeholders})
+       FROM model_rate_limit_records m
+       WHERE m.profile_id = ? AND m.uid IN (${placeholders})
+         AND NOT ((m.reset_at IS NOT NULL AND m.reset_at <= ?)
+           OR (m.reset_at IS NULL AND m.observed_at <= ?))
+         AND NOT (m.scope <> 'free' AND EXISTS (SELECT 1 FROM credit_usage_records c
+                     WHERE c.profile_id = m.profile_id AND c.uid = m.uid AND c.model = m.model_id
+                       AND c.request_time > m.observed_at))
        ORDER BY uid ASC, observed_at DESC, model_id ASC`,
-      [profileId, ...accountUids]
+      [profileId, ...accountUids, timestamp, timestamp - UNKNOWN_RESET_RATE_LIMIT_TTL_MS]
     );
+    const clock = Date.now();
+    if (clock - rateLimitCleanupAt >= 60 * 1000) {
+      try {
+        await db.run(
+          `DELETE FROM model_rate_limit_records
+           WHERE profile_id = ? AND uid IN (${placeholders})
+             AND ((reset_at IS NOT NULL AND reset_at <= ?)
+               OR (reset_at IS NULL AND observed_at <= ?)
+               OR (model_rate_limit_records.scope <> 'free' AND EXISTS (SELECT 1 FROM credit_usage_records
+                           WHERE credit_usage_records.profile_id = model_rate_limit_records.profile_id
+                             AND credit_usage_records.uid = model_rate_limit_records.uid
+                             AND credit_usage_records.model = model_rate_limit_records.model_id
+                             AND credit_usage_records.request_time > model_rate_limit_records.observed_at)))`,
+          [profileId, ...accountUids, timestamp, timestamp - UNKNOWN_RESET_RATE_LIMIT_TTL_MS]
+        );
+        rateLimitCleanupAt = clock;
+      } catch (_) { /* 清理失败不影响本次读取结果，下一拍继续尝试 */ }
+    }
     const result = {};
     for (const row of rows) {
       if (!accountUids.includes(row.uid)) continue;
@@ -1023,7 +1181,131 @@ function createCreditUsageStore(options = {}) {
     return result;
   }
 
+  const REWARD_SOURCES = new Set(['checkin', 'streak', 'referral', 'travel', 'lottery', 'other']);
+  async function addDailyReward(record) {
+    await initialize();
+    const value = record && typeof record === 'object' ? record : {};
+    const accountUid = validIdentity(value.uid, 'uid');
+    const date = validDate(value.date);
+    const source = String(value.source || '');
+    if (!REWARD_SOURCES.has(source)) throw new Error('收益来源无效');
+    const amount = Number(value.amount);
+    if (!Number.isFinite(amount) || amount <= 0) throw new Error('收益金额无效');
+    const ref = String(value.ref || '').slice(0, 120);
+    const createdAt = Number.isSafeInteger(Number(value.createdAt)) && Number(value.createdAt) > 0 ? Number(value.createdAt) : Date.now();
+    await db.run(
+      `INSERT INTO daily_reward_records (profile_id, uid, reward_date, source, amount, ref, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(profile_id, uid, reward_date, source, ref) DO UPDATE SET
+         amount = MAX(daily_reward_records.amount, excluded.amount),
+         created_at = MIN(daily_reward_records.created_at, excluded.created_at)`,
+      [profileId, accountUid, date, source, Number(amount.toFixed(2)), ref, createdAt]
+    );
+    return { uid: accountUid, date, source, amount: Number(amount.toFixed(2)), ref };
+  }
+
+  async function hasDailyReward(uid, date, source) {
+    await initialize();
+    const accountUid = validIdentity(uid, 'uid');
+    const rewardDate = validDate(date);
+    const rewardSource = String(source || '');
+    if (!REWARD_SOURCES.has(rewardSource)) return false;
+    const rows = await db.all(
+      `SELECT 1 AS hit FROM daily_reward_records
+       WHERE profile_id = ? AND uid = ? AND reward_date = ? AND source = ?
+       LIMIT 1`,
+      [profileId, accountUid, rewardDate, rewardSource]
+    );
+    return rows.length > 0;
+  }
+
+  async function listDailyRewards(uids, date) {
+    await initialize();
+    const accountUids = Array.from(new Set((Array.isArray(uids) ? uids : []).map((uid) => validIdentity(uid, 'uid'))));
+    const rewardDate = validDate(date);
+    if (!accountUids.length) return {};
+    const placeholders = accountUids.map(() => '?').join(',');
+    const rows = await db.all(
+      `SELECT uid, source, ROUND(SUM(amount), 2) AS amount, COUNT(*) AS count
+       FROM daily_reward_records
+       WHERE profile_id = ? AND reward_date = ? AND uid IN (${placeholders})
+       GROUP BY uid, source ORDER BY uid ASC, amount DESC`,
+      [profileId, rewardDate, ...accountUids]
+    );
+    const result = {};
+    for (const row of rows) {
+      const amount = Number(row.amount);
+      const source = String(row.source || '');
+      if (!REWARD_SOURCES.has(source) || !Number.isFinite(amount) || amount <= 0) continue;
+      if (!Array.isArray(result[row.uid])) result[row.uid] = [];
+      result[row.uid].push({ key: source, amount, count: Number(row.count) || 0 });
+    }
+    return result;
+  }
+
+  // 官方积分逐笔包追踪：首见只建基线；之后包总额（total）增长的部分按增量返回。
+  // 同一包被多笔发放累加时只记新增差额，之前已记账的金额不会被重复计入。
+  async function trackGrantLots(uid, lots, now = Date.now()) {
+    await initialize();
+    const accountUid = validIdentity(uid, 'uid');
+    const incoming = new Map();
+    for (const item of Array.isArray(lots) ? lots : []) {
+      const key = String(item && item.key || '').slice(0, 240);
+      const total = Number(item && item.total);
+      if (!key || !Number.isFinite(total) || total <= 0) continue;
+      incoming.set(key, Math.max(incoming.get(key) || 0, total));
+    }
+    const existing = await db.all(
+      `SELECT lot_key, last_total FROM credit_grant_lots WHERE profile_id = ? AND uid = ?`,
+      [profileId, accountUid]
+    );
+    const seen = new Map(existing.map((row) => [String(row.lot_key || ''), Number(row.last_total) || 0]));
+    if (!seen.size) {
+      const statements = [{ sql: 'INSERT OR IGNORE INTO credit_grant_lots (profile_id, uid, lot_key, first_seen_at, last_total) VALUES (?, ?, ?, ?, ?)', params: [profileId, accountUid, '__baseline__', now, 0] }];
+      for (const [key, total] of incoming) statements.push({ sql: 'INSERT OR IGNORE INTO credit_grant_lots (profile_id, uid, lot_key, first_seen_at, last_total) VALUES (?, ?, ?, ?, ?)', params: [profileId, accountUid, key, now, total] });
+      await db.transaction(statements);
+      return { baseline: true, deltas: [] };
+    }
+    const deltas = [];
+    const statements = [];
+    for (const [key, total] of incoming) {
+      const previous = seen.get(key) || 0;
+      const delta = Number((total - previous).toFixed(2));
+      if (!(delta > 0.004)) continue;
+      deltas.push({ key, amount: delta, total });
+      if (seen.has(key)) {
+        statements.push({ sql: 'UPDATE credit_grant_lots SET last_total = ?, first_seen_at = ? WHERE profile_id = ? AND uid = ? AND lot_key = ?', params: [total, now, profileId, accountUid, key] });
+      } else {
+        statements.push({ sql: 'INSERT OR IGNORE INTO credit_grant_lots (profile_id, uid, lot_key, first_seen_at, last_total) VALUES (?, ?, ?, ?, ?)', params: [profileId, accountUid, key, now, total] });
+      }
+    }
+    if (statements.length) {
+      await db.transaction(statements);
+      // 裁剪只清理「本次官方列表里已经不存在的旧包」：仍在 incoming 中的包即使较旧也必须保留，
+      // 否则删掉后下一次同步会被当作新包重新记一次完整增量（重复计奖励）。
+      // 读取全部键参与裁剪，避免原先 LIMIT 500 之外的旧行永远无法回收。
+      const rows = await db.all(`SELECT lot_key FROM credit_grant_lots WHERE profile_id = ? AND uid = ? ORDER BY first_seen_at DESC, lot_key ASC`, [profileId, accountUid]);
+      if (rows.length > 160) {
+        const incomingKeys = new Set(incoming.keys());
+        const keep = new Set(['__baseline__']);
+        let retained = 0;
+        for (const row of rows) {
+          const key = String(row && row.lot_key || '');
+          if (incomingKeys.has(key)) { keep.add(key); continue; }
+          if (retained < 150) { keep.add(key); retained += 1; }
+        }
+        const stale = rows.map((row) => String(row && row.lot_key || '')).filter((key) => !keep.has(key));
+        if (stale.length) await db.transaction(stale.map((key) => ({ sql: 'DELETE FROM credit_grant_lots WHERE profile_id = ? AND uid = ? AND lot_key = ?', params: [profileId, accountUid, key] })));
+      }
+    }
+    return { baseline: false, deltas };
+  }
+
   return {
+    addDailyReward,
+    hasDailyReward,
+    listDailyRewards,
+    trackGrantLots,
     dailyUsageForUid,
     earliestUsageDate,
     listDailyUsageRange,

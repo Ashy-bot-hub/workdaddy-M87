@@ -79,11 +79,16 @@ function cssRule(selector) {
 
 test('CSS 四列紧凑排列并保留行间描边', () => {
   const rowRule = cssRule('.wbs-credit-summary-row');
-  assert.match(rowRule, /grid-template-columns:46px 14px 56px minmax\(30px,1fr\)/);
-  assert.match(rowRule, /gap:6px/);
+  assert.match(rowRule, /grid-template-columns:38px 14px minmax\(56px,auto\) minmax\(0,1fr\)/);
+  assert.match(rowRule, /gap:4px/);
   assert.doesNotMatch(rowRule, /border-top/);
   assert.match(cssRule('.wbs-credit-summary-row>b'), /text-align:left/);
   assert.match(cssRule('.wbs-credit-summary-row+.wbs-credit-summary-row'), /border-top:1px solid var\(--wb-border-subtle\)/);
+  assert.match(cssRule('.wbs-credit-summary-chart'), /overflow-x:hidden;overflow-y:auto/, '图表只纵向滚动 不再出现横向滚动条');
+  const trackRule = cssRule('.wbs-credit-summary-track');
+  assert.match(trackRule, /gap:1px/);
+  assert.match(trackRule, /overflow:hidden/);
+  assert.match(cssRule('.wbs-credit-summary-track .wbs-credit-segment'), /min-width:2px/);
 });
 
 test('滚动条复用浮层通用配色常驻显色，不再依赖临时显色', () => {

@@ -34,7 +34,11 @@ function normalizeDailyProgress(tasks, travel, options = {}) {
   const manualTasks = [];
   const taskDetails = [];
   for (const task of list) {
-    const status = String(task.accept_status || 'not_accepted');
+    // 已拥有 Buddy 后官方仍可能把「领取一只 Buddy」留在 completed/进行中：按已领取处理，
+    // 不能让它一直显示待领取或未完成。
+    const claimedByBuddy = options.firstBuddyClaimed === true && String(task.task_code || '') === 'first_buddy';
+    const rawStatus = String(task.accept_status || 'not_accepted');
+    const status = claimedByBuddy ? 'claimed' : rawStatus;
     const progress = task.progress && typeof task.progress === 'object' ? task.progress : {};
     const current = Math.max(0, Number(progress.current) || 0);
     const target = Math.max(1, Number(progress.target) || 1);
@@ -94,7 +98,19 @@ function normalizeDailyProgress(tasks, travel, options = {}) {
     fetchedAt: Number(options.fetchedAt) || Date.now(),
     growth: { completed, total: list.length, ratio: ratio(completed, list.length), tasks: taskDetails.slice(0, 50) },
     rewards: { claimed: rewardClaimed, total: rewardTotal, pending: rewardPending, ratio: ratio(rewardClaimed, rewardTotal) },
-    cat: { state, progress: catProgress, arriveAt, dailyLimitReached, available, activeBuddy: options.activeBuddy === true, buddies, reward: travelReward },
+    cat: {
+      state,
+      progress: catProgress,
+      arriveAt,
+      dailyLimitReached,
+      available,
+      activeBuddy: options.activeBuddy === true,
+      buddies,
+      reward: travelReward,
+      // 新手任务「领取一只 Buddy」完成后还要同意领取协议并调用 buddy/first 才会真正发放 Buddy。
+      firstBuddyClaimable: options.firstBuddyClaimable === true,
+      agreementAgreed: options.agreementAgreed === true,
+    },
     actions: {
       gacha: {
         available: gacha !== null,
@@ -201,6 +217,60 @@ async function postGrowthJson(accessToken, endpoint, body, label, options = {}) 
 
 function claimFirstBuddy(accessToken, options = {}) {
   return postGrowthJson(accessToken, '/activity/growth/buddy/first', undefined, '解锁 Buddy', options);
+}
+
+async function fetchBuddyAgreement(accessToken, options = {}) {
+  const apiHost = String(options.apiHost || 'https://www.codebuddy.cn').replace(/\/+$/, '');
+  const fetchImpl = options.fetchImpl || globalThis.fetch;
+  const requestOptions = {
+    fetchImpl,
+    timeoutMs: Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : REQUEST_TIMEOUT_MS,
+  };
+  const data = await fetchJson(apiHost, accessToken, ['/activity/growth/buddy/agreement'], requestOptions);
+  return { agreed: data.agreed === true };
+}
+
+function signBuddyAgreement(accessToken, options = {}) {
+  return postGrowthJson(accessToken, '/activity/growth/buddy/agreement', { agree: true }, '同意 Buddy 领取协议', options);
+}
+
+// 官方领取流程：新手任务完成后先同意《首领 Buddy 奖励领取协议》，再调用 buddy/first 才会发放 Buddy。
+async function claimFirstBuddyFlow(accessToken, options = {}) {
+  const apiHost = String(options.apiHost || 'https://www.codebuddy.cn').replace(/\/+$/, '');
+  const fetchImpl = options.fetchImpl || globalThis.fetch;
+  if (!accessToken || typeof fetchImpl !== 'function') throw new Error('领取 Buddy 参数不完整');
+  const requestOptions = {
+    apiHost,
+    fetchImpl,
+    timeoutMs: Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : REQUEST_TIMEOUT_MS,
+  };
+  let agreed = false;
+  try {
+    agreed = (await fetchBuddyAgreement(accessToken, requestOptions)).agreed;
+  } catch (error) {
+    if (error && error.expired) throw error;
+  }
+  if (!agreed) await signBuddyAgreement(accessToken, requestOptions);
+  let data;
+  try {
+    data = await claimFirstBuddy(accessToken, requestOptions);
+  } catch (error) {
+    // 重复点击或另一路径已领取时按成功处理，由调用方刷新成长状态确认。
+    if (error && !error.expired && /已领取|已拥有|已经领取|已解锁|已存在|already/i.test(String(error.message || ''))) {
+      return { alreadyClaimed: true, agreed: true, buddy: null };
+    }
+    throw error;
+  }
+  const buddy = data && data.buddy && typeof data.buddy === 'object' ? data.buddy : null;
+  return {
+    alreadyClaimed: false,
+    agreed: true,
+    buddy: buddy ? {
+      instanceId: Number.isSafeInteger(Number(buddy.instance_id)) ? Number(buddy.instance_id) : null,
+      name: boundedText(buddy.name, 80) || 'Buddy',
+      rarity: boundedText(buddy.rarity, 32),
+    } : null,
+  };
 }
 
 function openBuddyBlindBox(accessToken, options = {}) {
@@ -332,22 +402,29 @@ async function fetchDailyProgress(accessToken, options = {}) {
     fetchImpl,
     timeoutMs: Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : REQUEST_TIMEOUT_MS,
   };
-  const [taskData, travel, buddyInfo, buddyList, gacha, lottery] = await Promise.all([
+  const [taskData, travel, buddyInfo, buddyList, buddyVisible, agreement, gacha, lottery] = await Promise.all([
     fetchJson(apiHost, accessToken, ['/v2/activity/growth/tasks', '/activity/growth/tasks'], requestOptions),
     fetchJson(apiHost, accessToken, ['/activity/growth/buddy/travel/status', '/v2/activity/growth/buddy/travel/status'], requestOptions),
     fetchOptionalJson(apiHost, accessToken, ['/activity/growth/buddy/info'], requestOptions),
     fetchOptionalJson(apiHost, accessToken, ['/activity/growth/buddy/list'], requestOptions),
+    fetchOptionalJson(apiHost, accessToken, ['/activity/growth/buddy/visible'], requestOptions),
+    fetchOptionalJson(apiHost, accessToken, ['/activity/growth/buddy/agreement'], requestOptions),
     fetchOptionalJson(apiHost, accessToken, ['/activity/growth/buddy/quota'], requestOptions),
     fetchOptionalJson(apiHost, accessToken, ['/activity/growth/lottery/chances'], requestOptions),
   ]);
-  const buddyKnown = buddyInfo !== null || buddyList !== null;
+  const buddyKnown = buddyInfo !== null || buddyList !== null || (buddyVisible !== null && typeof buddyVisible.has_buddy === 'boolean');
   const buddyRows = buddyList && Array.isArray(buddyList.buddies) ? buddyList.buddies : [];
-  const hasBuddy = !!(buddyInfo && buddyInfo.buddy) || buddyRows.length > 0;
+  // visible.has_buddy 是官方客户端判断 Buddy 是否解锁的依据；与 info/list 取并集避免旧接口偶发空数据误判未解锁。
+  const hasBuddy = (buddyVisible !== null && buddyVisible.has_buddy === true)
+    || !!(buddyInfo && buddyInfo.buddy)
+    || buddyRows.length > 0;
   const activeBuddy = !!(buddyInfo && buddyInfo.buddy) || buddyRows.some((buddy) => buddy && (buddy.current_buddy === true || buddy.current_buddy === 1));
   const buddies = buddyRows.filter((buddy) => buddy && Number.isSafeInteger(Number(buddy.instance_id)) && Number(buddy.instance_id) > 0)
     .map((buddy) => ({ instanceId: Number(buddy.instance_id), name: boundedText(buddy.name, 80) || 'Buddy' }));
   const allTasks = Array.isArray(taskData.tasks) ? taskData.tasks : [];
   const hasVersionedTaskCodes = allTasks.some((task) => task && typeof task.task_code === 'string');
+  const firstBuddyTask = allTasks.find((task) => task && String(task.task_code || '') === 'first_buddy') || null;
+  const firstBuddyClaimable = buddyKnown && !hasBuddy && !!firstBuddyTask && String(firstBuddyTask.accept_status || '') === 'completed';
   const visibleTasks = buddyKnown && !hasBuddy && hasVersionedTaskCodes
     ? allTasks.filter((task) => LOCKED_BUDDY_TASK_CODES.has(String(task && task.task_code || '')))
     : allTasks;
@@ -358,6 +435,9 @@ async function fetchDailyProgress(accessToken, options = {}) {
     buddies,
     gacha,
     lottery,
+    firstBuddyClaimable,
+    firstBuddyClaimed: hasBuddy,
+    agreementAgreed: !!(agreement && agreement.agreed === true),
   });
 }
 
@@ -389,12 +469,15 @@ module.exports = {
   acceptGrowthTasks,
   claimBuddyTravelReward,
   claimFirstBuddy,
+  claimFirstBuddyFlow,
   createDailyProgressCache,
   departBuddyTravel,
   drawGrowthLottery,
+  fetchBuddyAgreement,
   fetchDailyProgress,
   normalizeDailyProgress,
   openBuddyBlindBox,
   selectCurrentBuddy,
+  signBuddyAgreement,
   summarizeGrowthActionReward,
 };

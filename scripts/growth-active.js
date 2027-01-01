@@ -397,7 +397,7 @@ async function activateGrowthAccount(accessToken, options = {}) {
         }
         await sendRpc(endpoint, { jsonrpc: '2.0', id: nextRpcId++, method: 'initialize', params: {
           protocolVersion: 1,
-          clientInfo: { name: options.purpose === 'completion-report' ? 'workdaddy-report' : 'workdaddy-growth', version: '1.1.31' },
+          clientInfo: { name: options.purpose === 'completion-report' ? 'workbabby-report' : 'workbabby-growth', version: '1.1.31' },
           clientCapabilities: {
             fs: { readTextFile: false, writeTextFile: false },
             _meta: { 'codebuddy.ai': { question: false, terminalOutput: false } },
@@ -671,7 +671,9 @@ function createGrowthStreakCache(load, options = {}) {
   const now = options.now || Date.now;
   const entries = new Map();
   const pending = new Map();
+  const generations = new Map();
   const day = (at) => new Date(at).toDateString();
+  const generationOf = (uid) => generations.get(uid) || 0;
   const peek = (uid) => {
     const entry = entries.get(uid);
     const at = now();
@@ -686,19 +688,30 @@ function createGrowthStreakCache(load, options = {}) {
       return pending.get(uid);
     }
     const startedAt = now();
+    const startedGeneration = generationOf(uid);
     const request = Promise.resolve().then(() => load(uid)).then((result) => {
       if (!result || !Number.isSafeInteger(result.days) || result.days < 0) throw new Error('Invalid streak');
       return { ...result, status: 'ready' };
     }).catch(() => ({ days: null, status: 'unavailable' })).then((result) => {
       const value = { ...result, fetchedAt: startedAt };
-      entries.set(uid, { value, fetchedAt: startedAt, expiresAt: startedAt + (result.status === 'ready' ? 300000 : 30000) });
-      if (entries.size > 500) entries.delete(entries.keys().next().value);
+      if (generationOf(uid) === startedGeneration) {
+        entries.set(uid, { value, fetchedAt: startedAt, expiresAt: startedAt + (result.status === 'ready' ? 300000 : 30000) });
+        if (entries.size > 500) entries.delete(entries.keys().next().value);
+      }
       return value;
-    }).finally(() => pending.delete(uid));
+    }).finally(() => { if (pending.get(uid) === request) pending.delete(uid); });
     pending.set(uid, request);
     return request;
   };
-  return { get, peek };
+  // 账号今日被激活后旧连登天数立即作废：丢弃缓存与在途结果，下次读取走官方接口。
+  const clear = (uid) => {
+    const key = String(uid == null ? '' : uid);
+    if (!key) return;
+    entries.delete(key);
+    pending.delete(key);
+    generations.set(key, generationOf(key) + 1);
+  };
+  return { get, peek, clear };
 }
 
 /**
