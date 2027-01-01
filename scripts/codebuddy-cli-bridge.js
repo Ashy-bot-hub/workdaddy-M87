@@ -5,7 +5,7 @@
  * 官方 CodeBuddy CLI 插件（scripts/codebuddy-cli-plugin）的后端桥接脚本。
  *
  * 官方 CLI 的 hooks 模块运行在受限沙箱里，不能直接 require Node 模块；插件通过
- * host API 的 $.process.run 以子进程方式调用本脚本，再由本脚本复用 WorkDaddy
+ * host API 的 $.process.run 以子进程方式调用本脚本，再由本脚本复用 WorkBabby
  * 后台服务的账号池、官方签到、积分刷新与离线切号逻辑：
  *
  *   codebuddy-cli-bridge.js check [条件]        一键签到 + 报告（含今日消耗）
@@ -17,7 +17,7 @@
  *   codebuddy-cli-bridge.js history [7|30|90]  近 N 天积分消耗趋势（默认 7 天）
  *
  * stdout 永远只输出一个 JSON 对象（插件解析后展示）；诊断信息写入 stderr。
- * CodeDaddy 客户端未运行时自动拉起临时后台服务，并在命令结束后关闭，不残留进程。
+ * CodeBabby 客户端未运行时自动拉起临时后台服务，并在命令结束后关闭，不残留进程。
  */
 
 const fs = require('node:fs');
@@ -36,8 +36,8 @@ const FIXED_UI_PORTS = {
 const DEFAULT_CLI_AUTH_ID = 'Tencent-Cloud.coding-copilot';
 const DAEMON_SCRIPT = path.join(__dirname, 'daemon.js');
 const BRIDGE_COMMANDS = ['check', 'list', 'switch', 'limits', 'history', 'update'];
-const DEFAULT_PLUGIN_REPO = 'M87shaonv/workdaddy-M87';
-const GITEE_RAW_BASE = 'https://gitee.com/M87monster/workdaddy-M87/raw/master';
+const DEFAULT_PLUGIN_REPO = 'M87shaonv/WorkBabby';
+const GITEE_RAW_BASE = 'https://gitee.com/M87monster/WorkBabby/raw/master';
 // 远端自动更新需要下载的插件文件（只下载插件数据文件，不再下载并执行远端安装器脚本）。
 const PLUGIN_UPDATE_FILES = [
   'codebuddy-cli-plugin/package.json',
@@ -83,7 +83,7 @@ function appSupportDir() {
 }
 
 function defaultDataDir() {
-  return path.join(appSupportDir(), 'WorkDaddy', 'profiles', CLI_PROFILE);
+  return path.join(appSupportDir(), 'WorkBabby', 'profiles', CLI_PROFILE);
 }
 
 function readApiToken(dataDir) {
@@ -125,7 +125,7 @@ function httpJson(options) {
     const headers = Object.assign({
       Accept: 'application/json',
       ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': String(payload.length) } : {}),
-      ...(options.token ? { 'X-WorkDaddy-Token': options.token } : {}),
+      ...(options.token ? { 'X-WorkBabby-Token': options.token } : {}),
     }, options.headers || {});
     const req = http.request({
       host: '127.0.0.1',
@@ -332,7 +332,7 @@ function totalsParts(accounts) {
 function checkinResultStatus(result) {
   if (!result) return { text: '未查询', style: 'dim' };
   if (result.reason === 'auth-expired' || result.code === 401) {
-    return { text: '登录过期', style: 'bad', detail: '登录已过期，请在 WorkDaddy 客户端重新登录', expired: true };
+    return { text: '登录过期', style: 'bad', detail: '登录已过期，请在 WorkBabby 客户端重新登录', expired: true };
   }
   if (result.ok) {
     if (result.already || result.skipped) return { text: '已签到', style: 'good' };
@@ -509,7 +509,7 @@ async function probeDaemon(dataDir, profileId) {
 
 /**
  * 先用不带 token 的挑战确认对端确实持有同一份 API_TOKEN（对端返回 HMAC(token, nonce)），
- * 再发送 X-WorkDaddy-Token 请求 ping。避免固定端口被本机其它程序占用时把 token 直接泄露出去。
+ * 再发送 X-WorkBabby-Token 请求 ping。避免固定端口被本机其它程序占用时把 token 直接泄露出去。
  */
 async function verifyDaemonOnPort(port, token, profileId, timeoutMs = 700) {
   const nonce = crypto.randomBytes(16).toString('hex');
@@ -559,14 +559,14 @@ async function startEphemeralDaemon(ctx) {
   const env = Object.assign({}, process.env, {
     WBSWITCH_PROFILE: ctx.profileId,
     // 插件自己管理临时后台服务的生命周期：禁止“客户端未运行”自动退出，结束后由插件关闭。
-    WORKDADDY_CLIENT_EXIT_STOP_MS: '0',
+    WORKBABBY_CLIENT_EXIT_STOP_MS: '0',
   });
   if (ctx.explicitDataDir) env.WBSWITCH_DATA_DIR = ctx.dataDir;
-  // 从 WorkDaddy 拉起的终端可能残留客户端注入的 WBSWITCH_PORT / WBSWITCH_CDP_PORT，
+  // 从 WorkBabby 拉起的终端可能残留客户端注入的 WBSWITCH_PORT / WBSWITCH_CDP_PORT，
   // 会把临时 daemon 强行绑到别的 profile 端口（且禁用回退），这里清掉让它按自己的 profile 选端口。
   delete env.WBSWITCH_PORT;
   delete env.WBSWITCH_CDP_PORT;
-  // 这里是直接用 node 拉起 daemon，不是原生启动器（CodeDaddyLauncher.exe）拉起：
+  // 这里是直接用 node 拉起 daemon，不是原生启动器（CodeBabbyLauncher.exe）拉起：
   // 继承来的 WBSWITCH_NATIVE_LAUNCHER 会让 daemon 走启动器授权校验并拒绝启动。
   delete env.WBSWITCH_NATIVE_LAUNCHER;
   let child;
@@ -782,7 +782,7 @@ async function runCheck(ctx, query, options = {}) {
   summaryParts.push(summary.expired ? `失败 ${summary.failed}（登录过期 ${summary.expired}）` : `失败 ${summary.failed}`);
   if (summary.inactive) summaryParts.push(`未开放 ${summary.inactive}`);
   if (options.auto) {
-    const blocks = ['## WorkDaddy 自动签到', '> ' + summaryParts.join(' · ')];
+    const blocks = ['## WorkBabby 自动签到', '> ' + summaryParts.join(' · ')];
     if (issues.length) {
       blocks.push(issues.map((issue) => `> ${issue.expired ? '登录过期' : '失败'} · **${issue.name}**：${issue.detail}`).join('\n'));
     }
@@ -802,7 +802,7 @@ async function runCheck(ctx, query, options = {}) {
   const reportSummaryParts = [`**共 ${targets.length} 个账号**`, ...totalsParts(targets), ...summaryParts.slice(1)];
   const summaryLine = '> ' + reportSummaryParts.join(' · ');
   const blocks = [
-    '## WorkDaddy 签到报告',
+    '## WorkBabby 签到报告',
     table,
     summaryLine,
   ];
@@ -851,7 +851,7 @@ async function runList(ctx, options = {}) {
   summaryParts.push(...totalsParts(accounts));
   const hintLine = '> 输入 `/switch` 用上下键选账号后回车填入序号，或直接输入 `/switch <序号>` 切换';
   const summaryLine = '> ' + summaryParts.join(' · ') + '\n>\n' + hintLine;
-  const text = ['## WorkDaddy 账号列表', table, summaryLine].join('\n\n');
+  const text = ['## WorkBabby 账号列表', table, summaryLine].join('\n\n');
   return {
     ok: true,
     text,
@@ -935,7 +935,7 @@ function cliCredentialFreshness(session) {
 }
 
 /**
- * 把 WorkDaddy 切号后的登录会话同步到官方 CLI 正在监听的登录文件，
+ * 把 WorkBabby 切号后的登录会话同步到官方 CLI 正在监听的登录文件，
  * 让运行中的 `codebuddy` 立即（watcher 防抖后）重载新账号，无需重启。
  * 目标登录文件已有更新的凭据时必须保留，防止旧链覆盖新链后 CLI 换发 401 revoked。
  */
@@ -1017,7 +1017,7 @@ async function runSwitch(ctx, options = {}) {
   const metaLine = metaParts.join(' · ');
   const sameAccount = String(target.uid) === String(currentUid || '');
   // 已是当前账号也必须请求 daemon：官方 CLI 登录文件可能还停在另一个账号，或凭据比
-  // CodeDaddy 当前会话旧。新版 daemon 的 /api/cli/switch 是幂等的，会按官方格式把 CLI
+  // CodeBabby 当前会话旧。新版 daemon 的 /api/cli/switch 是幂等的，会按官方格式把 CLI
   // 登录文件对齐到当前账号（保留 id/converted/扁平字段）；旧版 daemon 或 daemon 没有
   // 对齐、或本进程另有显式 --auth-target 时才由桥接兜底做一次原始文件同步。
   const response = await api(ctx, 'POST', '/api/cli/switch', { uid: target.uid }, 180000);
@@ -1028,7 +1028,7 @@ async function runSwitch(ctx, options = {}) {
   const cliFileAgrees = !daemonCliFile || !ctx.cliAuthTarget || sameFilePath(daemonCliFile, ctx.cliAuthTarget);
   let sync;
   if (response.ok === true && response.cliAuthSynced === true && cliFileAgrees) {
-    // 新版 daemon 在切号/对齐时已经把 CodeDaddy 宿主登录态与官方 CLI 登录文件一起切换（含格式对齐）。
+    // 新版 daemon 在切号/对齐时已经把 CodeBabby 宿主登录态与官方 CLI 登录文件一起切换（含格式对齐）。
     sync = { synced: true, ok: true, target: daemonCliFile || cliAuthFile };
   } else if (response.ok === true && response.unchanged === true && cliFileAgrees && daemonCliFile) {
     // daemon 已幂等对齐但 CLI 登录文件仍不一致：如实报告，不能退回原始字节覆盖把格式写坏。
@@ -1051,11 +1051,11 @@ async function runSwitch(ctx, options = {}) {
   if (unchanged) {
     let syncLine = '无需切换';
     if (sync.synced) {
-      syncLine = '已是 CodeDaddy 当前账号，已同步官方 CLI 登录文件到该账号';
+      syncLine = '已是 CodeBabby 当前账号，已同步官方 CLI 登录文件到该账号';
     } else if (sync.skipped && sync.reason === 'same-file') {
-      syncLine = '已是 CodeDaddy 当前账号，官方 CLI 正在直接读取该登录文件';
+      syncLine = '已是 CodeBabby 当前账号，官方 CLI 正在直接读取该登录文件';
     } else if (sync.error) {
-      syncLine = '已是 CodeDaddy 当前账号，但官方 CLI 登录文件同步失败: ' + sync.error;
+      syncLine = '已是 CodeBabby 当前账号，但官方 CLI 登录文件同步失败: ' + sync.error;
     }
     return {
       ok: true,
@@ -1139,7 +1139,7 @@ async function runLimits(ctx) {
   if (!rows.length) {
     return {
       ok: true,
-      text: ['## WorkDaddy 限流状态', '> 当前没有账号被限流'].join('\n\n'),
+      text: ['## WorkBabby 限流状态', '> 当前没有账号被限流'].join('\n\n'),
       accountCount: 0,
       recordCount: 0,
     };
@@ -1148,7 +1148,7 @@ async function runLimits(ctx) {
   const summaryLine = `> **${limitedAccounts} 个账号受限** · 共 ${rows.length} 条限流记录 · 输入 \`/switch\` 可切换到未受限账号`;
   return {
     ok: true,
-    text: ['## WorkDaddy 限流状态', table, summaryLine].join('\n\n'),
+    text: ['## WorkBabby 限流状态', table, summaryLine].join('\n\n'),
     accountCount: limitedAccounts,
     recordCount: rows.length,
   };
@@ -1397,7 +1397,7 @@ function buildHistoryReport(data, options = {}) {
     return accountName(a.uid).localeCompare(accountName(b.uid), 'zh');
   });
 
-  const blocks = ['## WorkDaddy 积分消耗'];
+  const blocks = ['## WorkBabby 积分消耗'];
   const rangeText = from && to ? `${from} ~ ${to}` : '';
   blocks.push('> ' + [`统计周期${rangeText ? ' ' + rangeText : ''}`, `近 ${days} 天`].join(' · '));
 
@@ -1608,7 +1608,7 @@ function fetchText(url, options = {}) {
     const client = parsed.protocol === 'https:' ? https : http;
     const req = client.get(parsed, {
       timeout: timeoutMs,
-      headers: { 'User-Agent': 'WorkDaddy-CLI-Plugin', 'Cache-Control': 'no-cache' },
+      headers: { 'User-Agent': 'WorkBabby-CLI-Plugin', 'Cache-Control': 'no-cache' },
     }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects > 0) {
         res.resume();
@@ -1646,7 +1646,7 @@ function fetchText(url, options = {}) {
 
 function validateRemoteManifest(manifest) {
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error('插件清单无效');
-  if (manifest.name !== 'workdaddy') throw new Error('插件清单 name 不匹配');
+  if (manifest.name !== 'workbabby') throw new Error('插件清单 name 不匹配');
   if (typeof manifest.version !== 'string' || !PLUGIN_SAFE_VERSION_RE.test(manifest.version)) {
     throw new Error('插件清单 version 无效');
   }
@@ -1851,7 +1851,7 @@ async function main(argv) {
   const { options, command, rest } = parsed;
   if (options.help || command === 'help') {
     printJson({ ok: true, text: [
-      'WorkDaddy CodeBuddy CLI 插件后端 ' + BRIDGE_VERSION,
+      'WorkBabby CodeBuddy CLI 插件后端 ' + BRIDGE_VERSION,
       '用法: codebuddy-cli-bridge.js <check [--auto] [条件]|list|switch [条件]|switch --uid <uid>|limits|history [7|30|90]|update [--local-only]>',
       '选项: --data-dir <目录> --auth-target <文件> --fast（list 跳过刷新积分） --auto（check 自动签到紧凑输出） --local-only（update 只同步随包插件不联网）',
       '说明: 仅支持国内版官方 CLI（' + CLI_PROFILE + '）',

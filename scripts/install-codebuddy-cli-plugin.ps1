@@ -1,11 +1,11 @@
-# WorkDaddy CodeBuddy CLI plugin one-click installer (Windows PowerShell).
+# WorkBabby CodeBuddy CLI plugin one-click installer (Windows PowerShell).
 # Local use (from a cloned repo):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-codebuddy-cli-plugin.ps1
 # Remote one-liner (GitHub):
-#   powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/M87shaonv/workdaddy-M87/master/scripts/install-codebuddy-cli-plugin.ps1 | iex"
+#   powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/M87shaonv/WorkBabby/master/scripts/install-codebuddy-cli-plugin.ps1 | iex"
 # Only supports the domestic official CLI (codebuddy / codebuddy-cn).
 # Optional environment variables:
-#   WDD_CONFIG_DIR=<cli config dir>  WDD_DATA_DIR=<WorkDaddy data dir>
+#   WDD_CONFIG_DIR=<cli config dir>  WDD_DATA_DIR=<WorkBabby data dir>
 #   WDD_BRIDGE=<bridge path>  WDD_UNINSTALL=1  WDD_NO_AUTO_CHECKIN=1  WDD_REPO=<owner/repo>  WDD_RAW_BASE=<raw url prefix>
 
 param(
@@ -19,20 +19,20 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-if (-not $Repository) { $Repository = 'M87shaonv/workdaddy-M87' }
+if (-not $Repository) { $Repository = 'M87shaonv/WorkBabby' }
 if ($env:WDD_UNINSTALL -eq '1') { $Uninstall = $true }
 if ($env:WDD_NO_AUTO_CHECKIN -eq '1') { $NoAutoCheckin = $true }
 
 $rawBases = @()
 if ($env:WDD_RAW_BASE) { $rawBases += $env:WDD_RAW_BASE.TrimEnd('/') }
 $rawBases += "https://raw.githubusercontent.com/$Repository/master"
-$rawBases += 'https://gitee.com/M87monster/workdaddy-M87/raw/master'
+$rawBases += 'https://gitee.com/M87monster/WorkBabby/raw/master'
 
 function Find-Node {
   $cmd = Get-Command node -ErrorAction SilentlyContinue
   if ($cmd -and $cmd.Source) { return $cmd.Source }
   $candidates = @()
-  $productDirs = @('WorkDaddy', 'WorkDaddy AI', 'WorkDaddyAI', 'CodeDaddy CN', 'CodeDaddyCN', 'CodeDaddy', 'WorkBuddy Code CN', 'WorkBuddy Code')
+  $productDirs = @('WorkBabby', 'WorkBabby AI', 'WorkBabbyAI', 'CodeBabby', 'CodeBabbyAI', 'CodeBabby AI', 'CodeBabby CN', 'CodeBabbyCN', 'WorkBuddy Code CN', 'WorkBuddy Code')
   if ($env:LOCALAPPDATA) {
     foreach ($dir in $productDirs) {
       $candidates += (Join-Path $env:LOCALAPPDATA "Programs\$dir\scripts\runtime\node\node.exe")
@@ -71,7 +71,7 @@ function Find-LocalInstaller {
 
 $nodePath = Find-Node
 if (-not $nodePath) {
-  throw 'Node.js not found. Install WorkDaddy (bundled runtime) or Node.js 18+ first.'
+  throw 'Node.js not found. Install WorkBabby (bundled runtime) or Node.js 18+ first.'
 }
 
 $installerPath = Find-LocalInstaller
@@ -116,7 +116,7 @@ try {
   if ($NoAutoCheckin) { $installerArgs += '--no-auto-checkin' }
   if ($Uninstall) { $installerArgs += '--uninstall' }
   & $nodePath @installerArgs
-  if ($LASTEXITCODE -ne 0) { throw "WorkDaddy CLI plugin installer exited with code $LASTEXITCODE" }
+  if ($LASTEXITCODE -ne 0) { throw "WorkBabby CLI plugin installer exited with code $LASTEXITCODE" }
 } finally {
   if ($tempDir -and (Test-Path -LiteralPath $tempDir)) {
     try { Remove-Item -LiteralPath $tempDir -Recurse -Force } catch { }
