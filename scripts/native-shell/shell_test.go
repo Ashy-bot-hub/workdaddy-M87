@@ -21,6 +21,7 @@ type fakeBackend struct {
 	hostAlive      bool
 	hostRect       Rect
 	hostRectValid  bool
+	hostMinimized  bool
 	selfFG         bool
 	fgPID          int
 	mouseX, mouseY int
@@ -31,6 +32,13 @@ type fakeBackend struct {
 	panelResize    string
 	robotDrag      int
 	logs           []string
+
+	// 调用计数：验证单次 Tick 内复用宿主状态查询结果。
+	hostAliveCalls int
+	hostFGCalls    int
+	hostRectCalls  int
+	hostMinCalls   int
+	selfFGCalls    int
 }
 
 func (f *fakeBackend) SetPanelRect(r Rect)                { f.panelRect = r; f.panelRectValid = r.Valid() }
@@ -44,15 +52,20 @@ func (f *fakeBackend) BeginPanelDrag()                    { f.panelDrag++ }
 func (f *fakeBackend) BeginPanelResize(edge string)       { f.panelResize = edge }
 func (f *fakeBackend) BeginRobotDrag()                    { f.robotDrag++ }
 func (f *fakeBackend) ActivateHost(profile string)        {}
-func (f *fakeBackend) HostForeground(profile string) bool { return f.hostFG }
-func (f *fakeBackend) HostAlive(profile string) bool      { return f.hostAlive }
+func (f *fakeBackend) HostForeground(profile string) bool { f.hostFGCalls++; return f.hostFG }
+func (f *fakeBackend) HostAlive(profile string) bool      { f.hostAliveCalls++; return f.hostAlive }
 func (f *fakeBackend) HostWindowRect(profile string) (Rect, bool) {
+	f.hostRectCalls++
 	if f.hostRectValid {
 		return f.hostRect, true
 	}
 	return Rect{}, false
 }
-func (f *fakeBackend) SelfForeground() bool        { return f.selfFG }
+func (f *fakeBackend) HostWindowMinimized(profile string) bool {
+	f.hostMinCalls++
+	return f.hostMinimized
+}
+func (f *fakeBackend) SelfForeground() bool        { f.selfFGCalls++; return f.selfFG }
 func (f *fakeBackend) ForegroundPID() int          { return f.fgPID }
 func (f *fakeBackend) ProcessAlive(pid int) bool   { return true }
 func (f *fakeBackend) TrayMenuOpen() bool          { return false }
@@ -364,6 +377,16 @@ func TestShellBridgeAndSharedStyle(t *testing.T) {
 	if backend.panelDrag != 1 || backend.panelResize != "resize-top-left" {
 		t.Fatalf("drag/resize not forwarded: drag=%d resize=%q", backend.panelDrag, backend.panelResize)
 	}
+	// 默认关闭行为为最小化到托盘：收起面板 但悬浮机器人图标保留供再次打开
+	shell.HandleMessage(0, `{"id":"c5a","name":"wddWindowAction","args":["close"]}`)
+	if shell.panelVisible || backend.panelShown || !backend.robotShown || !shell.robotOwned {
+		t.Fatalf("default close should collapse panel and keep robot: panel=%v shown=%v robot=%v owned=%v", shell.panelVisible, backend.panelShown, backend.robotShown, shell.robotOwned)
+	}
+	// 机器人仍可再次展开面板
+	shell.RobotClick()
+	if !shell.panelVisible || !backend.panelShown {
+		t.Fatalf("robot click should reopen collapsed panel")
+	}
 	// 关闭行为设为退出
 	shell.HandleMessage(0, `{"id":"c5","name":"wddWindowAction","args":["set-close-action","exit"]}`)
 	shell.HandleMessage(0, `{"id":"c6","name":"wddWindowAction","args":["close"]}`)
@@ -401,5 +424,75 @@ func TestShellPrefsShareWithBrokenDataAndOwnerRegistry(t *testing.T) {
 	}
 	if got := OwnerProfile(candidates, 0, nil, "codebuddy-cn"); got != "codebuddy-cn" {
 		t.Fatalf("last active winner = %s", got)
+	}
+}
+
+func TestShellRobotFollowsHostMinimized(t *testing.T) {
+	backend := &fakeBackend{
+		hostFG: true, hostAlive: true, hostRectValid: true,
+		hostRect: Rect{100, 100, 1300, 800},
+		work:     Rect{0, 0, 1440, 900},
+	}
+	shell := newTestShell(t, backend)
+	shell.Start()
+	shell.Tick()
+	if !backend.robotShown {
+		t.Fatalf("robot should show when host is active")
+	}
+	// 宿主最小化：即使仍在启动宽限期内，机器人也立即隐藏
+	backend.hostMinimized = true
+	shell.Tick()
+	if backend.robotShown || !shell.hostMinimized {
+		t.Fatalf("robot should hide when host window is minimized")
+	}
+	// 宿主恢复：机器人重新显示并置顶
+	backend.hostMinimized = false
+	shell.Tick()
+	if !backend.robotShown || !backend.robotTop || shell.hostMinimized {
+		t.Fatalf("robot should show again when host window is restored")
+	}
+	// 宿主进程仍在但主窗口不可见（最小化到托盘）同样隐藏
+	backend.hostFG = false
+	backend.hostRectValid = false
+	backend.hostMinimized = true
+	backend.selfFG = false
+	shell.startupShowUntil = time.Now().Add(-time.Second)
+	shell.Tick()
+	if backend.robotShown {
+		t.Fatalf("robot should hide when host window is hidden")
+	}
+	// 宿主未启动时保留兜底显示 以便还能点开面板
+	backend.hostAlive = false
+	backend.hostMinimized = false
+	shell.Tick()
+	if !backend.robotShown {
+		t.Fatalf("robot should remain as fallback when host is not started")
+	}
+}
+
+func TestShellTickReusesHostQueries(t *testing.T) {
+	backend := &fakeBackend{
+		hostFG: true, hostAlive: true, hostRectValid: true,
+		hostRect: Rect{100, 100, 1300, 800},
+		work:     Rect{0, 0, 1440, 900},
+	}
+	shell := newTestShell(t, backend)
+	shell.Start()
+	backend.hostAliveCalls, backend.hostFGCalls, backend.hostRectCalls, backend.hostMinCalls, backend.selfFGCalls = 0, 0, 0, 0, 0
+	shell.Tick()
+	if backend.hostAliveCalls != 1 || backend.hostRectCalls != 1 || backend.hostMinCalls != 1 || backend.selfFGCalls != 1 || backend.hostFGCalls != 1 {
+		t.Fatalf("tick should reuse host queries: alive=%d rect=%d min=%d self=%d hostFG=%d",
+			backend.hostAliveCalls, backend.hostRectCalls, backend.hostMinCalls, backend.selfFGCalls, backend.hostFGCalls)
+	}
+	// 缓存只在单次 Tick 内有效：下一轮 Tick 重新查询宿主最新状态。
+	backend.hostFG = false
+	backend.hostMinimized = true
+	shell.Tick()
+	if backend.hostAliveCalls != 2 || backend.hostRectCalls != 2 || backend.hostMinCalls != 2 || backend.hostFGCalls != 2 {
+		t.Fatalf("next tick should query again: alive=%d rect=%d min=%d hostFG=%d",
+			backend.hostAliveCalls, backend.hostRectCalls, backend.hostMinCalls, backend.hostFGCalls)
+	}
+	if !shell.hostMinimized || shell.hostActive {
+		t.Fatalf("tick should apply fresh host state: minimized=%v active=%v", shell.hostMinimized, shell.hostActive)
 	}
 }
