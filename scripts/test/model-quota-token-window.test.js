@@ -12,7 +12,7 @@ const HOUR = 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 11, 12, 12, 0, 0);
 
 function tempRoot(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-token-window-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-token-window-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(root, 'projects', 'demo'), { recursive: true });
   return root;

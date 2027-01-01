@@ -1,6 +1,6 @@
 'use strict';
 
-// CodeDaddy 新格式会话（projects JSONL、file-history、artifact-index）的同步、导入与清理。
+// CodeBabby 新格式会话（projects JSONL、file-history、artifact-index）的同步、导入与清理。
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -14,7 +14,7 @@ const { isSessionRecordArchivePath } = require('../session-transfer');
 const { remapSessionArchivePath } = require('../secure-transfer');
 
 function tempRoot(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codedaddy-modern-sync-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codebabby-modern-sync-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true })); return root;
 }
 

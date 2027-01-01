@@ -45,7 +45,7 @@ function sampleSnapshot(overrides) {
     insights: {
       ok: true,
       creditDaily: [{ date: '2026-12-28', used: 12.5, count: 3 }],
-      sessionDirectory: { s1: { title: '正常会话标题', workspaceName: 'WorkDaddy', workspaceKey: 'space:1' } },
+      sessionDirectory: { s1: { title: '正常会话标题', workspaceName: 'WorkBabby', workspaceKey: 'space:1' } },
     },
     initialView: { tab: 'credit', creditPeriod: '7', tokenPeriod: '7' },
   };

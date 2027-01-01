@@ -31,7 +31,7 @@ function createSandbox(t, options = {}) {
     fs: options.fs || fs,
     path,
     DATA_DIR: dataDir,
-    PROFILE: { name: 'WorkDaddy', id: 'workbuddy-cn' },
+    PROFILE: { name: 'WorkBabby', id: 'workbuddy-cn' },
     logFile: (dir) => path.join(dir, 'daemon.log'),
     redactDiagnosticText: options.redactDiagnosticText || ((value, max = 2500) => String(value == null ? '' : value).slice(0, max)),
     setTimeout: (fn, ms) => { const timer = { fn, ms, unref() {} }; timers.push(timer); return timer; },
@@ -72,7 +72,7 @@ test('相同渲染错误在冷却窗口内合并，调试模式保留完整堆�
   text = fs.readFileSync(path.join(box.dataDir, 'daemon-renderer.log'), 'utf8');
   assert.match(text, /冷却期内重复 5 次/);
 
-  const debug = createSandbox(t, { env: { WORKDADDY_RENDERER_DEBUG: '1' } });
+  const debug = createSandbox(t, { env: { WORKBABBY_RENDERER_DEBUG: '1' } });
   debug.api.logRendererEvent('error', 'TypeError: boom\n    at foo (app.js:1:1)');
   debug.api.logRendererEvent('error', 'TypeError: boom\n    at foo (app.js:1:1)');
   debug.api.flushLogBufferSync();

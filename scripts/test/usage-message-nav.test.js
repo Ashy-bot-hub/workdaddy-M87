@@ -370,7 +370,7 @@ test('补历史新增行逐批显示并同步补偿滚动位置', () => {
   api.clearReveal();
 });
 
-test('CodeDaddy Agents 页：隐藏官方 _column_ 索引并适配自绘索引数据源', () => {
+test('CodeBabby Agents 页：隐藏官方 _column_ 索引并适配自绘索引数据源', () => {
   assert.match(injectSource, /html\[data-wbs-message-nav\] \[class\*="_column_"\]:has\(> nav\[class\*="_rail_"\]\)\{display:none!important\}/);
   assert.match(compatSource, /_chatMessageContainer_/);
   assert.match(compatSource, /findIdeMessageNavigationAdapter/);

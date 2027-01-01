@@ -1,5 +1,5 @@
 'use strict';
-// CodeDaddy 会话读取：体积覆盖新旧落点，列表跳过官方不展示的空草稿会话。
+// CodeBabby 会话读取：体积覆盖新旧落点，列表跳过官方不展示的空草稿会话。
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -10,7 +10,7 @@ const vm = require('node:vm');
 const sessionSync = require('../session-sync');
 const { createCodeBuddyFiles } = require('../codebuddy-files');
 function tempRoot(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codedaddy-sizes-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codebabby-sizes-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -36,7 +36,7 @@ function seedSession({ files, legacyRoot, dataRoot, cwd }, id, writes = [], lega
   for (const [file, bytes] of writes) write(path.join(dataRoot, file), bytes);
   if (legacyBytes) legacySession(legacyRoot, 'uid-a', cwd, id, legacyBytes);
 }
-test('CodeDaddy 会话体积取新落点与旧历史树的较大值，含 file-history 与 artifact-index', async (t) => {
+test('CodeBabby 会话体积取新落点与旧历史树的较大值，含 file-history 与 artifact-index', async (t) => {
   const ctx = setup(t); const { files, dataRoot } = ctx;
   seedSession(ctx, 'modern-only', [['projects/c-Users-x-work/modern-only.jsonl', 200]]);
   seedSession(ctx, 'legacy-only', [], 300);

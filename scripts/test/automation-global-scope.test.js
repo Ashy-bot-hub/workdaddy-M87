@@ -1,6 +1,6 @@
 'use strict';
 
-// 自动化任务全局范围（x-workdaddy-account-uids: []）：同步/切号/保存都不把它绑定到某个账号。
+// 自动化任务全局范围（x-workbabby-account-uids: []）：同步/切号/保存都不把它绑定到某个账号。
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -22,7 +22,7 @@ const injectSource = fs.readFileSync(path.join(__dirname, '..', 'inject.js'), 'u
 const hasScope = (task) => Object.prototype.hasOwnProperty.call(task, ACCOUNT_SCOPE_KEY);
 
 function temporaryDataDir(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-global-scope-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-global-scope-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }

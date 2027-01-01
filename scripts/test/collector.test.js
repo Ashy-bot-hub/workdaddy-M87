@@ -74,7 +74,7 @@ function payload(id, product, days, extra = {}) {
 async function ingest(base, body) {
   const response = await request(base, '/v1/events', { method: 'POST', body });
   assert.equal(response.status, 204);
-  assert.equal(response.headers['x-workdaddy-usage'], '1');
+  assert.equal(response.headers['x-workbabby-usage'], '1');
 }
 
 async function stats(base, query = '') {
@@ -225,7 +225,7 @@ test('管理接口校验令牌 看板页面与健康检查可访问', async (t) 
   if (hasDashboard) {
     assert.equal(admin.status, 200);
     assert.match(admin.headers['content-type'], /text\/html/);
-    assert.ok(admin.text.includes('WorkDaddy 使用统计'));
+    assert.ok(admin.text.includes('WorkBabby 使用统计'));
   } else {
     assert.equal(admin.status, 500);
     assert.equal(admin.json.ok, false);
@@ -317,7 +317,7 @@ test('并发上报合并事务写入 不丢数据也不阻塞', async (t) => {
       body: payload(id, 'workbuddy-cn', { '2026-12-27': { active: 1, features: { token_stats: 1 } } }),
     });
   }));
-  assert.ok(responses.every((item) => item.status === 204 && item.headers['x-workdaddy-usage'] === '1'));
+  assert.ok(responses.every((item) => item.status === 204 && item.headers['x-workbabby-usage'] === '1'));
   const data = await stats(base, '?days=7');
   assert.equal(data.totals.users, total);
   assert.equal(data.totals.activeToday, total);

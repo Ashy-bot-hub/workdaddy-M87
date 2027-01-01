@@ -240,7 +240,7 @@ test('重连事件刷新状态并恢复导航前保存的主题', async () => {
   await flush();
   assert.equal(h.state().themePendingThemeId, 'dark');
   h.setApi(() => appliedOk('dark', { dark: true }));
-  h.window.dispatchEvent({ type: 'workdaddy:cdp-status', detail: { connected: true } });
+  h.window.dispatchEvent({ type: 'workbabby:cdp-status', detail: { connected: true } });
   await flush();
   assert.ok(h.clock.runNext());
   await flush();

@@ -161,7 +161,7 @@ test('图钉固定状态持久化，复用卡片按存储状态对齐', () => {
   first.card.appendChild(more);
   assert.equal(more.attrs['aria-pressed'], 'false'); assert.equal(more.attrs['aria-label'], '固定会话指标');
   more.dispatch('click', { preventDefault() {}, stopPropagation() {} });
-  assert.equal(store['workdaddy.messageUsagePinned'], '1'); assert.ok(first.card.classList.contains('is-open'));
+  assert.equal(store['workbabby.messageUsagePinned'], '1'); assert.ok(first.card.classList.contains('is-open'));
   assert.equal(more.attrs['aria-pressed'], 'true'); assert.equal(first.api.getPinned(), true);
   first.card.classList.remove('is-open'); first.api.syncUsageMessagePin(first.card);
   assert.ok(first.card.classList.contains('is-open'));
@@ -169,7 +169,7 @@ test('图钉固定状态持久化，复用卡片按存储状态对齐', () => {
   const rebuilt = second.api.buildUsageMessageMore(true);
   assert.equal(rebuilt.attrs['aria-pressed'], 'true'); assert.equal(rebuilt.title, '取消固定');
   more.dispatch('click', { preventDefault() {}, stopPropagation() {} });
-  assert.equal(store['workdaddy.messageUsagePinned'], '0'); assert.equal(more.attrs['aria-pressed'], 'false');
+  assert.equal(store['workbabby.messageUsagePinned'], '0'); assert.equal(more.attrs['aria-pressed'], 'false');
   first.card.classList.add('is-open'); first.api.syncUsageMessagePin(first.card);
   assert.equal(first.card.classList.contains('is-open'), false);
 });

@@ -12,7 +12,7 @@ const daemonSource = fs.readFileSync(path.join(__dirname, '..', 'daemon.js'), 'u
 const injectSource = fs.readFileSync(path.join(__dirname, '..', 'inject.js'), 'utf8').replace(/\r\n/g, '\n');
 
 function temporaryDataDir(t, autoCopy) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-sync-settings-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-sync-settings-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   if (autoCopy !== undefined) fs.writeFileSync(path.join(root, 'meta.json'), JSON.stringify({ accounts: {}, autoCopy }, null, 2));
   return root;

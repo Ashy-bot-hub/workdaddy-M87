@@ -11,7 +11,7 @@ const { PROFILES, CAPABILITY_MATRIX } = require('../profiles.js');
 const injectSource = fs.readFileSync(path.join(__dirname, '..', 'inject.js'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
 const PRODUCTS = ['workbuddy-cn', 'workbuddy-ai', 'codebuddy-cn', 'codebuddy-intl'];
 const WORKBUDDY = ['workbuddy-cn', 'workbuddy-ai'];
-const CODEDADDY = ['codebuddy-cn', 'codebuddy-intl'];
+const CODEBABBY = ['codebuddy-cn', 'codebuddy-intl'];
 
 function extractRegion(startMarker, endMarker) {
   const start = injectSource.indexOf(startMarker);
@@ -31,7 +31,7 @@ function capsFor(id, overrides) {
   return { ...profile.capabilities, appName: profile.appName, ...(overrides || {}) };
 }
 function renderThemePane(caps, standalone) {
-  const sandbox = { CAPS: caps, WDD_STANDALONE: !!standalone, WBS_BRAND: caps.appName || 'WorkDaddy', WBS_PROFILE_IS_AI: false, themePane: { dataset: {}, innerHTML: '', querySelectorAll: () => [] }, wireThemePane() {}, applyAvatar() {}, esc: String, escAttr: String, toast() {}, root: {} };
+  const sandbox = { CAPS: caps, WDD_STANDALONE: !!standalone, WBS_BRAND: caps.appName || 'WorkBabby', WBS_PROFILE_IS_AI: false, themePane: { dataset: {}, innerHTML: '', querySelectorAll: () => [] }, wireThemePane() {}, applyAvatar() {}, esc: String, escAttr: String, toast() {}, root: {} };
   vm.createContext(sandbox);
   vm.runInContext(THEME_SOURCE + '\nbuildThemePane();', sandbox);
   return sandbox.themePane.innerHTML;
@@ -50,7 +50,7 @@ function renderPcPane(caps, platform) {
   return sandbox.pcPane.innerHTML;
 }
 function renderAboutPane(caps, platform) {
-  const sandbox = { CAPS: caps, WDD_STANDALONE: false, WBS_BRAND: caps.appName || 'WorkDaddy', WBS_PLATFORM: platform || 'win32', WBS_VERSION: '1.2.34', WBS_LANGUAGE: 'zh', hiddenToolsUnlocked: false,
+  const sandbox = { CAPS: caps, WDD_STANDALONE: false, WBS_BRAND: caps.appName || 'WorkBabby', WBS_PLATFORM: platform || 'win32', WBS_VERSION: '1.2.34', WBS_LANGUAGE: 'zh', hiddenToolsUnlocked: false,
     aboutPane: { dataset: {}, innerHTML: '', querySelector: () => null }, esc: String, escAttr: String, api: () => Promise.resolve({ ok: false }), setLanguage() {}, toast() {}, root: {}, resumePendingUpdateCheck() {}, hydrateUpdateAboutPane() {}, wireClientLaunchSettings() {}, wireStorageUsage() {}, wireUsageAnalyticsSetting() {}, acRenderMonitorLogModal() {}, checkForUpdate() {} };
   vm.createContext(sandbox);
   vm.runInContext(ABOUT_SOURCE + '\nbuildAboutPane();', sandbox);
@@ -58,7 +58,7 @@ function renderAboutPane(caps, platform) {
 }
 
 function renderSettingsCenter(caps, platform) {
-  const sandbox = { CAPS: caps, WBS_PLATFORM: platform || 'win32', WBS_BRAND: caps.appName || 'WorkDaddy', esc: String, wbsSubBackButton: () => '<button data-order-close></button>' };
+  const sandbox = { CAPS: caps, WBS_PLATFORM: platform || 'win32', WBS_BRAND: caps.appName || 'WorkBabby', esc: String, wbsSubBackButton: () => '<button data-order-close></button>' };
   vm.createContext(sandbox);
   vm.runInContext(SETTINGS_SOURCE + '\nsettingsCenterMarkup();', sandbox);
   return sandbox.settingsCenterMarkup();
@@ -103,7 +103,7 @@ test('外框页签集合与顺序四产品一致，且不按能力增删', () =>
   const arrayStart = injectSource.indexOf('[', start);
   const arrayEnd = injectSource.indexOf("].join('');", arrayStart);
   assert.ok(start > 0 && arrayEnd > arrayStart);
-  const shellHtml = vm.runInNewContext(injectSource.slice(arrayStart, arrayEnd + 1) + ".join('')", { AUTO_TAB_SVG: '<svg data-icon="automation"></svg>', WBS_BRAND: 'WorkDaddy', WBS_PANEL_TITLE: 'WorkDaddy' });
+  const shellHtml = vm.runInNewContext(injectSource.slice(arrayStart, arrayEnd + 1) + ".join('')", { AUTO_TAB_SVG: '<svg data-icon="automation"></svg>', WBS_BRAND: 'WorkBabby', WBS_PANEL_TITLE: 'WorkBabby' });
   const tabOrder = [...shellHtml.matchAll(/data-tab="([a-z]+)"/g)].map((match) => match[1]);
   const paneOrder = [...shellHtml.matchAll(/data-pane="([a-z]+)"/g)].map((match) => match[1]);
   assert.deepEqual(tabOrder, ['account', 'theme', 'sessions', 'enhance', 'automations', 'pc', 'about']);

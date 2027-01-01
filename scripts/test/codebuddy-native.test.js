@@ -35,14 +35,14 @@ test('认证服务发现、会话总线与写入入口的结构守卫', () => {
   assert.match(nativeSource, /broadcastCatalogInvalidation\(/);
   assert.ok(nativeSource.indexOf('const moves = new Map();') < nativeSource.indexOf("return call(writeSessionBusChanges,[changes],'sessions',"));
 });
-test('CodeDaddy 宿主必须带原生认证端口启动', () => {
+test('CodeBabby 宿主必须带原生认证端口启动', () => {
   const profiles = require('../profiles');
   assert.equal(profiles.PROFILES['codebuddy-cn'].nativeDebugPort, 9244);
   assert.equal(profiles.PROFILES['codebuddy-intl'].nativeDebugPort, 9245);
   assert.ok(!profiles.PROFILES['workbuddy-cn'].nativeDebugPort && !profiles.PROFILES['workbuddy-ai'].nativeDebugPort);
   const launcher = readSource('win-launcher.js');
   const hostBlock = launcher.slice(launcher.indexOf('function launchWorkBuddyHost('), launcher.indexOf('async function ensureHostClientForStandalone()'));
-  assert.match(hostBlock, /if \(PROFILE\.nativeDebugPort\) \{\s*args\.push\('--inspect=127\.0\.0\.1:' \+ PROFILE\.nativeDebugPort\);/, 'Windows 启动器给 CodeDaddy 带 inspect 否则原生认证 fetch failed 无法登录切号');
+  assert.match(hostBlock, /if \(PROFILE\.nativeDebugPort\) \{\s*args\.push\('--inspect=127\.0\.0\.1:' \+ PROFILE\.nativeDebugPort\);/, 'Windows 启动器给 CodeBabby 带 inspect 否则原生认证 fetch failed 无法登录切号');
   assert.ok(!hostBlock.includes('remote-debugging-port'), '不向宿主加页面远程调试端口');
 });
 test('独立应用页面不再镜像宿主外观，也不再读取宿主主题', () => {
@@ -108,7 +108,7 @@ test('会话存储与总线不能用变更总数冒充成功数', () => {
   assert.doesNotMatch(nativeSource, /if \(current === String\(change\.after\.userId\)\) continue;/);
   assert.match(nativeSource, /return \{changed, skipped, moved:migrationRecords\.length, outcomes:migrationOutcomes\};/);
 });
-test('CodeDaddy 假退出：清理本产品扩展共享登录文件并写退出标记 不动其它产品', () => {
+test('CodeBabby 假退出：清理本产品扩展共享登录文件并写退出标记 不动其它产品', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wd-shared-auth-'));
   try {
     const file = (name) => path.join(tmp, name);
@@ -132,7 +132,7 @@ test('CodeDaddy 假退出：清理本产品扩展共享登录文件并写退出�
     assert.ok(lines.some((line) => /清理扩展共享登录文件/.test(line)));
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
-test('CodeDaddy 假退出：先隐藏旧窗口再退出原生登录态 紧接着退出旧客户端 再清文件与状态后重开', () => {
+test('CodeBabby 假退出：先隐藏旧窗口再退出原生登录态 紧接着退出旧客户端 再清文件与状态后重开', () => {
   const branchStart = daemonSource.indexOf('if (codeBuddyNative) return (async () => {');
   const branch = daemonSource.slice(branchStart, daemonSource.indexOf('return (async () => {', branchStart + 40));
   const at = (text) => branch.indexOf(text);
@@ -176,4 +176,16 @@ test('原生会话读取只重试两次并计入当前迁移预算，其他错�
   },migration);
   assert.deepEqual(delays,[200,400,200,400]);
   assert.equal(migration.snapshot().waitedMs,1200);
+});
+
+test('找不到当前区域宿主时提示已安装的另一区域客户端并在账号页说明原因', () => {
+  const launcher = readSource('win-launcher.js');
+  const host = launcher.slice(launcher.indexOf('async function ensureHostClientForStandalone()'), launcher.indexOf('function spawnHostClientInBackground()'));
+  assert.match(host, /findAlternateRegionClient\(\)/, '宿主缺失时检查另一区域客户端');
+  assert.match(host, /writeHostClientState\(\{\s*missing: true/, '写出宿主缺失状态供账号页展示');
+  assert.match(host, /请改用 ' \+ alternate\.appName \+ ' 启动/, '提示改用已安装区域对应的启动器');
+  assert.ok(launcher.includes("const HOST_CLIENT_STATE_FILE = 'host-client-state.json';"));
+  assert.ok(daemonSource.includes('clientMissing: hostClientState.missing') && daemonSource.includes('clientMissingAlternateApp: hostClientState.alternateAppName'));
+  assert.ok(injectSource.includes('if (data.clientMissing)'), '账号页空列表按宿主缺失原因渲染');
+  assert.ok(injectSource.includes("'未找到 {client} 客户端 请先安装后再打开'"), '缺失文案有英文译文');
 });
