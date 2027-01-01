@@ -214,7 +214,7 @@ function findGitBash({
 }
 
 function buildWindowsCommand({ root = ROOT, version, bashPath = '', env = process.env, powershell = '' }) {
-  const command = powershell || env.WORKDADDY_POWERSHELL || 'powershell.exe';
+  const command = powershell || env.WORKBABBY_POWERSHELL || 'powershell.exe';
   const args = [
     '-NoProfile',
     '-ExecutionPolicy', 'Bypass',

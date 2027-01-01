@@ -17,22 +17,22 @@ try {
 if (-not (Test-Path -LiteralPath $AppDir -PathType Container)) { exit 0 }
 
 $ErrorActionPreference = 'Stop'
-$diagnosticFile = Join-Path ([IO.Path]::GetTempPath()) 'WorkDaddy-prepare-install.log'
+$diagnosticFile = Join-Path ([IO.Path]::GetTempPath()) 'WorkBabby-prepare-install.log'
 try {
   [IO.File]::AppendAllText(
     $diagnosticFile,
     ('[' + [DateTime]::UtcNow.ToString('o') + '] start profile=' + $Profile + ' privilege=' + $privilege + ' appDir=' + $AppDir + [Environment]::NewLine),
     (New-Object Text.UTF8Encoding($false)))
   . $BoundaryPath
-  $dataRoot = Join-Path $env:APPDATA 'WorkDaddy'
+  $dataRoot = Join-Path $env:APPDATA 'WorkBabby'
   $dataDir = if ($Profile -eq 'workbuddy-cn') { $dataRoot } else { Join-Path $dataRoot ('profiles\' + $Profile) }
   $uiPort = (@{'workbuddy-cn'=47832; 'workbuddy-ai'=47833; 'codebuddy-cn'=47834; 'codebuddy-intl'=47835})[$Profile]
   # $BoundaryPath 可能来自安装器携带的旧版边界文件，仅在支持新参数时传入。
   $lifecycleParams = @{}
-  if ((Get-Command Stop-VerifiedWorkDaddyLifecycle).Parameters.ContainsKey('ExpectedNativeLauncher')) {
+  if ((Get-Command Stop-VerifiedWorkBabbyLifecycle).Parameters.ContainsKey('ExpectedNativeLauncher')) {
     $lifecycleParams['ExpectedNativeLauncher'] = Resolve-ExpectedNativeLauncher -AppDir $AppDir -Profile $Profile
   }
-  Stop-VerifiedWorkDaddyLifecycle `
+  Stop-VerifiedWorkBabbyLifecycle `
     -DataDir $dataDir `
     -Port $uiPort `
     -ExpectedWatchdogScript (Join-Path $AppDir 'scripts\watchdog.js') `
@@ -43,7 +43,7 @@ try {
   $stopError = $_.Exception.Message
   if ($privilege -eq 'standard') {
     try {
-      [void](Get-AuthenticatedWorkDaddyStatus `
+      [void](Get-AuthenticatedWorkBabbyStatus `
         -DataDir $dataDir `
         -Port $uiPort `
         -ExpectedProfile $Profile `
@@ -68,6 +68,6 @@ try {
         $(if ($capabilityError) { ' capability=' + $capabilityError } else { '' }) + [Environment]::NewLine),
       (New-Object Text.UTF8Encoding($false)))
   } catch {}
-  [Console]::Error.WriteLine('Cannot safely stop the existing WorkDaddy lifecycle: ' + $stopError)
+  [Console]::Error.WriteLine('Cannot safely stop the existing WorkBabby lifecycle: ' + $stopError)
   exit 2
 }

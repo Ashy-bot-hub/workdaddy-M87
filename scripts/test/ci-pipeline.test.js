@@ -32,12 +32,12 @@ test('verify 覆盖语法、构建矩阵、PowerShell 与测试超时', () => {
 
 test('PR 会跑一次真实便携包构建并校验内容', () => {
   assert.match(workflow, /smoke-build:[\s\S]*?if: github\.event_name == 'pull_request'/);
-  assert.match(workflow, /WORKDADDY_BUILD_PROFILE: workbuddy-cn/);
+  assert.match(workflow, /WORKBABBY_BUILD_PROFILE: workbuddy-cn/);
   assert.match(workflow, /Verify portable ZIP contents/);
   // build-win-zip.sh 产出 <包名>-<版本>-win64.zip；Portable 命名要等安装器阶段才有，
   // 冒烟步骤按 Portable 匹配会永远找不到文件。
-  assert.match(workflow, /workdaddy-\*-win64\.zip/, '必须按便携打包脚本的真实产物名查找');
-  assert.doesNotMatch(workflow, /workdaddy-Portable-\*\.zip/);
+  assert.match(workflow, /workbabby-\*-win64\.zip/, '必须按便携打包脚本的真实产物名查找');
+  assert.doesNotMatch(workflow, /workbabby-Portable-\*\.zip/);
   assert.match(workflow, /scripts\/runtime\/node\/node\.exe/, '冒烟包必须包含内置 Node');
   assert.match(workflow, /scripts\/profile-id\.txt/, '冒烟包必须写入 profile 标记');
 });
@@ -49,7 +49,7 @@ test('发布前校验 12 个包与 ZIP 运行时文件', () => {
   assert.match(workflow, /scripts\/runtime\/node\/node\.exe/, '轻量更新包校验必须禁止包含内置 Node');
   assert.doesNotMatch(workflow, /别名与主包哈希不一致/, '不再发布别名副本，不应保留别名哈希校验');
   assert.match(workflow, /\$zips\.Count -ne 4/, '4 个产品各 1 个便携包');
-  // 包内根入口已按 fileBase 改名，发布校验里写死 Start-WorkDaddy.cmd 会让
+  // 包内根入口已按 fileBase 改名，发布校验里写死 Start-WorkBabby.cmd 会让
   // 另外三个产品必然报「缺少文件」。冒烟步骤只构建 workbuddy-cn，写死是对的，
   // 所以这里只检查发布校验这一段。
   const publishZip = workflow.slice(
@@ -57,7 +57,7 @@ test('发布前校验 12 个包与 ZIP 运行时文件', () => {
     workflow.indexOf('Generate SHA256SUMS.txt')
   );
   assert.ok(publishZip.length > 0, '发布校验段必须存在');
-  assert.doesNotMatch(publishZip, /'Start-WorkDaddy\.cmd'/, '发布校验不能把 WorkDaddy 的根入口名写死');
+  assert.doesNotMatch(publishZip, /'Start-WorkBabby\.cmd'/, '发布校验不能把 WorkBabby 的根入口名写死');
   assert.match(publishZip, /Start-\$base\.cmd/, '必需清单必须按包名前缀推导');
   assert.match(publishZip, /\$profileMapJson[\s\S]*?BUILD_PRODUCTS/, '产品与 fileBase 的映射必须取自 profiles.js');
   assert.match(publishZip, /的 profile-id 是/, 'profile-id 内容必须与包名对应，防止装错产品');
@@ -77,11 +77,11 @@ test('发布流水线同时构建 Linux 与 macOS 安装包', () => {
   assert.match(workflow, /runs-on: macos-15-intel/);
   assert.doesNotMatch(workflow, /runs-on: macos-latest/, 'macOS 作业不能继续使用受限的 arm64 macos-latest 池');
   assert.match(workflow, /bash scripts\/build-mac-dmg\.sh/);
-  assert.match(workflow, /WORKDADDY_BUILD_ARCH: \$\{\{ matrix\.arch \}\}/);
+  assert.match(workflow, /WORKBABBY_BUILD_ARCH: \$\{\{ matrix\.arch \}\}/);
   assert.match(workflow, /release\/linux\/\*\.deb/);
   assert.match(workflow, /release\/macos\/\*\.dmg/);
-  assert.match(workflow, /pattern: WorkDaddy-Linux-\*/);
-  assert.match(workflow, /pattern: WorkDaddy-macOS/);
+  assert.match(workflow, /pattern: WorkBabby-Linux-\*/);
+  assert.match(workflow, /pattern: WorkBabby-macOS/);
   // Linux 不能只校验包内容：必须真实安装并验证会话/自动任务/更新状态接口能起来。
   assert.match(workflow, /smoke-linux:/);
   assert.match(workflow, /for endpoint in sessions automations update-status/);
@@ -174,7 +174,7 @@ test('测试清单门禁：只有会被 glob 执行的 *.test.js 才入库', () 
   assert.equal(inventory.MAX_TEST_LINES, 400, '单文件测试行数上限固定为 400');
   // 基线数量必须写死：只断言 >0 时，删掉一整个测试文件仍然全绿，
   // 覆盖会静默退化。新增/删除测试文件时同步改这个数字。
-  assert.equal(result.count, 181, '测试文件数量偏离基线：删测试会让覆盖悄悄退化，需同步更新基线与本条断言');
+  assert.equal(result.count, 207, '测试文件数量偏离基线：删测试会让覆盖悄悄退化，需同步更新基线与本条断言');
 
   // .gitignore 必须保留白名单与临时脚本前缀，否则规则随一次提交失效。
   const ignore = read('.gitignore');
@@ -239,8 +239,8 @@ test('macOS 单作业固定 Intel runner 并复用运行时缓存，避免 arm64
   assert.match(macJob, /actions\/cache@v4/, 'macOS 必须缓存 Node 运行时归档');
   assert.match(macJob, /key: macos-runtime-/, 'macOS 缓存键必须与 Windows 缓存隔离');
   assert.match(macJob, /期望 4 个 macOS 安装包/, '单作业应产出四个产品的 dmg');
-  assert.match(macJob, /name: WorkDaddy-macOS\n/, '单作业上传制品名必须保持 WorkDaddy-macOS');
-  assert.match(workflow, /pattern: WorkDaddy-macOS\n/, '发布作业必须按原名收集 macOS 制品');
+  assert.match(macJob, /name: WorkBabby-macOS\n/, '单作业上传制品名必须保持 WorkBabby-macOS');
+  assert.match(workflow, /pattern: WorkBabby-macOS\n/, '发布作业必须按原名收集 macOS 制品');
   const mac = read('scripts/build-mac-dmg.sh');
   const level = mac.match(/hdiutil convert [^\n]*-imagekey zlib-level=(\d+)/);
   assert.ok(level, 'DMG 压缩级别必须显式固定');

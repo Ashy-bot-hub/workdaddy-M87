@@ -26,7 +26,7 @@ const readSource = (...segments) => fs.readFileSync(path.join(root, ...segments)
   .replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
 const VERSION = '5.2.0.10';
 const TAG = 'v' + VERSION;
-const PRODUCTS = ['WorkDaddy-CN', 'WorkDaddy-AI', 'CodeDaddy-CN', 'CodeDaddy-AI'];
+const PRODUCTS = ['WorkBabby-CN', 'WorkBabby-AI', 'CodeBabby-CN', 'CodeBabby-AI'];
 const ALL_ASSETS = [
   ...PRODUCTS.flatMap((p) => [`${p}-Setup-${VERSION}.exe`, `${p}-Portable-${VERSION}.zip`, `${p}-Runtime-${VERSION}.zip`]),
   ...PRODUCTS.flatMap((p) => ['amd64', 'arm64'].map((arch) => `${p}_${VERSION}_${arch}.deb`)),
@@ -47,10 +47,10 @@ test('资产筛选按平台与版本，只取受管文件', () => {
   assert.equal(count('linux', '.deb'), 8);
   assert.equal(count('macos', '.dmg'), 4);
   assert.equal(selectAssets(ALL_ASSETS, { version: VERSION, platforms: 'windows,linux,macos' }).uploads.length, 26);
-  const extra = ALL_ASSETS.concat(['workdaddy-Setup-5.2.0.9.exe', 'build-win.log', 'M87shaonv-workdaddy-M87-v5.2.0.10.zip']);
+  const extra = ALL_ASSETS.concat(['workbabby-Setup-5.2.0.9.exe', 'build-win.log', 'M87shaonv-workbabby-v5.2.0.10.zip']);
   const filtered = selectAssets(extra, { version: VERSION, platforms: 'windows' });
-  assert.ok(!filtered.uploads.includes('workdaddy-Setup-5.2.0.9.exe') && !filtered.uploads.includes('build-win.log'));
-  assert.ok(filtered.ignored.includes('M87shaonv-workdaddy-M87-v5.2.0.10.zip'));
+  assert.ok(!filtered.uploads.includes('workbabby-Setup-5.2.0.9.exe') && !filtered.uploads.includes('build-win.log'));
+  assert.ok(filtered.ignored.includes('M87shaonv-workbabby-v5.2.0.10.zip'));
   const delta = PRODUCTS.map((p) => p + '-Delta-' + VERSION + '.zip');
   const withDelta = selectAssets(ALL_ASSETS.concat(delta), { version: VERSION, platforms: 'windows' });
   assert.equal(withDelta.uploads.filter((name) => name.includes('-Delta-')).length, 4, 'Delta 资产纳入 Gitee 镜像');
@@ -70,19 +70,19 @@ test('配额守卫按实际体积拦截超额上传', () => {
   assert.ok(assertBudget(windows) < 300 * 1024 * 1024);
   const mirrored = assertBudget(files.filter((f) => isManagedAssetName(f.name, VERSION) && !f.name.endsWith('.deb')));
   assert.ok(mirrored > 550 * 1024 * 1024 && mirrored < 650 * 1024 * 1024);
-  assert.throws(() => assertBudget([{ name: 'workdaddy-Portable-5.2.0.10.zip', size: 120 * 1024 * 1024 }]), (e) => e.quota === true && /100MB/.test(e.message));
+  assert.throws(() => assertBudget([{ name: 'workbabby-Portable-5.2.0.10.zip', size: 120 * 1024 * 1024 }]), (e) => e.quota === true && /100MB/.test(e.message));
 });
 test('清理旧版本整条发行版，保留当前版本与源码包', () => {
   const downloadRoot = giteeDownloadRoot(DEFAULT_REPO, TAG);
   const releases = [
-    { id: 10, tag_name: 'v5.2.0.10', assets: [{ id: 1, name: 'workdaddy-Setup-5.2.0.10.exe', browser_download_url: downloadRoot + '/workdaddy-Setup-5.2.0.10.exe' }] },
-    { id: 9, tag_name: 'v5.2.0.9', assets: [{ id: 2, name: 'workdaddy-Setup-5.2.0.9.exe' }, { id: 3, name: 'SHA256SUMS.txt' }, { id: 6, name: 'WorkDaddy-CN-Delta-5.2.0.9.zip' }, { id: 4, name: 'M87monster-workdaddy-M87-v5.2.0.9.zip' }] },
-    { id: 8, tag_name: 'v5.2.0.8', assets: [{ id: 5, name: 'workdaddy-Portable-5.2.0.8.zip' }] },
+    { id: 10, tag_name: 'v5.2.0.10', assets: [{ id: 1, name: 'workbabby-Setup-5.2.0.10.exe', browser_download_url: downloadRoot + '/workbabby-Setup-5.2.0.10.exe' }] },
+    { id: 9, tag_name: 'v5.2.0.9', assets: [{ id: 2, name: 'workbabby-Setup-5.2.0.9.exe' }, { id: 3, name: 'SHA256SUMS.txt' }, { id: 6, name: 'WorkBabby-CN-Delta-5.2.0.9.zip' }, { id: 4, name: 'M87monster-workbabby-v5.2.0.9.zip' }] },
+    { id: 8, tag_name: 'v5.2.0.8', assets: [{ id: 5, name: 'workbabby-Portable-5.2.0.8.zip' }] },
   ];
   const opts = { keep: 1, currentReleaseId: 10, versionOf: releaseVersion, compareVersions };
   const deletions = planPrune(releases, opts);
   assert.deepEqual(deletions.map((item) => item.tag), ['v5.2.0.9', 'v5.2.0.8']);
-  assert.deepEqual(deletions[0].assets.map((asset) => asset.name), ['workdaddy-Setup-5.2.0.9.exe', 'SHA256SUMS.txt', 'WorkDaddy-CN-Delta-5.2.0.9.zip']);
+  assert.deepEqual(deletions[0].assets.map((asset) => asset.name), ['workbabby-Setup-5.2.0.9.exe', 'SHA256SUMS.txt', 'WorkBabby-CN-Delta-5.2.0.9.zip']);
   assert.deepEqual(planPrune(releases, { ...opts, keep: 2 }).map((item) => item.tag), ['v5.2.0.8']);
 });
 test('说明、参数与脱敏', () => {
@@ -97,7 +97,7 @@ test('说明、参数与脱敏', () => {
   assert.equal(parseArgs([]).platforms, 'windows,macos');
 });
 function temporaryDir(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-gitee-sync-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-gitee-sync-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -149,7 +149,7 @@ function fakeFetch(state) {
 
 test('首次同步创建发行版，重跑跳过已有附件', async (t) => {
   const dir = temporaryDir(t);
-  const files = writeAssets(dir, ['workdaddy-Setup-5.2.0.10.exe', 'workdaddy-Portable-5.2.0.10.zip', CHECKSUM_ASSET]);
+  const files = writeAssets(dir, ['workbabby-Setup-5.2.0.10.exe', 'workbabby-Portable-5.2.0.10.zip', CHECKSUM_ASSET]);
   const state = { repo: DEFAULT_REPO, tag: TAG, release: null, releases: [] };
   const { fetchImpl, calls } = fakeFetch(state);
   const summary = await runSync(syncOptions(files, fetchImpl));
@@ -159,56 +159,59 @@ test('首次同步创建发行版，重跑跳过已有附件', async (t) => {
   assert.ok(calls.some((c) => c.method === 'POST' && c.path === '/releases'));
   const second = await runSync(syncOptions(files, fetchImpl));
   assert.equal(second.created, false);
-  assert.equal(second.uploaded.length, 0);
-  assert.equal(second.skipped.length, 3);
+  // SHA256SUMS.txt 体积很小且必须覆盖，避免同体积内容变化时 Gitee 留下旧哈希。
+  assert.deepEqual(second.uploaded, [CHECKSUM_ASSET]);
+  assert.deepEqual(second.replaced, [CHECKSUM_ASSET]);
+  assert.equal(second.skipped.length, 2);
 });
 test('旧版本整条清理，删除不可用时降级删附件', async (t) => {
   const dir = temporaryDir(t);
-  const files = writeAssets(dir, ['workdaddy-Setup-5.2.0.10.exe', CHECKSUM_ASSET]);
-  const current = { id: 100, tag_name: TAG, assets: [{ id: 1, name: 'workdaddy-Setup-5.2.0.10.exe' }] };
+  const files = writeAssets(dir, ['workbabby-Setup-5.2.0.10.exe', CHECKSUM_ASSET]);
+  const current = { id: 100, tag_name: TAG, assets: [{ id: 1, name: 'workbabby-Setup-5.2.0.10.exe' }] };
   const older = [
-    { id: 99, tag_name: 'v5.2.0.9', assets: [{ id: 77, name: 'workdaddy-Setup-5.2.0.9.exe' }] },
-    { id: 98, tag_name: 'v5.2.0.8', assets: [{ id: 5, name: 'workdaddy-Portable-5.2.0.8.zip' }] },
+    { id: 99, tag_name: 'v5.2.0.9', assets: [{ id: 77, name: 'workbabby-Setup-5.2.0.9.exe' }] },
+    { id: 98, tag_name: 'v5.2.0.8', assets: [{ id: 5, name: 'workbabby-Portable-5.2.0.8.zip' }] },
   ];
   const state = { repo: DEFAULT_REPO, tag: TAG, release: current, releases: [current, ...older] };
   const summary = await runSync(syncOptions(files, fakeFetch(state).fetchImpl));
   assert.deepEqual(state.deletedReleases, [99, 98]);
   assert.deepEqual(summary.pruned, ['v5.2.0.9', 'v5.2.0.8']);
   assert.equal(state.deleted, undefined);
-  const fallback = { repo: DEFAULT_REPO, tag: TAG, release: { id: 100, tag_name: TAG, assets: [{ id: 1, name: 'workdaddy-Setup-5.2.0.10.exe' }] }, deleteReleaseFails: true };
+  const fallback = { repo: DEFAULT_REPO, tag: TAG, release: { id: 100, tag_name: TAG, assets: [{ id: 1, name: 'workbabby-Setup-5.2.0.10.exe' }] }, deleteReleaseFails: true };
   fallback.releases = [fallback.release, ...older];
   const second = await runSync(syncOptions(files, fakeFetch(fallback).fetchImpl));
   assert.deepEqual(fallback.deleted, [77, 5]);
-  assert.deepEqual(second.pruned, ['v5.2.0.9/workdaddy-Setup-5.2.0.9.exe', 'v5.2.0.8/workdaddy-Portable-5.2.0.8.zip']);
+  assert.deepEqual(second.pruned, ['v5.2.0.9/workbabby-Setup-5.2.0.9.exe', 'v5.2.0.8/workbabby-Portable-5.2.0.8.zip']);
 });
 test('同名附件体积变化删了重传，缺失附件补传', async (t) => {
   const dir = temporaryDir(t);
-  const files = writeAssets(dir, ['workdaddy-Setup-5.2.0.10.exe', CHECKSUM_ASSET], 16);
-  const current = { id: 100, tag_name: TAG, assets: [{ id: 11, name: 'workdaddy-Setup-5.2.0.10.exe', size: 8 }, { id: 12, name: CHECKSUM_ASSET, size: 16 }] };
+  const files = writeAssets(dir, ['workbabby-Setup-5.2.0.10.exe', CHECKSUM_ASSET], 16);
+  const current = { id: 100, tag_name: TAG, assets: [{ id: 11, name: 'workbabby-Setup-5.2.0.10.exe', size: 8 }, { id: 12, name: CHECKSUM_ASSET, size: 16 }] };
   const state = { repo: DEFAULT_REPO, tag: TAG, release: current, releases: [current] };
   const { fetchImpl } = fakeFetch(state);
   const summary = await runSync(syncOptions(files, fetchImpl));
-  assert.deepEqual(summary.replaced, ['workdaddy-Setup-5.2.0.10.exe']);
-  assert.deepEqual(summary.uploaded, ['workdaddy-Setup-5.2.0.10.exe']);
-  assert.deepEqual(summary.skipped, [CHECKSUM_ASSET]);
-  assert.deepEqual(state.deleted, [11]);
-  const dmg = writeAssets(dir, ['workdaddy-5.2.0.10.dmg'], 24).concat(writeAssets(dir, [CHECKSUM_ASSET], 16));
+  assert.deepEqual(summary.replaced, ['workbabby-Setup-5.2.0.10.exe', CHECKSUM_ASSET]);
+  assert.deepEqual(summary.uploaded, ['workbabby-Setup-5.2.0.10.exe', CHECKSUM_ASSET]);
+  assert.deepEqual(summary.skipped, []);
+  assert.deepEqual(state.deleted, [11, 12]);
+  const dmg = writeAssets(dir, ['workbabby-5.2.0.10.dmg'], 24).concat(writeAssets(dir, [CHECKSUM_ASSET], 16));
+  // dmg 与 SHA256SUMS 都是本次 files：已有 Setup 命中跳过，SHA256SUMS 永远覆盖上传。
   const addOn = await runSync(syncOptions(dmg, fetchImpl, { platforms: 'windows,macos' }));
-  assert.deepEqual(addOn.uploaded, ['workdaddy-5.2.0.10.dmg']);
+  assert.deepEqual(addOn.uploaded.sort(), ['SHA256SUMS.txt', 'workbabby-5.2.0.10.dmg'].sort());
 });
 test('强制覆盖时同名同体积附件也删掉重传', async (t) => {
   const dir = temporaryDir(t);
-  const files = writeAssets(dir, ['workdaddy-Setup-5.2.0.10.exe', CHECKSUM_ASSET], 16);
-  const current = { id: 100, tag_name: TAG, assets: [{ id: 11, name: 'workdaddy-Setup-5.2.0.10.exe', size: 16 }, { id: 12, name: CHECKSUM_ASSET, size: 16 }] };
+  const files = writeAssets(dir, ['workbabby-Setup-5.2.0.10.exe', CHECKSUM_ASSET], 16);
+  const current = { id: 100, tag_name: TAG, assets: [{ id: 11, name: 'workbabby-Setup-5.2.0.10.exe', size: 16 }, { id: 12, name: CHECKSUM_ASSET, size: 16 }] };
   const state = { repo: DEFAULT_REPO, tag: TAG, release: current, releases: [current] };
   const summary = await runSync(syncOptions(files, fakeFetch(state).fetchImpl, { replaceExisting: true }));
-  assert.deepEqual(summary.replaced, ['workdaddy-Setup-5.2.0.10.exe', CHECKSUM_ASSET]);
-  assert.deepEqual(summary.uploaded, ['workdaddy-Setup-5.2.0.10.exe', CHECKSUM_ASSET]);
+  assert.deepEqual(summary.replaced, ['workbabby-Setup-5.2.0.10.exe', CHECKSUM_ASSET]);
+  assert.deepEqual(summary.uploaded, ['workbabby-Setup-5.2.0.10.exe', CHECKSUM_ASSET]);
   assert.deepEqual(state.deleted, [11, 12]);
 });
 test('发行版 PATCH 失败时只删发行版保留 git 标签并重建', async (t) => {
   const dir = temporaryDir(t);
-  const files = writeAssets(dir, ['workdaddy-Setup-5.2.0.10.exe', CHECKSUM_ASSET]);
+  const files = writeAssets(dir, ['workbabby-Setup-5.2.0.10.exe', CHECKSUM_ASSET]);
   const current = { id: 100, tag_name: TAG, assets: [] };
   const state = { repo: DEFAULT_REPO, tag: TAG, release: current, releases: [current], patchFails: true };
   const { fetchImpl, calls } = fakeFetch(state);
@@ -224,7 +227,7 @@ test('发行版 PATCH 失败时只删发行版保留 git 标签并重建', async
 });
 test('缺少校验文件时拒绝同步', async (t) => {
   const dir = temporaryDir(t);
-  const files = writeAssets(dir, ['workdaddy-Setup-5.2.0.10.exe']);
+  const files = writeAssets(dir, ['workbabby-Setup-5.2.0.10.exe']);
   await assert.rejects(runSync(syncOptions(files, fakeFetch({ repo: DEFAULT_REPO, tag: TAG, release: null, releases: [] }).fetchImpl)), /SHA256SUMS\.txt/);
 });
 test('匿名校验要求资产公开可读且下载地址逐字一致', async () => {
@@ -232,21 +235,21 @@ test('匿名校验要求资产公开可读且下载地址逐字一致', async ()
   const good = {
     tag_name: TAG,
     assets: [
-      asset('workdaddy-Setup-5.2.0.10.exe', expectedAssetUrl(DEFAULT_REPO, TAG, 'workdaddy-Setup-5.2.0.10.exe')),
-      asset('M87monster-workdaddy-M87-v5.2.0.10.zip', 'https://gitee.com/M87monster/workdaddy-M87/archive/refs/tags/v5.2.0.10.zip'),
+      asset('workbabby-Setup-5.2.0.10.exe', expectedAssetUrl(DEFAULT_REPO, TAG, 'workbabby-Setup-5.2.0.10.exe')),
+      asset('M87monster-workbabby-v5.2.0.10.zip', 'https://gitee.com/M87monster/WorkBabby/archive/refs/tags/v5.2.0.10.zip'),
     ],
   };
   const run = (release) => verifyAnonymous({
-    repo: DEFAULT_REPO, tag: TAG, expected: ['workdaddy-Setup-5.2.0.10.exe'],
+    repo: DEFAULT_REPO, tag: TAG, expected: ['workbabby-Setup-5.2.0.10.exe'],
     fetchImpl: async () => ({ ok: true, status: 200, text: async () => JSON.stringify(release) }),
   });
   assert.equal((await run(good)).root, giteeDownloadRoot(DEFAULT_REPO, TAG));
   await assert.rejects(run({ tag_name: TAG, assets: [] }), /匿名读取缺少/);
-  await assert.rejects(run({ tag_name: TAG, assets: [asset('workdaddy-Setup-5.2.0.10.exe', 'https://example.com/x.exe')] }), /下载地址与更新口径不一致/);
+  await assert.rejects(run({ tag_name: TAG, assets: [asset('workbabby-Setup-5.2.0.10.exe', 'https://example.com/x.exe')] }), /下载地址与更新口径不一致/);
 });
 test('真实上传走流式 multipart', async (t) => {
   const dir = temporaryDir(t);
-  const name = 'workdaddy-Portable-5.2.0.10.zip';
+  const name = 'workbabby-Portable-5.2.0.10.zip';
   const filePath = path.join(dir, name);
   const payload = Buffer.alloc(128 * 1024, 7);
   fs.writeFileSync(filePath, payload);
@@ -267,7 +270,7 @@ test('真实上传走流式 multipart', async (t) => {
   assert.match(received.headers['content-type'], /^multipart\/form-data; boundary=/);
   const text = received.body.toString('latin1');
   assert.match(text, /name="access_token"\r\n\r\ntest-token/);
-  assert.match(text, /name="file"; filename="workdaddy-Portable-5\.2\.0\.10\.zip"/); assert.ok(received.body.includes(payload));
+  assert.match(text, /name="file"; filename="workbabby-Portable-5\.2\.0\.10\.zip"/); assert.ok(received.body.includes(payload));
 });
 function expectedFile(t, assets) {
   const dir = temporaryDir(t);
@@ -278,12 +281,12 @@ function expectedFile(t, assets) {
 
 test('只读判定：缺附件、体积变化、齐全、无发行版与强制模式', async (t) => {
   const base = { repo: DEFAULT_REPO, tag: TAG, version: VERSION, platforms: 'windows' };
-  const expected = [{ name: 'workdaddy-Setup-5.2.0.10.exe', size: 100 }, { name: 'workdaddy-Portable-5.2.0.10.zip', size: 50 }, { name: 'WorkDaddy_5.2.0.10_amd64.deb', size: 999 }, { name: CHECKSUM_ASSET, size: 10 }];
+  const expected = [{ name: 'workbabby-Setup-5.2.0.10.exe', size: 100 }, { name: 'workbabby-Portable-5.2.0.10.zip', size: 50 }, { name: 'WorkBabby_5.2.0.10_amd64.deb', size: 999 }, { name: CHECKSUM_ASSET, size: 10 }];
   const file = expectedFile(t, expected);
   const remote = (assets) => fakeFetch({ repo: DEFAULT_REPO, tag: TAG, release: assets ? { id: 1, tag_name: TAG, assets } : null }).fetchImpl;
   const missing = await checkSyncNeeded({ ...base, expectedFile: file, fetchImpl: remote([{ name: CHECKSUM_ASSET, size: 10 }]) });
   assert.equal(missing.needed, true);
-  assert.deepEqual(missing.missing.sort(), ['workdaddy-Portable-5.2.0.10.zip', 'workdaddy-Setup-5.2.0.10.exe']);
+  assert.deepEqual(missing.missing.sort(), ['workbabby-Portable-5.2.0.10.zip', 'workbabby-Setup-5.2.0.10.exe']);
   assert.equal(missing.expected, 3);
   const complete = expected.slice(0, 1).concat(expected[3]);
   const completeFile = expectedFile(t, complete);
@@ -293,7 +296,7 @@ test('只读判定：缺附件、体积变化、齐全、无发行版与强制�
   assert.equal(absent.reason, 'gitee-release-missing');
   const forced = await checkSyncNeeded({ ...base, expectedFile: completeFile, replaceExisting: true, fetchImpl: async () => { throw new Error('不应请求'); } });
   assert.equal(forced.reason, 'force');
-  const stale = await checkSyncNeeded({ ...base, expectedFile: completeFile, fetchImpl: remote([{ name: 'workdaddy-Setup-5.2.0.10.exe', size: 90 }, expected[3]]) });
+  const stale = await checkSyncNeeded({ ...base, expectedFile: completeFile, fetchImpl: remote([{ name: 'workbabby-Setup-5.2.0.10.exe', size: 90 }, expected[3]]) });
   assert.equal(stale.reason, 'assets-missing-or-stale'); assert.equal(stale.needed, true);
 });
 

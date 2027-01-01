@@ -24,7 +24,7 @@ backup-*/
 /design/
 *.miora
 
-# 本地运行数据（正常位于 %APPDATA%\WorkDaddy）
+# 本地运行数据（正常位于 %APPDATA%\WorkBabby）
 accounts/
 .api-token
 telemetry/
@@ -58,14 +58,30 @@ measure-*.js
 /measure-*
 
 # 便携包产物（由 build-win-zip.sh 生成，仓库内用 scripts/ 下的同名入口）
+/Start-WorkBabby.cmd
+/Stop-WorkBabby.cmd
+/Start-WorkBabbyAI.cmd
+/Stop-WorkBabbyAI.cmd
+/Start-CodeBabby.cmd
+/Stop-CodeBabby.cmd
+/Start-CodeBabbyAI.cmd
+/Stop-CodeBabbyAI.cmd
+# 改名前的旧产物名（旧版本本地构建可能遗留，继续忽略避免误提交）
 /Start-WorkDaddy.cmd
 /Stop-WorkDaddy.cmd
 /Start-WorkDaddyAI.cmd
 /Stop-WorkDaddyAI.cmd
 /Start-CodeDaddyCN.cmd
 /Stop-CodeDaddyCN.cmd
+WorkBabby.portable
+WorkBabbyAI.portable
+CodeBabby.portable
+CodeBabbyAI.portable
 WorkDaddy.portable
-scripts/WorkDaddy.ico
+scripts/WorkBabby.ico
+scripts/WorkBabbyAI.ico
+scripts/CodeBabby.ico
+scripts/CodeBabbyAI.ico
 
 # GitHub Actions 工作流需要纳入版本控制
 !.github/

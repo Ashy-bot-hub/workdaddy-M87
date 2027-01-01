@@ -91,7 +91,7 @@ test('diff 正确：files 含新增/变化/package-manifest，removed 只取上�
     'keep.js': 'same',
     'removed.js': 'to-remove',
     'orphan.js': 'not-in-manifest',
-    'win/workdaddy.iss': 'iss-old',
+    'win/workbabby.iss': 'iss-old',
     'data.bin': blob('stable'),
   };
   const currentFiles = {
@@ -101,7 +101,7 @@ test('diff 正确：files 含新增/变化/package-manifest，removed 只取上�
     'added.js': 'new-file',
     'data.bin': blob('stable'),
   };
-  const manifestItems = ['daemon.js', 'inject.js', 'keep.js', 'removed.js', 'win/workdaddy.iss', 'data.bin'];
+  const manifestItems = ['daemon.js', 'inject.js', 'keep.js', 'removed.js', 'win/workbabby.iss', 'data.bin'];
   const result = delta.buildDeltaArtifacts({
     version: TO, from: FROM,
     currentZips: zipSet(currentFiles),
@@ -156,7 +156,7 @@ test('daemon.js 未变化也强制写入 files；delta 不小于对应 Runtime �
 });
 
 test('路径安全：拒绝越界/保留路径与运行时受保护文件，大小写重复条目拒绝', () => {
-  for (const good of ['scripts/daemon.js', 'scripts/assets/logo.svg', 'scripts/win/workdaddy.iss', 'scripts/a.b/c_d-e.js']) {
+  for (const good of ['scripts/daemon.js', 'scripts/assets/logo.svg', 'scripts/win/workbabby.iss', 'scripts/a.b/c_d-e.js']) {
     assert.equal(delta.validateDeltaPath(good), good);
   }
   const bad = [
@@ -166,10 +166,32 @@ test('路径安全：拒绝越界/保留路径与运行时受保护文件，大�
   ];
   for (const value of bad) assert.throws(() => delta.validateDeltaPath(value), /delta 路径/, value);
   for (const protectedPath of ['scripts/runtime/a.js', 'scripts/apply-update.ps1', 'scripts/windows-process-boundary.ps1',
-    'scripts/launcher.cmd', 'scripts/win/workdaddy.iss', 'scripts/launcher-x.vbs']) {
+    'scripts/launcher.cmd', 'scripts/win/workbabby.iss', 'scripts/launcher-x.vbs',
+    'scripts/apply-update.sh', 'scripts/apply-update-linux.sh']) {
     assert.equal(delta.isProtectedDeltaPath(protectedPath), true, protectedPath);
   }
   assert.equal(delta.isProtectedDeltaPath('scripts/inject.js'), false);
+  // 根级 apply-update*.sh 出现在 Runtime 包时不能进 delta files，也不能报错阻断整个增量。
+  const filler = require('node:crypto').randomBytes(32768);
+  const currentSh = writeZipEntries([
+    { name: 'scripts/daemon.js', data: 'x' },
+    { name: 'scripts/apply-update.sh', data: 'new-sh' },
+    { name: 'scripts/filler.bin', data: filler },
+  ]);
+  const previousSh = writeZipEntries([
+    { name: 'scripts/daemon.js', data: 'old-daemon' },
+    { name: 'scripts/apply-update.sh', data: 'old-sh' },
+    { name: 'scripts/filler.bin', data: filler },
+  ]);
+  const shDelta = delta.buildDeltaArtifacts({
+    version: TO, from: FROM,
+    currentZips: new Map(PRODUCT_IDS.map((id) => [id, currentSh])),
+    previousZips: new Map(PRODUCT_IDS.map((id) => [id, previousSh])),
+  });
+  assert.equal(shDelta.generated, true);
+  for (const product of shDelta.products) {
+    assert.ok(!product.manifest.files.some((item) => item.path === 'scripts/apply-update.sh'), '保留脚本不得进入 delta files');
+  }
   const daemonFiles = { 'daemon.js': 'x', 'data.bin': blob('x') };
   for (const forbidden of ['scripts/runtime/x.js', 'scripts/apply-update.ps1', 'scripts/launcher.cmd']) {
     const zip = writeZipEntries([
@@ -226,7 +248,7 @@ test('上一版 Release 选择：排除 draft/prerelease/当前版本，按实�
 });
 
 test('runDeltaBuild 落盘 4 个 delta 与 delta-meta.json；CLI 正常退出，缺基线跳过不写半份', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-delta-build-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-delta-build-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const currentDir = path.join(dir, 'current');
   const previousDir = path.join(dir, 'previous');
@@ -278,7 +300,7 @@ test('runDeltaBuild 落盘 4 个 delta 与 delta-meta.json；CLI 正常退出，
 });
 
 test('Gitee 本地发布路径：用 GitHub 上一版 Runtime 资产生成本地 delta，拿不到基线则跳过', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-gitee-delta-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-gitee-delta-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const assetDir = path.join(dir, 'assets');
   const cacheDir = path.join(dir, 'cache');

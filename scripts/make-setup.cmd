@@ -1,7 +1,7 @@
 @echo off
 rem ============================================================
-rem  WorkDaddy Windows 自解压安装包生成脚本
-rem  用法：在仓库根目录双击 / 运行本脚本，产出 release\WorkDaddy-Setup.exe
+rem  WorkBabby Windows 自解压安装包生成脚本
+rem  用法：在仓库根目录双击 / 运行本脚本，产出 release\WorkBabby-Setup.exe
 rem  产物：双击运行即可自动安装 + 创建桌面图标（无需任何编译器，仅用系统自带 IExpress）
 rem ============================================================
 setlocal
@@ -10,8 +10,8 @@ cd /d "%~dp0..\.."             rem 定位到仓库根目录
 
 set "SCRIPTS_DIR=%~dp0"        rem scripts\ 的绝对路径（带尾部反斜杠）
 set "SED_TEMPLATE=%~dp0win\setup.sed"
-set "SED_TMP=%TEMP%\workdaddy-setup.sed"
-set "OUT=release\WorkDaddy-Setup.exe"
+set "SED_TMP=%TEMP%\workbabby-setup.sed"
+set "OUT=release\WorkBabby-Setup.exe"
 set "VERSION="
 
 rem ---- 读取 daemon.js 里的版本号（DAEMON_VERSION = 'x.y.z'）
@@ -54,7 +54,7 @@ if not exist "%OUT_FULL%" (
 echo.
 echo ============================================================
 echo  生成完成：%OUT_FULL%
-echo  用法：发给用户双击 WorkDaddy-Setup.exe，即自动安装并创建桌面图标。
-echo  卸载：运行 %LOCALAPPDATA%\Programs\WorkDaddy\scripts\uninstall-win.ps1
+echo  用法：发给用户双击 WorkBabby-Setup.exe，即自动安装并创建桌面图标。
+echo  卸载：运行 %LOCALAPPDATA%\Programs\WorkBabby\scripts\uninstall-win.ps1
 echo ============================================================
 pause

@@ -32,8 +32,8 @@ $buildProduct = $buildProducts.PSObject.Properties[$Profile].Value
 if (-not $buildProduct) { throw "Unknown build profile: $Profile" }
 $productName = $buildProduct.productName
 $packageName = $buildProduct.packageName
-# 发布资产文件名用统一后缀的产品名（WorkDaddy-CN / WorkDaddy-AI / CodeDaddy-CN /
-# CodeDaddy-AI）：与 packageName 同源，只是大写展示；包内身份与图标文件名继续用 packageName。
+# 发布资产文件名用统一后缀的产品名（WorkBabby-CN / WorkBabby-AI / CodeBabby-CN /
+# CodeBabby-AI）：与 packageName 同源，只是大写展示；包内身份与图标文件名继续用 packageName。
 $assetPrefix = $buildProduct.assetPrefix
 if (-not $assetPrefix) { throw 'BUILD_PRODUCTS is missing assetPrefix.' }
 $startDescription = ('立即打开 ' + $productName)
@@ -69,13 +69,13 @@ if (-not $IsccPath -or -not (Test-Path -LiteralPath $IsccPath -PathType Leaf)) {
   throw 'Inno Setup 6 ISCC.exe was not found.'
 }
 
-$stageRoot = Join-Path ([IO.Path]::GetTempPath()) ('workdaddy-installer-' + [guid]::NewGuid().ToString('N'))
+$stageRoot = Join-Path ([IO.Path]::GetTempPath()) ('workbabby-installer-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
 $runtimeTemp = ''
 try {
   Expand-Archive -LiteralPath $zipPath -DestinationPath $stageRoot -Force
   $scriptsPayload = Join-Path $stageRoot 'scripts'
-  # 包内入口文件名跟随产品（WorkDaddyLauncher.exe / CodeDaddyLauncher.exe …），
+  # 包内入口文件名跟随产品（WorkBabbyLauncher.exe / CodeBabbyLauncher.exe …），
   # 这里按结构校验而不是硬编码产品名，避免新增产品时漏改；产品身份由 profile-id.txt 保证。
   $launcherFile = @(Get-ChildItem -LiteralPath $stageRoot -Filter '*Launcher.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1)
   $markerFile = @(Get-ChildItem -LiteralPath $stageRoot -Filter '*.portable' -File -ErrorAction SilentlyContinue | Select-Object -First 1)
@@ -86,8 +86,8 @@ try {
   }
   $launcherFileName = $launcherFile.Name
   # 图标文件名必须与产品一致：优先取与启动器同名的 <fileBase>.ico。
-  # 暂存目录里还留着 WorkDaddy-1.2.23.ico（旧版回退图标），按「第一个 .ico」
-  # 选择会让 WorkDaddy 拿到旧图标，而其余产品拿到改名后的新图标。
+  # 暂存目录里还留着 WorkBabby-1.2.23.ico（旧版回退图标），按「第一个 .ico」
+  # 选择会让 WorkBabby 拿到旧图标，而其余产品拿到改名后的新图标。
   $iconBase = $launcherFileName -replace 'Launcher\.exe$', ''
   $iconFile = Get-Item -LiteralPath (Join-Path $scriptsPayload ($iconBase + '.ico')) -ErrorAction SilentlyContinue
   if (-not $iconFile) {
@@ -174,7 +174,7 @@ try {
   } finally {
     $probeArchive.Dispose()
   }
-  $iss = Join-Path $scriptsRoot 'win\workdaddy.iss'
+  $iss = Join-Path $scriptsRoot 'win\workbabby.iss'
   $args = @(
     "/DAppVersion=$version",
     "/DProfileId=$Profile",

@@ -1,4 +1,4 @@
-; IExpress 自解压安装包配置 —— 用于把 scripts\ 打成 WorkDaddy-Setup.exe
+; IExpress 自解压安装包配置 —— 用于把 scripts\ 打成 WorkBabby-Setup.exe
 ; 用法：iexpress /N /Q setup.sed    （由 make-setup.cmd 调用，自动填充源目录占位符）
 [Version]
 Class=IEXPRESS
@@ -19,8 +19,8 @@ SourceFiles0=__SCRIPTS_DIR__
 %FILE0%=
 
 [Strings]
-AppName=WorkDaddy
+AppName=WorkBabby
 AppVer=__VERSION__
-AppComments=WorkDaddy – WorkBuddy 增强工具（Windows 安装包）
+AppComments=WorkBabby – WorkBuddy 增强工具（Windows 安装包）
 AppURL=
 InstallProgram=%comspec% /d /c install-win.cmd

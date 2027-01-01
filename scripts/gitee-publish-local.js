@@ -57,7 +57,7 @@ const { MANIFEST_ASSET, PRODUCT_IDS, VERSION_PATTERN, buildUpdateManifest, delta
 const { selectPreviousRelease, runDeltaBuild } = require('./build-win-delta.js');
 
 const ROOT = path.join(__dirname, '..');
-const GITHUB_REPO = 'M87shaonv/workdaddy-M87';
+const GITHUB_REPO = 'M87shaonv/WorkBabby';
 const CACHE_ROOT = path.join(ROOT, 'release', '.cache', 'gitee-publish');
 const TOKEN_FILES = [
   path.join(ROOT, 'release', '.cache', 'gitee-token.txt'),
@@ -78,7 +78,7 @@ const USAGE = [
   '  --skip-refs            不推送分支与标签到 Gitee',
   '  --no-verify            跳过匿名回读校验',
   '  --keep <n>             保留最近 n 个发行版，默认 1',
-  '  --repo <owner/repo>    默认 M87monster/workdaddy-M87',
+  '  --repo <owner/repo>    默认 M87monster/WorkBabby',
   '  --github-repo <repo>   默认 ' + GITHUB_REPO,
   '  --notes-file <文件>    覆盖发行版说明正文',
   '  --target <commit>      覆盖 Gitee 发行版 target_commitish（默认取标签指向的提交）',
@@ -161,7 +161,7 @@ function resolveToken(options, env = process.env, tokenFiles = TOKEN_FILES) {
 
 function githubHeaders(env = process.env) {
   const headers = {
-    'User-Agent': 'workdaddy-gitee-publish',
+    'User-Agent': 'workbabby-gitee-publish',
     Accept: 'application/vnd.github+json',
   };
   const token = env.GITHUB_TOKEN || env.GH_TOKEN;
@@ -508,7 +508,7 @@ async function downloadRangeAttempt(url, tempPath, start, end, expectedLen, fetc
     response = await fetchImpl(url, {
       redirect: 'follow',
       headers: {
-        'User-Agent': 'workdaddy-gitee-publish',
+        'User-Agent': 'workbabby-gitee-publish',
         Range: 'bytes=' + start + '-' + end,
       },
       signal,
@@ -648,7 +648,7 @@ async function downloadSingle(url, dest, fetchImpl, { name, log, expectedSize } 
   const startedAt = Date.now();
   const response = await fetchImpl(url, {
     redirect: 'follow',
-    headers: { 'User-Agent': 'workdaddy-gitee-publish' },
+    headers: { 'User-Agent': 'workbabby-gitee-publish' },
     signal: AbortSignal.timeout(60 * 60 * 1000),
   });
   if (!response.ok || !response.body) {
@@ -974,7 +974,7 @@ async function triggerGiteeRemoteMirrorPull({ api = DEFAULT_API, token, repo, fe
   const url = String(api).replace(/\/+$/, '') + '/repos/' + repo + '/remote_mirror/pull?access_token=' + encodeURIComponent(token);
   const response = await fetchImpl(url, {
     method: 'POST',
-    headers: { 'User-Agent': 'workdaddy-gitee-publish' },
+    headers: { 'User-Agent': 'workbabby-gitee-publish' },
     signal: AbortSignal.timeout(30000),
   });
   const text = await response.text();
@@ -1064,7 +1064,7 @@ function resolveTargetCommit(tag, { cwd = ROOT, log = console.log } = {}) {
 async function fetchGiteeLogin({ api = DEFAULT_API, token, fetchImpl = fetch }) {
   const url = String(api).replace(/\/+$/, '') + '/user?access_token=' + encodeURIComponent(token);
   const response = await fetchImpl(url, {
-    headers: { 'User-Agent': 'workdaddy-gitee-publish' },
+    headers: { 'User-Agent': 'workbabby-gitee-publish' },
     signal: AbortSignal.timeout(20000),
   });
   const text = await response.text();

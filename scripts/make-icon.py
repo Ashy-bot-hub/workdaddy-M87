@@ -9,10 +9,10 @@ import xml.etree.ElementTree as ET
 
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
-SOURCE = os.path.join(ROOT, 'scripts', 'assets', 'workdaddy-logo.svg')
-PNG_OUT = os.path.join(ROOT, 'scripts', 'assets', 'workdaddy-icon-foreground.png')
-MAC_OUT = os.path.join(ROOT, 'scripts', 'assets', 'WorkDaddy.icns')
-WIN_OUT = os.path.join(ROOT, 'release', 'WorkDaddy.ico')
+SOURCE = os.path.join(ROOT, 'scripts', 'assets', 'workbabby-logo.svg')
+PNG_OUT = os.path.join(ROOT, 'scripts', 'assets', 'workbabby-icon-foreground.png')
+MAC_OUT = os.path.join(ROOT, 'scripts', 'assets', 'WorkBabby.icns')
+WIN_OUT = os.path.join(ROOT, 'release', 'WorkBabby.ico')
 ICON_SIZES = [16, 24, 32, 48, 64, 128, 256]
 
 
@@ -93,7 +93,7 @@ def main():
     magick = require_tool('magick')
     iconutil = require_tool('iconutil')
     rsvg = require_tool('rsvg-convert')
-    with tempfile.TemporaryDirectory(prefix='workdaddy-icon-') as temp_dir:
+    with tempfile.TemporaryDirectory(prefix='workbabby-icon-') as temp_dir:
         base = os.path.join(temp_dir, 'website-logo.png')
         render_base(magick, rsvg, base)
         build_mac_icon(magick, iconutil, temp_dir, base)

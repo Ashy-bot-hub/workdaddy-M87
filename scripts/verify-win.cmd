@@ -1,6 +1,6 @@
 @echo off
 rem ============================================================
-rem  WorkDaddy Windows 安装包自检脚本（双击运行）
+rem  WorkBabby Windows 安装包自检脚本（双击运行）
 rem  作用：验证 Setup.exe / zip 解出的 scripts 是否「完整、可装、可启动」
 rem  不修改任何系统状态，纯只读检查，可放心重复运行。
 rem ============================================================
@@ -12,7 +12,7 @@ cd /d "%~dp0"
 set "SCRIPT_DIR=%~dp0"
 
 echo ============================================================
-echo  WorkDaddy 安装包自检
+echo  WorkBabby 安装包自检
 echo ============================================================
 
 set "FAIL=0"
@@ -28,16 +28,16 @@ for %%F in (daemon.js session-db.js secure-transfer.js lib.js session-transfer.j
 )
 if exist "%SCRIPT_DIR%daemon.js" echo   核心 daemon.js 存在
 rem 顶层一键安装/启动入口（zip 根，staging 打包时复制到 install 目录根）
-if exist "%SCRIPT_DIR%..\Install-WorkDaddy.cmd" (
-  echo   顶层入口 Install-WorkDaddy.cmd 存在
+if exist "%SCRIPT_DIR%..\Install-WorkBabby.cmd" (
+  echo   顶层入口 Install-WorkBabby.cmd 存在
 ) else (
-  echo   提示: 顶层 Install-WorkDaddy.cmd 未就位（打包时从 scripts\ 提升到 zip 根）
+  echo   提示: 顶层 Install-WorkBabby.cmd 未就位（打包时从 scripts\ 提升到 zip 根）
 )
-if exist "%SCRIPT_DIR%..\Start-WorkDaddy.cmd" echo   顶层入口 Start-WorkDaddy.cmd 存在
-if exist "%SCRIPT_DIR%..\Uninstall-WorkDaddy.cmd" (
-  echo   顶层入口 Uninstall-WorkDaddy.cmd 存在
+if exist "%SCRIPT_DIR%..\Start-WorkBabby.cmd" echo   顶层入口 Start-WorkBabby.cmd 存在
+if exist "%SCRIPT_DIR%..\Uninstall-WorkBabby.cmd" (
+  echo   顶层入口 Uninstall-WorkBabby.cmd 存在
 ) else (
-  echo   提示: 顶层 Uninstall-WorkDaddy.cmd 未就位（打包时从 scripts\ 提升到 zip 根）
+  echo   提示: 顶层 Uninstall-WorkBabby.cmd 未就位（打包时从 scripts\ 提升到 zip 根）
 )
 if not exist "%SCRIPT_DIR%node_modules\ws\index.js" (
   echo   警告: node_modules\ws 缺失（DevTools 代理降级，其他功能不受影响）
@@ -81,7 +81,7 @@ for %%F in (windows-process-boundary.ps1 windows-relaunch-standard.ps1 prepare-w
 rem ---- 5) 自启清理状态与安装目录回写测试（读态 + 安装目录可写性探测）----
 echo.
 echo [5/6] 检查安装目标可写 + 旧自启状态...
-set "APPDIR=%LOCALAPPDATA%\Programs\WorkDaddy"
+set "APPDIR=%LOCALAPPDATA%\Programs\WorkBabby"
 if exist "%APPDIR%\scripts\daemon.js" (
   echo   已安装版本: "%APPDIR%" 存在
 ) else (
@@ -100,8 +100,8 @@ tasklist 2>nul | findstr /i "WorkBuddy" >nul && (
 ) || (
   echo   WorkBuddy 未运行（安装时会以调试模式拉起）
 )
-if exist "%USERPROFILE%\Desktop\WorkDaddy.lnk" (
-  echo   桌面已有 WorkDaddy 图标
+if exist "%USERPROFILE%\Desktop\WorkBabby.lnk" (
+  echo   桌面已有 WorkBabby 图标
 )
 
 echo.

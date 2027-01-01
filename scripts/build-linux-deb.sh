@@ -6,7 +6,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-DEB_ARCH="${WORKDADDY_BUILD_ARCH:-amd64}"
+DEB_ARCH="${WORKBABBY_BUILD_ARCH:-amd64}"
 case "$DEB_ARCH" in
   amd64)
     NODE_ARCH=x64
@@ -59,7 +59,7 @@ else
 fi
 
 SOURCE_VERSION="$(sed -n "s/^const DAEMON_VERSION = '\([^']*\)';/\1/p" scripts/daemon.js | head -1)"
-VERSION="${WORKDADDY_BUILD_VERSION:-$SOURCE_VERSION}"
+VERSION="${WORKBABBY_BUILD_VERSION:-$SOURCE_VERSION}"
 if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
   echo "版本号必须是 x.y.z 或 x.y.z.w: $VERSION" >&2
   exit 2
@@ -71,7 +71,7 @@ WS_SHA256=df3454ef205791ce50b5b9241762dcf9bfe1aa9f7f01d3057229be7dac0c2dc3
 TEMP="$(mktemp -d)"
 trap 'rm -rf -- "$TEMP"' EXIT
 COMMON="$TEMP/common"
-COMMON_SCRIPTS="$COMMON/opt/workdaddy/scripts"
+COMMON_SCRIPTS="$COMMON/opt/workbabby/scripts"
 mkdir -p "$COMMON_SCRIPTS/runtime/node" "$COMMON_SCRIPTS/node_modules/ws" "$COMMON_SCRIPTS/assets" \
   "$COMMON/usr/share/icons/hicolor/1024x1024/apps" release/linux
 
@@ -95,9 +95,9 @@ fetch_archive() {
   }
 }
 
-fetch_archive "${WORKDADDY_NODE_ARCHIVE:-}" \
+fetch_archive "${WORKBABBY_NODE_ARCHIVE:-}" \
   "https://nodejs.org/dist/v22.23.1/$NODE_ARCHIVE_NAME" "$NODE_SHA256" "$TEMP/$NODE_ARCHIVE_NAME"
-fetch_archive "${WORKDADDY_WS_ARCHIVE:-}" \
+fetch_archive "${WORKBABBY_WS_ARCHIVE:-}" \
   "https://registry.npmjs.org/ws/-/$WS_ARCHIVE_NAME" "$WS_SHA256" "$TEMP/$WS_ARCHIVE_NAME"
 mkdir -p "$TEMP/node"
 tar -xJf "$TEMP/$NODE_ARCHIVE_NAME" -C "$TEMP/node"
@@ -116,26 +116,26 @@ cp scripts/*-linux.sh "$COMMON_SCRIPTS/"
 cp -R scripts/builtin "$COMMON_SCRIPTS/builtin"
 cp -R scripts/codebuddy-cli-plugin "$COMMON_SCRIPTS/codebuddy-cli-plugin"
 cp -R scripts/builtin-overrides "$COMMON_SCRIPTS/builtin-overrides"
-cp scripts/assets/workdaddy-logo.svg scripts/assets/workdaddy-app-icon-source.svg \
+cp scripts/assets/workbabby-logo.svg scripts/assets/workbabby-app-icon-source.svg \
   scripts/assets/workbuddy-buddy-mark.svg "$COMMON_SCRIPTS/assets/"
 # 窗口与标题栏图标：/panel/icon.ico 与浏览器应用窗口任务栏使用产品图标
-if [ -f release/WorkDaddy.ico ]; then
-  cp release/WorkDaddy.ico "$COMMON_SCRIPTS/WorkDaddy.ico"
-elif [ -f scripts/WorkDaddy-1.2.23.ico ]; then
-  cp scripts/WorkDaddy-1.2.23.ico "$COMMON_SCRIPTS/WorkDaddy.ico"
+if [ -f release/WorkBabby.ico ]; then
+  cp release/WorkBabby.ico "$COMMON_SCRIPTS/WorkBabby.ico"
+elif [ -f scripts/WorkBabby-1.2.23.ico ]; then
+  cp scripts/WorkBabby-1.2.23.ico "$COMMON_SCRIPTS/WorkBabby.ico"
 fi
-cp scripts/assets/workdaddy-icon-foreground.png \
-  "$COMMON/usr/share/icons/hicolor/1024x1024/apps/workdaddy.png"
+cp scripts/assets/workbabby-icon-foreground.png \
+  "$COMMON/usr/share/icons/hicolor/1024x1024/apps/workbabby.png"
 # 独立应用原生窗口壳（GTK3 + WebKit2GTK 双窗口悬浮机器人）：仅在构建机架构与目标一致且装有开发包时编译，
-# 其余情况跳过，启动器找不到 workdaddy-shell 会自动回退到 Chromium 应用窗口。
+# 其余情况跳过，启动器找不到 workbabby-shell 会自动回退到 Chromium 应用窗口。
 if [ "$CAN_RUN_BUNDLED" = 1 ] && [ -f scripts/native-shell/build.sh ]; then
-  WDD_SHELL_GOARCH="$DEB_ARCH" bash scripts/native-shell/build.sh "$COMMON_SCRIPTS/workdaddy-shell" || true
+  WDD_SHELL_GOARCH="$DEB_ARCH" bash scripts/native-shell/build.sh "$COMMON_SCRIPTS/workbabby-shell" || true
 fi
 # 原生壳动态链接 GTK3 与 WebKit2GTK：只在编译出二进制时声明为 Recommends。
 # 不能写成 Depends：缺库时原生壳会启动失败并回退浏览器窗口，写成硬依赖会让
 # dpkg -i 覆盖安装（Linux 自动更新）因依赖未满足直接失败，或被旧发行版挡在门外。
 SHELL_RECOMMENDS=""
-if [ -f "$COMMON_SCRIPTS/workdaddy-shell" ]; then
+if [ -f "$COMMON_SCRIPTS/workbabby-shell" ]; then
   SHELL_RECOMMENDS="libgtk-3-0"
   if pkg-config --exists webkit2gtk-4.1 2>/dev/null; then
     SHELL_RECOMMENDS="$SHELL_RECOMMENDS, libwebkit2gtk-4.1-0"
@@ -167,13 +167,13 @@ NODE
 
 build_package() {
   local profile="$1" package_name="$2" install_root="$3" display_name="$4" output_name="$5" replaces_packages="${6:-}"
-  if [ -n "${WORKDADDY_BUILD_PROFILE:-}" ] && [ "$WORKDADDY_BUILD_PROFILE" != "$profile" ]; then return; fi
+  if [ -n "${WORKBABBY_BUILD_PROFILE:-}" ] && [ "$WORKBABBY_BUILD_PROFILE" != "$profile" ]; then return; fi
   local stage="$TEMP/stage-$profile"
   local scripts="$stage$install_root/scripts"
   mkdir -p "$scripts" "$stage/DEBIAN" "$stage/usr/share/applications" \
     "$stage/usr/share/icons/hicolor/1024x1024/apps"
-  cp -R "$COMMON/opt/workdaddy/scripts/." "$scripts/"
-  cp "$COMMON/usr/share/icons/hicolor/1024x1024/apps/workdaddy.png" \
+  cp -R "$COMMON/opt/workbabby/scripts/." "$scripts/"
+  cp "$COMMON/usr/share/icons/hicolor/1024x1024/apps/workbabby.png" \
     "$stage/usr/share/icons/hicolor/1024x1024/apps/$package_name.png"
   chmod 755 "$scripts/"*-linux.sh
 
@@ -189,9 +189,22 @@ build_package() {
     cp "$license_file" "$doc_dir/$license_file"
   done
 
+  # 品牌改名过渡（5.2.0.26）：旧版（≤ 5.2.0.25）Linux 更新脚本在 dpkg 安装完成后仍按旧安装
+  # 路径找内置 node 与 daemon；旧包会被 Conflicts/Replaces 卸掉，新包在 postinst 里补一个
+  # 旧路径 → 新路径的兼容链接，旧脚本即可正常拉起新版（后续版本可移除）。
+  # 必须在生成 postinst/postrm 的未引号 heredoc 之前定义：heredoc 会展开 ${legacy_link}，
+  # 脚本启用 set -u，后置赋值会让任何 deb 构建因 unbound variable 中止。
+  local legacy_link=""
+  case "$profile" in
+    cn) legacy_link="/opt/workdaddy" ;;
+    ai) legacy_link="/opt/workdaddy-ai" ;;
+    codebuddy-cn) legacy_link="/opt/codedaddy-cn" ;;
+    codebuddy-intl) legacy_link="/opt/codedaddy" ;;
+  esac
+
   # 桌面图标索引：安装/卸载后主动刷新 hicolor 缓存，避免部分桌面环境
   # 已经创建了菜单项却仍显示空白图标。
-  cat > "$stage/DEBIAN/postinst" <<'POSTINST'
+  cat > "$stage/DEBIAN/postinst" <<POSTINST
 #!/bin/sh
 set -e
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
@@ -199,11 +212,15 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database -q /usr/share/applications 2>/dev/null || true
+fi
+# 旧品牌（≤ 5.2.0.25）无感升级兼容：旧路径指向新安装目录。
+if [ -n "${legacy_link}" ] && [ -d "${install_root}" ] && [ ! -e "${legacy_link}" ] && [ ! -L "${legacy_link}" ]; then
+  ln -s "${install_root}" "${legacy_link}" || true
 fi
 exit 0
 POSTINST
   chmod 755 "$stage/DEBIAN/postinst"
-  cat > "$stage/DEBIAN/postrm" <<'POSTRM'
+  cat > "$stage/DEBIAN/postrm" <<POSTRM
 #!/bin/sh
 set -e
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
@@ -211,13 +228,16 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database -q /usr/share/applications 2>/dev/null || true
+fi
+if [ -n "${legacy_link}" ] && [ -L "${legacy_link}" ] && [ "\$(readlink "${legacy_link}")" = "${install_root}" ]; then
+  rm -f "${legacy_link}" || true
 fi
 exit 0
 POSTRM
   chmod 755 "$stage/DEBIAN/postrm"
 
-  # 包名统一为「产品 + 区域后缀」后，原先不带后缀的 Debian 包名（workdaddy / codedaddy）
-  # 变成 workdaddy-cn / codedaddy-ai；声明 Conflicts/Replaces/Provides 让 dpkg -i 新包时
+  # 包名统一为「产品 + 区域后缀」后，原先不带后缀的 Debian 包名（workbabby / codebabby）
+  # 变成 workbabby-cn / codebabby-ai；声明 Conflicts/Replaces/Provides 让 dpkg -i 新包时
   # 自动卸掉旧包并接管同名文件，用户下载新包直接覆盖旧包即可完成升级。
   local control_extra=""
   if [ -n "$replaces_packages" ]; then
@@ -242,12 +262,17 @@ Version: $VERSION
 Section: utils
 Priority: optional
 Architecture: $DEB_ARCH
-Maintainer: WorkDaddy Maintainers <M87shaonv@users.noreply.github.com>
+Maintainer: WorkBabby Maintainers <M87shaonv@users.noreply.github.com>
 Depends: libc6 (>= 2.28), libstdc++6, bash, curl, ca-certificates, procps, util-linux, xdg-utils, zenity
 ${recommends_line}${control_extra}Description: $display_name standalone desktop panel for WorkBuddy
  Standalone desktop window for the separately installed $display_name client.
 EOF
 
+  local desktop_profile="$profile"
+  case "$profile" in
+    cn) desktop_profile="workbuddy-cn" ;;
+    ai) desktop_profile="workbuddy-ai" ;;
+  esac
   cat > "$stage/usr/share/applications/$package_name.desktop" <<EOF
 [Desktop Entry]
 Type=Application
@@ -255,7 +280,7 @@ Name=$display_name
 Exec=$install_root/scripts/launch-gui-linux.sh $profile
 TryExec=$install_root/scripts/launch-gui-linux.sh
 Icon=$package_name
-StartupWMClass=workdaddy-$profile
+StartupWMClass=workbabby-$desktop_profile
 Terminal=false
 Categories=Utility;
 EOF
@@ -327,7 +352,7 @@ with tempfile.TemporaryDirectory() as tmp:
     with tarfile.open(data, 'r:xz') as archive:
         names = archive.getnames()
         prefix = './' + install_root.lstrip('/') + '/scripts/'
-        for required in (prefix + 'runtime/node/node', prefix + 'daemon.js', prefix + 'daddy-ui.css', prefix + 'standalone-app.js', prefix + 'standalone-window.js', prefix + 'WorkDaddy.ico'):
+        for required in (prefix + 'runtime/node/node', prefix + 'daemon.js', prefix + 'daddy-ui.css', prefix + 'standalone-app.js', prefix + 'standalone-window.js', prefix + 'WorkBabby.ico'):
             if required not in names:
                 raise SystemExit(f'Missing payload file: {required}')
         for license_name in ('NOTICE', 'LICENSE', 'LICENSE.AGPL-3.0.txt'):
@@ -360,7 +385,7 @@ PY
     grep -q "$install_root/scripts/usage-collector-ca.pem$" "$TEMP/manifest-$profile"
     grep -q "$install_root/scripts/standalone-app.js$" "$TEMP/manifest-$profile"
     grep -q "$install_root/scripts/standalone-window.js$" "$TEMP/manifest-$profile"
-    grep -q "$install_root/scripts/WorkDaddy.ico$" "$TEMP/manifest-$profile"
+    grep -q "$install_root/scripts/WorkBabby.ico$" "$TEMP/manifest-$profile"
     for license_name in NOTICE LICENSE LICENSE.AGPL-3.0.txt; do
       grep -q "usr/share/doc/$package_name/$license_name$" "$TEMP/manifest-$profile"
     done
@@ -389,8 +414,8 @@ PY
   echo "Linux 安装包: $out"
 }
 
-build_package cn workdaddy-cn /opt/workdaddy 'WorkDaddy' "WorkDaddy-CN_${VERSION}_${DEB_ARCH}.deb" workdaddy
-build_package ai workdaddy-ai /opt/workdaddy-ai 'WorkDaddy AI' "WorkDaddy-AI_${VERSION}_${DEB_ARCH}.deb"
+build_package cn workbabby-cn /opt/workbabby 'WorkBabby' "WorkBabby-CN_${VERSION}_${DEB_ARCH}.deb" "workdaddy-cn workdaddy"
+build_package ai workbabby-ai /opt/workbabby-ai 'WorkBabby AI' "WorkBabby-AI_${VERSION}_${DEB_ARCH}.deb" "workdaddy-ai"
 
-build_package codebuddy-cn codedaddy-cn /opt/codedaddy-cn 'CodeDaddy CN' "CodeDaddy-CN_${VERSION}_${DEB_ARCH}.deb"
-build_package codebuddy-intl codedaddy-ai /opt/codedaddy 'CodeDaddy' "CodeDaddy-AI_${VERSION}_${DEB_ARCH}.deb" codedaddy
+build_package codebuddy-cn codebabby-cn /opt/codebabby-cn 'CodeBabby' "CodeBabby-CN_${VERSION}_${DEB_ARCH}.deb" "codedaddy-cn"
+build_package codebuddy-intl codebabby-ai /opt/codebabby 'CodeBabby AI' "CodeBabby-AI_${VERSION}_${DEB_ARCH}.deb" "codedaddy-ai codedaddy"

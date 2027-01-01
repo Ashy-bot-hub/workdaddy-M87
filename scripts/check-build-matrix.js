@@ -2,10 +2,10 @@
 'use strict';
 
 // 构建矩阵守卫：在 CI 和本地构建前确认「四个产品 → 12 个 Windows 发布资产」这条链路
-// 没有被悄悄改坏。四个产品统一命名：国内版 -CN（WorkDaddy-CN / CodeDaddy-CN），
-// 国际版 -AI（WorkDaddy-AI / CodeDaddy-AI）；Windows Setup/Portable/Runtime、Linux deb 与
+// 没有被悄悄改坏。四个产品统一命名：国内版 -CN（WorkBabby-CN / CodeBabby-CN），
+// 国际版 -AI（WorkBabby-AI / CodeBabby-AI）；Windows Setup/Portable/Runtime、Linux deb 与
 // macOS dmg（小写包名）共用同一套后缀，每个产品只发布一套文件，不产出别名副本。
-// 5.2.0.16 之前的旧名字（WorkDaddy / CodeDaddy 与历史小写包名）由 update-service.js
+// 5.2.0.16 之前的旧名字（WorkBabby / CodeBabby 与历史小写包名）由 update-service.js
 // 的前缀白名单兼容，客户端无需改名也能选中历史 Release。
 //
 // 用法：
@@ -21,16 +21,16 @@ const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:\.\d+)?$/;
 const EXPECTED_PROFILES = ['workbuddy-cn', 'workbuddy-ai', 'codebuddy-cn', 'codebuddy-intl'];
 // 统一的包名与资产前缀：国内版 -CN，国际版 -AI；资产前缀是包名的大写展示形式。
 const EXPECTED_PACKAGE_NAMES = {
-  'workbuddy-cn': 'workdaddy-cn',
-  'workbuddy-ai': 'workdaddy-ai',
-  'codebuddy-cn': 'codedaddy-cn',
-  'codebuddy-intl': 'codedaddy-ai',
+  'workbuddy-cn': 'workbabby-cn',
+  'workbuddy-ai': 'workbabby-ai',
+  'codebuddy-cn': 'codebabby-cn',
+  'codebuddy-intl': 'codebabby-ai',
 };
 const EXPECTED_ASSET_PREFIXES = {
-  'workbuddy-cn': 'WorkDaddy-CN',
-  'workbuddy-ai': 'WorkDaddy-AI',
-  'codebuddy-cn': 'CodeDaddy-CN',
-  'codebuddy-intl': 'CodeDaddy-AI',
+  'workbuddy-cn': 'WorkBabby-CN',
+  'workbuddy-ai': 'WorkBabby-AI',
+  'codebuddy-cn': 'CodeBabby-CN',
+  'codebuddy-intl': 'CodeBabby-AI',
 };
 const LINUX_DEB_ARCHES = ['amd64', 'arm64'];
 // 可选相对依赖必须逐条登记在这里，才能豁免「不在构建清单」的检查。

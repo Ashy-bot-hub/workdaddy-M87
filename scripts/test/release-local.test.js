@@ -14,7 +14,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const VALID = '# v5.2.0.12\n\n## 更新\n\n- 新增能力\n\n## 修复\n\n- 修复问题\n';
 
 function tempRoot(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-release-notes-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-release-notes-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -150,7 +150,7 @@ test('格式不合规的说明文件被拒绝', (t) => {
   const root = tempRoot(t);
   const cases = [
     '## 更新\n\n- 缺版本标题\n\n## 修复\n\n- 内容',
-    '# WorkDaddy v5.2.0.12\n\n## 更新\n\n- 标题多余\n\n## 修复\n\n- 内容',
+    '# WorkBabby v5.2.0.12\n\n## 更新\n\n- 标题多余\n\n## 修复\n\n- 内容',
     '# v5.2.0.12\n\n## 修复\n\n- 缺更新板块',
     '# v5.2.0.12\n\n## 更新\n\n- 缺修复板块',
     '# v5.2.0.12\n\n## 更新\n\n- 内容\n\n## 修复\n\n- 内容\n\n## 其他\n\n- 多余板块',

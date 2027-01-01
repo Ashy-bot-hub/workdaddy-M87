@@ -64,8 +64,8 @@ function checkLicensePackaging(root) {
         errors.push(`真实仓库根缺少 ${name}（分发物必须携带许可文件）`);
       }
     }
-    if (!fs.existsSync(path.join(root, 'scripts/win/workdaddy.iss'))) {
-      errors.push('真实仓库根缺少 scripts/win/workdaddy.iss（安装包必须携带许可文件）');
+    if (!fs.existsSync(path.join(root, 'scripts/win/workbabby.iss'))) {
+      errors.push('真实仓库根缺少 scripts/win/workbabby.iss（安装包必须携带许可文件）');
     }
   }
   const optional = (name) => {
@@ -95,10 +95,10 @@ function checkLicensePackaging(root) {
       }
     }
   }
-  const iss = optional('scripts/win/workdaddy.iss');
+  const iss = optional('scripts/win/workbabby.iss');
   if (iss) {
     for (const name of required) {
-      if (!iss.includes(`Source: "{#StageRoot}\\${name}"`)) errors.push(`workdaddy.iss 未安装 ${name}`);
+      if (!iss.includes(`Source: "{#StageRoot}\\${name}"`)) errors.push(`workbabby.iss 未安装 ${name}`);
     }
   }
   return errors;

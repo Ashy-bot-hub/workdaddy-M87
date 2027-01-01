@@ -45,7 +45,7 @@ function Stop-SmokeInstance([string]$DataDir, [int]$Port, $Process) {
     if ($token) { $token = $token.Trim() }
   }
   $headers = @{}
-  if ($token) { $headers['X-WorkDaddy-Token'] = $token }
+  if ($token) { $headers['X-WorkBabby-Token'] = $token }
   try {
     Invoke-WebRequest -Uri ("http://127.0.0.1:{0}/api/shutdown" -f $Port) -Method POST -Headers $headers -UseBasicParsing -TimeoutSec 10 | Out-Null
   } catch {}
@@ -82,10 +82,10 @@ $products = @()
 foreach ($entry in (ConvertFrom-Json ((@($productsJson) -join "`n")))) { $products += $entry }
 if ($products.Count -ne 4) { throw "期望 4 个产品，实际 $($products.Count) 个" }
 
-$tempRoot = Join-Path $env:TEMP ('workdaddy-smoke-' + [guid]::NewGuid().ToString('N'))
+$tempRoot = Join-Path $env:TEMP ('workbabby-smoke-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null
 
-# 面板根节点检查走 CDP：WorkBuddy 面板是 .wbs-root，CodeDaddy 状态栏面板是 #wbs-ide-statusbar-root。
+# 面板根节点检查走 CDP：WorkBuddy 面板是 .wbs-root，CodeBabby 状态栏面板是 #wbs-ide-statusbar-root。
 $cdpScript = Join-Path $tempRoot 'cdp-root-check.js'
 @'
 'use strict';
@@ -186,8 +186,8 @@ foreach ($product in $products) {
 
   $zip = $null
   if ($Version -and $assetPrefix) {
-    # 现行发布资产名用统一后缀产品名（WorkDaddy-CN-Portable-<ver>.zip），
-    # 与包内 fileBase（WorkDaddy）不同，先按 assetPrefix 精确匹配。
+    # 现行发布资产名用统一后缀产品名（WorkBabby-CN-Portable-<ver>.zip），
+    # 与包内 fileBase（WorkBabby）不同，先按 assetPrefix 精确匹配。
     $candidate = Join-Path $ReleaseDir ("{0}-Portable-{1}.zip" -f $assetPrefix, $Version)
     if (Test-Path -LiteralPath $candidate) { $zip = Get-Item -LiteralPath $candidate }
   }

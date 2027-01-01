@@ -26,7 +26,7 @@ const PYTHON = probe(
   ['-c', 'import sys; sys.exit(0)']
 );
 const BASH = probe([
-  ...(process.env.WORKDADDY_BASH ? [process.env.WORKDADDY_BASH] : []),
+  ...(process.env.WORKBABBY_BASH ? [process.env.WORKBABBY_BASH] : []),
   ...(process.platform === 'win32'
     ? [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean).map((base) => path.join(base, 'Git', 'bin', 'bash.exe'))
     : []),
@@ -36,7 +36,7 @@ const BASH = probe([
 const source = (name) => fs.readFileSync(path.join(ROOT, name), 'utf8');
 
 function temporaryRoot(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-release-config-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-release-config-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -98,8 +98,8 @@ test('Node 版本固定解析唯一 URL/SHA 对并拒绝覆盖与注入', (t) =>
   if (!BASH) { t.skip('未找到可用的 Bash'); return; }
   const match = source('scripts/build-win-zip.sh').match(/(resolve_node_runtime\(\) \{[\s\S]*?\n\})/);
   assert.ok(match, 'Node URL/SHA 必须来自版本映射');
-  const run = (version, extra = {}) => spawnSync(BASH, ['-c', `${match[1]}\nresolve_node_runtime "$WORKDADDY_NODE_VERSION"`], {
-    env: { ...process.env, WORKDADDY_NODE_VERSION: version, ...extra }, encoding: 'utf8',
+  const run = (version, extra = {}) => spawnSync(BASH, ['-c', `${match[1]}\nresolve_node_runtime "$WORKBABBY_NODE_VERSION"`], {
+    env: { ...process.env, WORKBABBY_NODE_VERSION: version, ...extra }, encoding: 'utf8',
   });
   const pinned = run('22.23.1');
   assert.equal(pinned.status, 0, pinned.stderr);
@@ -107,7 +107,7 @@ test('Node 版本固定解析唯一 URL/SHA 对并拒绝覆盖与注入', (t) =>
     'https://npmmirror.com/mirrors/node/v22.23.1/node-v22.23.1-win-x64.zip',
     '7df0bc9375723f4a86b3aa1b7cc73342423d9677a8df4538aca31a049e309c29',
   ]);
-  assert.equal(run('22.23.1', { WORKDADDY_NODE_URL: 'https://invalid.example/wrong.zip', WORKDADDY_NODE_SHA256: '0'.repeat(64) }).stdout, pinned.stdout, '独立覆盖必须忽略');
+  assert.equal(run('22.23.1', { WORKBABBY_NODE_URL: 'https://invalid.example/wrong.zip', WORKBABBY_NODE_SHA256: '0'.repeat(64) }).stdout, pinned.stdout, '独立覆盖必须忽略');
   assert.notEqual(run('99.0.0').status, 0);
   assert.notEqual(run('22.23.1;echo bad').status, 0);
 });
@@ -150,9 +150,9 @@ test('真实根合规检查：缺文件、空或不可读 NOTICE 都报错且不
   const errors = () => checker.checkReleaseConfig({ root }).errors;
   const missing = errors();
   assert.equal(checker.checkReleaseConfig({ root }).ok, false);
-  for (const name of ['NOTICE', 'LICENSE', 'LICENSE.AGPL-3.0.txt', 'workdaddy.iss']) assert.ok(missing.some((error) => error.includes(name)), '必须报告缺少 ' + name);
+  for (const name of ['NOTICE', 'LICENSE', 'LICENSE.AGPL-3.0.txt', 'workbabby.iss']) assert.ok(missing.some((error) => error.includes(name)), '必须报告缺少 ' + name);
   for (const name of ['NOTICE', 'LICENSE', 'LICENSE.AGPL-3.0.txt']) fs.copyFileSync(path.join(ROOT, name), path.join(root, name));
-  fs.copyFileSync(path.join(ROOT, 'scripts', 'win', 'workdaddy.iss'), path.join(scripts, 'win', 'workdaddy.iss'));
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'win', 'workbabby.iss'), path.join(scripts, 'win', 'workbabby.iss'));
   const zipPath = path.join(scripts, 'build-win-zip.sh');
   fs.copyFileSync(path.join(ROOT, 'scripts', 'build-win-zip.sh'), zipPath);
   const zipSource = fs.readFileSync(zipPath, 'utf8').replace(
@@ -161,13 +161,13 @@ test('真实根合规检查：缺文件、空或不可读 NOTICE 都报错且不
   );
   fs.writeFileSync(zipPath, zipSource);
   assert.deepEqual(errors(), [], '写法差异仍识别为已打包');
-  const issPath = path.join(scripts, 'win', 'workdaddy.iss');
+  const issPath = path.join(scripts, 'win', 'workbabby.iss');
   const issOriginal = fs.readFileSync(issPath, 'utf8');
   fs.writeFileSync(zipPath, source('scripts/build-win-zip.sh').replace('NOTICE LICENSE LICENSE.AGPL-3.0.txt', 'NOTICE LICENSE'));
   assert.ok(errors().some((error) => error.includes('LICENSE.AGPL-3.0.txt')), '便携包漏许可文件必须拦截');
   fs.writeFileSync(zipPath, zipSource);
   fs.writeFileSync(issPath, issOriginal.replace('Source: "{#StageRoot}\\NOTICE"; DestDir: "{app}"; Flags: ignoreversion', ''));
-  assert.ok(errors().some((error) => error.includes('workdaddy.iss')), '安装包漏 NOTICE 必须拦截');
+  assert.ok(errors().some((error) => error.includes('workbabby.iss')), '安装包漏 NOTICE 必须拦截');
   fs.writeFileSync(issPath, issOriginal);
 
   fs.writeFileSync(zipPath, zipSource.replace('NOTICE  LICENSE  LICENSE.AGPL-3.0.txt', 'NOTICE  LICENSE'));

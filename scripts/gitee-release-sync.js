@@ -24,7 +24,7 @@
 //
 // 用法（本地发布请用 scripts/gitee-publish-local.js，它会准备资产与令牌）：
 //   GITEE_TOKEN=xxx node scripts/gitee-release-sync.js \
-//     --repo M87monster/workdaddy-M87 --tag v5.2.0.10 --version 5.2.0.10 \
+//     --repo M87monster/WorkBabby --tag v5.2.0.10 --version 5.2.0.10 \
 //     --asset-dir release --platforms windows,macos --keep 1
 //
 // 退出码：0 成功；2 参数、校验或接口失败；3 超出 Gitee 附件配额。
@@ -39,7 +39,7 @@ const crypto = require('node:crypto');
 const { MANIFEST_ASSET } = require('./update-manifest.js');
 
 const DEFAULT_API = 'https://gitee.com/api/v5';
-const DEFAULT_REPO = 'M87monster/workdaddy-M87';
+const DEFAULT_REPO = 'M87monster/WorkBabby';
 // Windows 12 个加 macOS 4 个 dmg 合计约 610MB，落在 900MB 默认预算与 1GB 配额内；
 // 再叠加 Linux 的 8 个 deb 约 0.9GB，余量太小，所以默认不含 Linux。
 const DEFAULT_PLATFORMS = 'windows,macos';
@@ -417,7 +417,7 @@ function postMultipartFile(options) {
   if (stat.size > SINGLE_ASSET_LIMIT_BYTES) {
     throw new Error('单个附件超过 Gitee 100MB 上限: ' + options.name);
   }
-  const boundary = '----WorkDaddyRelease' + crypto.randomBytes(12).toString('hex');
+  const boundary = '----WorkBabbyRelease' + crypto.randomBytes(12).toString('hex');
   const safeName = String(options.name || 'file').replace(/[\r\n"]/g, '_');
   const preamble = Buffer.from(
     '--' + boundary + '\r\n' +
@@ -445,7 +445,7 @@ function postMultipartFile(options) {
       headers: {
         'Content-Type': 'multipart/form-data; boundary=' + boundary,
         'Content-Length': String(total),
-        'User-Agent': 'workdaddy-release-sync',
+        'User-Agent': 'workbabby-release-sync',
       },
     }, (res) => {
       const chunks = [];
@@ -583,7 +583,7 @@ async function runSync(options) {
   let releaseId = existing && existing.id != null ? existing.id : null;
   let created = false;
   const body = appendMirrorNotice(options.body, platformList);
-  const name = options.name || 'WorkDaddy ' + version;
+  const name = options.name || 'WorkBabby ' + version;
 
   if (options.dryRun) {
     log('[gitee] 预演 tag=' + tag + ' 发行版=' + (releaseId == null ? '不存在，将创建' : '已存在 id=' + releaseId));
@@ -667,22 +667,27 @@ async function runSync(options) {
   const uploaded = [];
   const replaced = [];
   const skipped = [];
+  // 校验文件与发布清单很小，内容变化往往不改变体积；体积相同也必须覆盖上传，
+  // 否则同版本重建后 Gitee 留着旧哈希会让整个镜像源的更新包校验失败。
+  const alwaysReplace = new Set([CHECKSUM_ASSET, MANIFEST_ASSET]);
   for (const file of files) {
     const remote = remoteByName.get(file.name);
-    // 同名附件默认跳过，保证重复跑不会白传 604MB。但两种情况必须删了重传：
-    // 显式 --replace-existing（force_release 重建），或者 Gitee 报的体积与本地
-    // 不一致——那说明站点上留着旧包和旧 SHA256SUMS，下载后校验必然对不上。
+    // 安装包默认跳过，保证重复跑不会白传 604MB。但三种情况必须删了重传：
+    // 显式 --replace-existing（force_release 重建）、Gitee 报的体积与本地不一致、
+    // 或小体积的校验/清单文件。
     const remoteSize = remote && Number.isFinite(Number(remote.size)) ? Number(remote.size) : 0;
     const localSize = Number(file.size) || 0;
     const stale = remoteSize > 0 && localSize > 0 && remoteSize !== localSize;
-    if (remote && !replaceAll && !stale) {
+    const metadata = alwaysReplace.has(file.name);
+    if (remote && !replaceAll && !stale && !metadata) {
       skipped.push(file.name);
       continue;
     }
+    const replaceReason = stale ? '体积不一致' : (metadata && !replaceAll ? '校验或清单文件始终覆盖' : '强制覆盖');
     if (remote && remote.id != null) {
       await deleteAttachment({ ...base, releaseId, attachId: remote.id, name: file.name });
       replaced.push(file.name);
-      log('[gitee] 已删除旧附件 ' + file.name + '（' + (stale ? '体积不一致' : '强制覆盖') + '）');
+      log('[gitee] 已删除旧附件 ' + file.name + '（' + replaceReason + '）');
     }
     await withRetry(
       () => uploadAttachment({ ...base, releaseId, filePath: file.path, name: file.name }),

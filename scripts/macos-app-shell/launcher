@@ -1,5 +1,5 @@
 #!/bin/bash
-# WorkDaddy macOS 启动器（应用壳模板）。
+# WorkBabby macOS 启动器（应用壳模板）。
 # 构建脚本会用当前产品覆盖 PROFILE、Info.plist 与品牌文案；本文件保持可独立
 # 阅读：负责解析客户端、启动/复用 daemon、在需要时后台拉起 WorkBuddy 并打开独立应用窗口。
 set -uo pipefail
@@ -16,20 +16,20 @@ case "$PROFILE" in
   workbuddy-ai)
     APP_NAME="WorkBuddy AI"
     OFFICIAL_APP="/Applications/WorkBuddy AI.app"
-    DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkDaddy/profiles/workbuddy-ai"
+    DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkBabby/profiles/workbuddy-ai"
     DEFAULT_UI_PORT=47833
     ;;
   codebuddy-cn)
     APP_NAME="CodeBuddy CN"
     OFFICIAL_APP="/Applications/CodeBuddy CN.app"
-    DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkDaddy/profiles/codebuddy-cn"
+    DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkBabby/profiles/codebuddy-cn"
     DEFAULT_UI_PORT=47834
     USER_DATA_ROOT="$HOME/Library/Application Support/CodeBuddy CN"
     ;;
   codebuddy-intl)
     APP_NAME="CodeBuddy"
     OFFICIAL_APP="/Applications/CodeBuddy.app"
-    DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkDaddy/profiles/codebuddy-intl"
+    DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkBabby/profiles/codebuddy-intl"
     DEFAULT_UI_PORT=47835
     USER_DATA_ROOT="$HOME/Library/Application Support/CodeBuddy"
     ;;
@@ -37,7 +37,7 @@ case "$PROFILE" in
     PROFILE="workbuddy-cn"
     APP_NAME="WorkBuddy"
     OFFICIAL_APP="/Applications/WorkBuddy.app"
-    DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkDaddy"
+    DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkBabby"
     DEFAULT_UI_PORT=47832
     ;;
 esac
@@ -45,10 +45,9 @@ esac
 APP_BIN="$OFFICIAL_APP/Contents/MacOS/Electron"
 DATA_DIR="${WBSWITCH_DATA_DIR:-$DEFAULT_DATA_DIR}"
 UI_PORT="${WBSWITCH_PORT:-$DEFAULT_UI_PORT}"
-LABEL="com.workbuddy.workdaddy.${PROFILE}"
+LABEL="com.workbuddy.workbabby.${PROFILE}"
 PLIST="$HOME/Library/LaunchAgents/${LABEL}.plist"
 export WBSWITCH_PROFILE="$PROFILE"
-mkdir -p "$DATA_DIR" 2>/dev/null || true
 
 # 单行 notify：构建脚本会在它后面插入 activate_target_app。
 notify() { osascript -e "display notification \"$2\" with title \"$1\"" >/dev/null 2>&1 || true; }
@@ -71,20 +70,31 @@ for c in \
   if [ -n "$c" ] && [ -x "$c" ]; then NODE_BIN="$c"; break; fi
 done
 if [ -z "$NODE_BIN" ]; then
-  notify "WorkDaddy" "未找到可用的 Node.js，无法启动后台服务"
+  notify "WorkBabby" "未找到可用的 Node.js，无法启动后台服务"
   echo "错误：未找到可用的 Node.js（可安装 Node.js 22.13+ 后重试）"
   exit 1
 fi
 
+# 品牌改名过渡：在创建新数据目录之前先运行同一份迁移脚本，旧目录存在时同卷改名秒级完成；
+# 失败不阻断启动，daemon 启动时还会再次执行并补齐缺失文件。
+if [ -f "$SCRIPTS_DIR/data-dir-migration.js" ]; then
+  MIGRATED_DATA_DIR="$(WBSWITCH_DATA_DIR="$DATA_DIR" "$NODE_BIN" "$SCRIPTS_DIR/data-dir-migration.js" --print-data-dir 2>/dev/null || true)"
+  if [ -n "$MIGRATED_DATA_DIR" ]; then
+    DATA_DIR="$MIGRATED_DATA_DIR"
+    export WBSWITCH_DATA_DIR="$DATA_DIR"
+  fi
+fi
+mkdir -p "$DATA_DIR" 2>/dev/null || true
+
 # ---------------- 客户端发现 ----------------
 APP_DISCOVERY_ERROR=""
-discover_workdaddy_workbuddy_app() {
+discover_workbabby_workbuddy_app() {
   local preferred="" candidate name match_count=0 match_one="" match_names=""
   case "$PROFILE" in
     workbuddy-ai) preferred="/Applications/WorkBuddy AI.app" ;;
     workbuddy-cn) preferred="/Applications/WorkBuddy.app" ;;
     *)
-      # CodeDaddy 默认安装到 /Applications/CodeBuddy CN.app 或 CodeBuddy.app；
+      # CodeBabby 默认安装到 /Applications/CodeBuddy CN.app 或 CodeBuddy.app；
       # 允许用户把应用改名/放到其它位置时通过选择器保存目标。
       if [ -x "$APP_BIN" ]; then return 0; fi
       for candidate in /Applications/CodeBuddy*.app; do
@@ -132,11 +142,11 @@ discover_workdaddy_workbuddy_app() {
   fi
   return 1
 }
-discover_workdaddy_workbuddy_app || true
+discover_workbabby_workbuddy_app || true
 
 # ---------------- 企业客户端 / 持久化目标 ----------------
 # VPC/便携版可把 app 路径写到数据目录的 workbuddy-target.json；环境变量优先。
-TARGET_ERR="/tmp/workdaddy-target-$$.err"
+TARGET_ERR="/tmp/workbabby-target-$$.err"
 TARGET_BIN=""
 if [ -f "$SCRIPTS_DIR/workbuddy-target.js" ]; then
   TARGET_BIN="$("$NODE_BIN" "$SCRIPTS_DIR/workbuddy-target.js" --resolve --profile="$PROFILE" --data-dir="$DATA_DIR" 2>"$TARGET_ERR")" || {
@@ -162,11 +172,17 @@ cleanup_legacy
 
 # 清理旧版常驻服务和旧 profile 自启项，但保留账号数据；daemon 仅由本次手动执行启动。
 for old_profile in "$PROFILE"; do
-  old_label="com.workbuddy.workdaddy.${old_profile}"
+  old_label="com.workbuddy.workbabby.${old_profile}"
   old_plist="$HOME/Library/LaunchAgents/${old_label}.plist"
   launchctl bootout "gui/$(id -u)" "$old_plist" 2>/dev/null || true
   launchctl remove "$old_label" 2>/dev/null || true
   rm -f "$old_plist"
+  # 品牌改名过渡：清理旧名（WorkDaddy）时代注册的 LaunchAgent，避免它继续拉起旧路径。
+  old_brand_label="com.workbuddy.workdaddy.${old_profile}"
+  old_brand_plist="$HOME/Library/LaunchAgents/${old_brand_label}.plist"
+  launchctl bootout "gui/$(id -u)" "$old_brand_plist" 2>/dev/null || true
+  launchctl remove "$old_brand_label" 2>/dev/null || true
+  rm -f "$old_brand_plist"
 done
 "$NODE_BIN" -e "const lib=require(process.argv[1]);const r=lib.migrateLegacyDataDir(process.argv[2]);if(r.migrated)console.log('已迁移 '+r.migrated+' 个旧版账号备份');" "$SCRIPTS_DIR/lib.js" "$DATA_DIR" 2>/dev/null || true
 
@@ -207,7 +223,7 @@ PLIST_EOF
 
 # ---------------- daemon ----------------
 daemon_status_json() {
-  curl -s --max-time 1 "http://127.0.0.1:${UI_PORT}/api/status" 2>/dev/null || true
+  curl -s --noproxy '*' --max-time 1 "http://127.0.0.1:${UI_PORT}/api/status" 2>/dev/null || true
 }
 json_field() {
   # 参数：JSON 文本、字段名。只用于本文件里扁平的状态字段，避免引入 jq 依赖。
@@ -253,7 +269,7 @@ start_daemon() {
 
 # ---------------- 主流程 ----------------
 if ! start_daemon; then
-  notify "WorkDaddy" "后台服务启动失败，请查看 daemon.log"
+  notify "WorkBabby" "后台服务启动失败，请查看 daemon.log"
   echo "错误：后台服务 30 秒内未就绪，日志: $DATA_DIR/daemon.log"
   exit 1
 fi
@@ -263,7 +279,7 @@ if [ -n "${APP_BIN:-}" ] && [ -x "$APP_BIN" ] && ! pgrep -f "$APP_BIN" >/dev/nul
   TARGET_APP_BUNDLE="${APP_BIN%/Contents/MacOS/*}"
   if [ "$TARGET_APP_BUNDLE" = "$APP_BIN" ] || [ ! -d "$TARGET_APP_BUNDLE" ]; then
     echo "[$(date -u +%FT%TZ)] ${APP_DISCOVERY_ERROR:-未找到 WorkBuddy 应用}: APP_NAME=${APP_NAME:-} APP_BIN=${APP_BIN:-}"
-    notify "WorkDaddy" "未找到 WorkBuddy 应用，启动失败"
+    notify "WorkBabby" "未找到 WorkBuddy 应用，启动失败"
     exit 1
   fi
   OPEN_HAS_ARGS=0
@@ -283,11 +299,11 @@ if [ -n "${APP_BIN:-}" ] && [ -x "$APP_BIN" ] && ! pgrep -f "$APP_BIN" >/dev/nul
   fi
   if [ "$OPEN_HAS_ARGS" = "1" ]; then
     if ! /usr/bin/open -a "$TARGET_APP_BUNDLE" --args "${OPEN_EXTRA_ARGS[@]}"; then
-      notify "WorkDaddy" "无法启动 WorkBuddy，请重试"
+      notify "WorkBabby" "无法启动 WorkBuddy，请重试"
       exit 1
     fi
   elif ! /usr/bin/open -a "$TARGET_APP_BUNDLE"; then
-    notify "WorkDaddy" "无法启动 WorkBuddy，请重试"
+    notify "WorkBabby" "无法启动 WorkBuddy，请重试"
     exit 1
   fi
 fi
