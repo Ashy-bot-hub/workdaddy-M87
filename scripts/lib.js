@@ -26,10 +26,10 @@ const IS_WIN = plat.IS_WIN;
 const IS_MAC = plat.IS_MAC;
 const IS_LINUX = plat.IS_LINUX;
 
-// 备份数据目录：macOS ~/Library/Application Support/WorkDaddy
-//             Linux $XDG_CONFIG_HOME/WorkDaddy (~/.config/WorkDaddy)
-//             Windows %APPDATA%\WorkDaddy
-const PLATFORM_DATA_DIR = path.join(plat.appSupport, 'WorkDaddy');
+// 备份数据目录：macOS ~/Library/Application Support/WorkBabby
+//             Linux $XDG_CONFIG_HOME/WorkBabby (~/.config/WorkBabby)
+//             Windows %APPDATA%\WorkBabby
+const PLATFORM_DATA_DIR = path.join(plat.appSupport, 'WorkBabby');
 // 旧版 HelloBuddy 目录只存在于 macOS 历史版本，仅 macOS 需要做隐式迁移
 const LEGACY_DATA_DIR = IS_MAC
   ? path.join(os.homedir(), 'Library', 'Application Support', 'HelloBuddy')
@@ -52,6 +52,9 @@ const WD_COMPAT = {
   lastRotationAt: 0,
   decOk: 0,
   decFail: 0,
+  // 快路径取到的密钥若解不开信封，轮换时转为完整发现（含 PowerShell 进程/注册表探测）。
+  preferDiscovered: false,
+  usedFastCandidate: false,
 };
 const WD_COMPAT_KEY_RETRY_MS = 60000;
 // 磁盘上的信封 keyId 变过（客户端升级/换机）时，缓存的密钥会一直解不开；只有重新
@@ -374,9 +377,9 @@ function wdCompatWindowsExeCandidates(options = {}) {
     ? ['WorkBuddyAI-app.exe', 'WorkBuddy-app.exe']
     : ['WorkBuddy-app.exe'];
   const candidates = [];
-  // 运行中/注册表/全盘发现的客户端优先级最高：机器上可能同时存在多份安装，
-  // 只有当前运行的那份掌握账号密文对应的 at-rest 密钥；显式 target 次之。
-  candidates.push(...wdCompatDiscoveredWindowsExeCandidates(appNames, { allowDriveScan: !configured }));
+  // fast 模式只使用本地已知安装路径（显式配置/默认安装根），跳过昂贵的
+  // PowerShell 进程/注册表发现；密钥解不开时再由轮换路径走完整发现兜底。
+  if (!options.fast) candidates.push(...wdCompatDiscoveredWindowsExeCandidates(appNames, { allowDriveScan: !configured }));
   // 真正的 Electron 入口优先于根目录启动桩，避免每次取钥都拉起一个客户端实例。
   // 配置指向已删除的旧版本目录时，回到安装根枚举当前 versions/。
   if (configured) candidates.push(...wdCompatVersionedAppCandidates(wdCompatInstallRootForBinary(configured), appNames));
@@ -399,8 +402,32 @@ function wdCompatWindowsExeCandidates(options = {}) {
   return [...new Set(candidates.filter(Boolean))];
 }
 
+function wdCompatFastExeCandidates() {
+  if (process.env.WORKBABBY_WB_EXE) return [process.env.WORKBABBY_WB_EXE];
+  const home = os.homedir();
+  if (IS_MAC) {
+    const apps = [];
+    for (const root of ['/Applications', path.join(home, 'Applications')]) {
+      for (const name of ['WorkBuddy.app', 'WorkBuddy AI.app']) {
+        apps.push(path.join(root, name, 'Contents', 'MacOS', 'Electron'));
+      }
+    }
+    return apps;
+  }
+  if (IS_WIN) {
+    const configured = wdCompatConfiguredExe();
+    return wdCompatWindowsExeCandidates({
+      localAppData: process.env.LOCALAPPDATA || '',
+      profileId: process.env.WBSWITCH_PROFILE || 'workbuddy-cn',
+      configured,
+      fast: true,
+    });
+  }
+  return ['/opt/WorkBuddy/workbuddy', '/opt/WorkBuddy/workbuddy-ai'];
+}
+
 function wdCompatExeCandidates() {
-  if (process.env.WORKDADDY_WB_EXE) return [process.env.WORKDADDY_WB_EXE];
+  if (process.env.WORKBABBY_WB_EXE) return [process.env.WORKBABBY_WB_EXE];
   const home = os.homedir();
   if (IS_MAC) {
     const apps = [];
@@ -430,14 +457,10 @@ function wdCompatKeyFingerprint(key) {
   return key ? crypto.createHash('sha256').update(key).digest('hex').slice(0, 16) : '';
 }
 
-function wdCompatStaticKey() {
-  if (WD_COMPAT.key) return WD_COMPAT.key;
-  if (WD_COMPAT.keyFailAt && Date.now() - WD_COMPAT.keyFailAt < WD_COMPAT_KEY_RETRY_MS) {
-    throw new Error(WD_COMPAT.keyFailReason || '取钥暂不可用');
-  }
+function wdCompatTryDeriveKey(exeList) {
   let lastErr = '未找到 WorkBuddy 可执行文件';
-  for (const exe of wdCompatExeCandidates()) {
-    if (!fs.existsSync(exe)) continue;
+  for (const exe of exeList) {
+    if (!exe || !fs.existsSync(exe)) continue;
     const r = require('child_process').spawnSync(exe, [__filename, '--wd-compat-print-key'], {
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
       timeout: 15000, encoding: 'utf8',
@@ -446,21 +469,113 @@ function wdCompatStaticKey() {
       windowsHide: true,
     });
     const m = r.stdout && r.stdout.match(/WD_COMPAT_KEY ([A-Za-z0-9+/=]+)/);
-    if (m) {
-      WD_COMPAT.key = Buffer.from(m[1], 'base64');
-      WD_COMPAT.keyFingerprint = wdCompatKeyFingerprint(WD_COMPAT.key);
-      WD_COMPAT.derivedAt = Date.now();
-      WD_COMPAT.keyFailAt = 0;
-      WD_COMPAT.keyFailReason = '';
-      WD_COMPAT.keyMismatchAt = 0;
-      return WD_COMPAT.key;
-    }
+    if (m) return { key: Buffer.from(m[1], 'base64'), error: '' };
     lastErr = (r.stderr && String(r.stderr).trim().slice(0, 120)) || r.error && String(r.error.message || r.error).slice(0, 120) || `exit=${r.status}`;
+  }
+  return { key: null, error: lastErr };
+}
+
+function wdCompatStaticKey() {
+  if (WD_COMPAT.key) return WD_COMPAT.key;
+  if (WD_COMPAT.keyFailAt && Date.now() - WD_COMPAT.keyFailAt < WD_COMPAT_KEY_RETRY_MS) {
+    throw new Error(WD_COMPAT.keyFailReason || '取钥暂不可用');
+  }
+  let lastErr = '未找到 WorkBuddy 可执行文件';
+  // 快路径：只用已知安装路径（配置/默认目录）取钥，不先跑 PowerShell 发现。
+  // 这样启动期首次解析登录文件只需一次 ~250ms 的子进程，而不是 1-2s 的同步盘探测。
+  if (!WD_COMPAT.preferDiscovered) {
+    const fast = wdCompatTryDeriveKey(wdCompatFastExeCandidates());
+    if (fast.key) {
+      WD_COMPAT.key = fast.key;
+      WD_COMPAT.usedFastCandidate = true;
+    } else if (fast.error) {
+      lastErr = fast.error;
+    }
+  }
+  if (!WD_COMPAT.key) {
+    const full = wdCompatTryDeriveKey(wdCompatExeCandidates());
+    if (full.key) {
+      WD_COMPAT.key = full.key;
+      WD_COMPAT.usedFastCandidate = false;
+    } else if (full.error) {
+      lastErr = full.error;
+    }
+  }
+  if (WD_COMPAT.key) {
+    WD_COMPAT.keyFingerprint = wdCompatKeyFingerprint(WD_COMPAT.key);
+    WD_COMPAT.derivedAt = Date.now();
+    WD_COMPAT.keyFailAt = 0;
+    WD_COMPAT.keyFailReason = '';
+    WD_COMPAT.keyMismatchAt = 0;
+    return WD_COMPAT.key;
   }
   WD_COMPAT.keyFailAt = Date.now();
   WD_COMPAT.keyFailReason = lastErr;
   wdCompatLog(`取钥失败 60s 后重试 : ${lastErr}`);
   throw new Error(lastErr);
+}
+
+// 启动期异步预取钥：不阻塞事件循环，密钥只留在内存。与 wdCompatStaticKey 使用同一
+// 子进程协议；若同步路径已先完成取钥则直接复用，不会重复拉起客户端子进程。
+let wdCompatPrewarmInFlight = false;
+let wdCompatPrewarmPromise = null;
+function wdCompatPrewarmKey() {
+  if (WD_COMPAT.key || wdCompatPrewarmInFlight) return false;
+  let exe = '';
+  try {
+    exe = wdCompatFastExeCandidates().find((item) => item && fs.existsSync(item)) || '';
+  } catch (_) { exe = ''; }
+  if (!exe) return false;
+  wdCompatPrewarmInFlight = true;
+  let finishPrewarm = () => {};
+  wdCompatPrewarmPromise = new Promise((resolve) => { finishPrewarm = resolve; });
+  try {
+    const child = require('child_process').spawn(exe, [__filename, '--wd-compat-print-key'], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    const timer = setTimeout(() => { try { child.kill(); } catch (_) {} }, 15000);
+    if (timer.unref) timer.unref();
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.on('error', () => { clearTimeout(timer); wdCompatPrewarmInFlight = false; finishPrewarm(); });
+    child.on('close', () => {
+      clearTimeout(timer);
+      wdCompatPrewarmInFlight = false;
+      try {
+        const m = stdout.match(/WD_COMPAT_KEY ([A-Za-z0-9+/=]+)/);
+        if (m && !WD_COMPAT.key) {
+          WD_COMPAT.key = Buffer.from(m[1], 'base64');
+          WD_COMPAT.usedFastCandidate = true;
+          WD_COMPAT.keyFingerprint = wdCompatKeyFingerprint(WD_COMPAT.key);
+          WD_COMPAT.derivedAt = Date.now();
+          WD_COMPAT.keyFailAt = 0;
+          WD_COMPAT.keyFailReason = '';
+          WD_COMPAT.keyMismatchAt = 0;
+        }
+      } catch (_) {}
+      finishPrewarm();
+    });
+  } catch (_) {
+    wdCompatPrewarmInFlight = false;
+    finishPrewarm();
+    return false;
+  }
+  return true;
+}
+
+// 等待启动期异步预取钥（最多 timeoutMs，不阻塞事件循环）；未启动或已完成时立即返回。
+function wdCompatWaitForPrewarm(timeoutMs = 450) {
+  const pending = wdCompatPrewarmPromise;
+  if (!pending) return Promise.resolve();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => { if (settled) return; settled = true; resolve(); };
+    const timer = setTimeout(finish, Math.max(0, Number(timeoutMs) || 0));
+    if (timer.unref) timer.unref();
+    pending.then(() => { clearTimeout(timer); finish(); }, () => { clearTimeout(timer); finish(); });
+  });
 }
 
 /** 只有「已有缓存密钥 + 不在不匹配冷却期」时，重新取钥才有意义。 */
@@ -476,6 +591,7 @@ function wdCompatShouldRefreshKey(state = WD_COMPAT, now = Date.now()) {
 function wdCompatRotateKeyOnDecryptFailure() {
   if (!wdCompatShouldRefreshKey()) return false;
   const previous = WD_COMPAT.keyFingerprint;
+  if (WD_COMPAT.usedFastCandidate) WD_COMPAT.preferDiscovered = true;
   WD_COMPAT.key = null;
   WD_COMPAT.keyFingerprint = '';
   WD_COMPAT.keyFailAt = 0;
@@ -1086,7 +1202,7 @@ function resolveCurrentAuth() {
     const record = canonicalFile && !isLogoutMarkerActive(canonicalFile)
       ? parseAuthFile(canonicalFile, { strict: false })
       : null;
-    // 显式路径 / CodeDaddy 不做 strict 校验，但「账号在、凭据用不了」仍然要如实上报，
+    // 显式路径 / CodeBabby 不做 strict 校验，但「账号在、凭据用不了」仍然要如实上报，
     // 否则诊断里会出现 degraded:false + tokenUsable:false 的组合。
     const degraded = !!(record && record.tokenUsable === false);
     return {
@@ -1163,7 +1279,7 @@ function resolveLogoutAuth() {
 }
 
 function defaultDataDir() {
-  // 旧版 launchd 可能把 WBSWITCH_DATA_DIR 设成 HelloBuddy；新版本始终落到 WorkDaddy，
+  // 旧版 launchd 可能把 WBSWITCH_DATA_DIR 设成 HelloBuddy；新版本始终落到 WorkBabby，
   // 避免旧服务被新 daemon 拉起后继续写入旧目录。
   const configured = process.env.WBSWITCH_DATA_DIR;
   return configured && !isLegacyDataDir(configured) ? configured : profileDataDir(ACTIVE_PROFILE);
@@ -1185,7 +1301,7 @@ function checkinDisplayValue(record, today) {
 
 function metaIntegrityError(file, error, detail) {
   const wrapped = new Error(
-    detail + ' ' + file + ' 请先备份并修复或恢复该文件 WorkDaddy 已停止本次操作 未覆盖原文件'
+    detail + ' ' + file + ' 请先备份并修复或恢复该文件 WorkBabby 已停止本次操作 未覆盖原文件'
   );
   wrapped.code = error && error.code ? error.code : 'EINVALIDMETA';
   wrapped.path = file;
@@ -1215,6 +1331,38 @@ function readMeta(dataDir) {
   }
   if (!meta.accounts || typeof meta.accounts !== 'object' || Array.isArray(meta.accounts)) meta.accounts = {};
   return meta;
+}
+
+// meta.json 只读高频访问（状态轮询、共享池判断、账号排序）每次都完整读取并 JSON.parse。
+// 这里按 mtime+size 指纹缓存解析结果；任何进程内写盘（writeMeta/恢复/删号）都会推进
+// metaWriteSequence 并清掉对应目录缓存，粗粒度文件系统上 mtime 不变也不会读到旧值。
+const metaSnapshotCache = new Map();
+let metaWriteSequence = 0;
+function metaWriteRevision() {
+  return metaWriteSequence;
+}
+function invalidateMetaCache(dataDir) {
+  // 不传 dataDir 时清空全部；写入路径知道具体目录但统一按目录清理即可。
+  if (dataDir === undefined) metaSnapshotCache.clear();
+  else metaSnapshotCache.delete(dataDir);
+  metaWriteSequence += 1;
+}
+function readMetaSnapshot(dataDir) {
+  const file = metaFile(dataDir);
+  let fingerprint;
+  try {
+    const stat = fs.statSync(file);
+    fingerprint = stat.mtimeMs + ':' + stat.size;
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return { accounts: {} };
+    // 目录/权限等不可读情形必须与 readMeta 一样抛出完整性错误。
+    return readMeta(dataDir);
+  }
+  const cached = metaSnapshotCache.get(dataDir);
+  if (cached && cached.fingerprint === fingerprint && cached.revision === metaWriteSequence) return cached.value;
+  const value = readMeta(dataDir);
+  metaSnapshotCache.set(dataDir, { fingerprint, revision: metaWriteSequence, value });
+  return value;
 }
 
 // meta.json 是整个应用的中枢配置。断电后若主文件损坏但备份目录里还有一份
@@ -1292,6 +1440,7 @@ function recoverCorruptMetaFromBackup(dataDir) {
       try { fs.chmodSync(lastGood, 0o600); } catch (_) {}
     }
   } catch (_) {}
+  invalidateMetaCache(dataDir);
   invalidateAutoCopyConfigCache(dataDir);
   return { recovered: true, from: chosen.file, corruptCopy };
 }
@@ -1322,6 +1471,8 @@ function writeMeta(dataDir, meta, options) {
     try { fs.chmodSync(lastGood, 0o600); } catch (_) {}
   } catch (_) {}
   // rename 成功之后才失效：写失败时磁盘仍是旧值，缓存也该保持旧值。
+  metaSnapshotCache.delete(dataDir);
+  metaWriteSequence += 1;
   if (invalidateAutoCopyConfigCacheHook) invalidateAutoCopyConfigCacheHook(dataDir);
 }
 
@@ -1352,7 +1503,7 @@ function normalizeSharedSessionPool(raw) {
 }
 
 function readSharedSessionPool(dataDir) {
-  const meta = readMeta(dataDir);
+  const meta = readMetaSnapshot(dataDir);
   return normalizeSharedSessionPool(meta.sharedSessionPool);
 }
 
@@ -1441,7 +1592,7 @@ function findWorkspaceEntryKey(workspaces, workspace) {
 // 官方 WorkBuddy 的「空间」（spaces 表）是会话分组的唯一来源：name 是侧边栏
 // 显示名，create_folder_path / space_folders 只是实际目录，不能拿来当分组标题。
 // 这里把空间表整理成「按 id 取元数据 + 按目录反查 id」的索引，供会话列表使用；
-// 旧版本或 CodeDaddy 没有 spaces 表时返回空索引，调用方退回按 cwd 分组。
+// 旧版本或 CodeBabby 没有 spaces 表时返回空索引，调用方退回按 cwd 分组。
 // 目录键用 canonicalWorkspace 归一（D:\x 与 D:/x 是同一个空间），Windows 大小写
 // 不敏感，所以查找键统一小写；name 保留原始拼写用于显示。
 function spacePathKey(value) {
@@ -1746,9 +1897,10 @@ function setAutoCopySessionMemberAndMapping(dataDir, lineageId, uid, sessionId, 
   });
 }
 
-function getAutoCopyRules(dataDir, uid) {
-  const config = readAutoCopyConfig(dataDir);
-  const sourceUid = String(uid || '').trim();
+// 规则解析对同一份配置对象按 uid 预计算一次，调用方仍拿到全新数组/对象副本，
+// 修改返回值不会污染缓存或其他调用方。配置对象写盘后会被新对象替换，WeakMap 自动失效。
+const autoCopyRulesTemplateCache = new WeakMap();
+function buildAutoCopyRulesTemplate(config, sourceUid) {
   const sourceIndex = hasOwnKey(config.sessionIndex, sourceUid) && !isUnsafeObjectKey(sourceUid)
     ? config.sessionIndex[sourceUid]
     : null;
@@ -1779,13 +1931,31 @@ function getAutoCopyRules(dataDir, uid) {
   return {
     allSessions: config.allSessions === true,
     mode: config.mode,
-    targets: cloneAutoCopyTargets(config.targets),
     disabledSessionIds,
     sessionIds,
     lineages,
     allLineages,
     branchSessionIds,
     workspaces: Object.keys(config.workspaces),
+  };
+}
+function getAutoCopyRules(dataDir, uid) {
+  const config = readAutoCopyConfig(dataDir);
+  const sourceUid = String(uid || '').trim();
+  let byUid = autoCopyRulesTemplateCache.get(config);
+  if (!byUid) { byUid = new Map(); autoCopyRulesTemplateCache.set(config, byUid); }
+  let template = byUid.get(sourceUid);
+  if (!template) { template = buildAutoCopyRulesTemplate(config, sourceUid); byUid.set(sourceUid, template); }
+  return {
+    allSessions: template.allSessions,
+    mode: template.mode,
+    targets: cloneAutoCopyTargets(config.targets),
+    disabledSessionIds: template.disabledSessionIds.slice(),
+    sessionIds: template.sessionIds.slice(),
+    lineages: Object.assign({}, template.lineages),
+    allLineages: Object.assign({}, template.allLineages),
+    branchSessionIds: template.branchSessionIds.slice(),
+    workspaces: template.workspaces.slice(),
   };
 }
 
@@ -2656,7 +2826,7 @@ function isAutoCopyTargetExcluded(dataDir, lineageId, uid) {
   return !!(lineage && Array.isArray(lineage.excludedUids) && lineage.excludedUids.includes(String(uid || '').trim()));
 }
 
-// 会话在本账号恢复（官方客户端撤销删除，或 WorkDaddy 恢复接口）后，必须解除
+// 会话在本账号恢复（官方客户端撤销删除，或 WorkBabby 恢复接口）后，必须解除
 // 「该账号已删除」的排除标记，否则一次删除会永久挡住这个账号的后续同步。
 // 与 recordSessionDeletion 一样按来源关系（lineage）定位，不按标题推断。
 // 删除已经按 lineage 级联到所有账号，所以恢复也按 lineage 解除：会话重新出现
@@ -3055,8 +3225,8 @@ function retireLogoutMarker(log = () => {}, file = AUTH_FILE) {
 }
 
 /**
- * 兼容旧版账号备份：把 HelloBuddy/accounts 中尚未存在于 WorkDaddy 的账号复制过来。
- * 只对平台默认 WorkDaddy 目录执行，显式自定义数据目录不做隐式迁移。
+ * 兼容旧版账号备份：把 HelloBuddy/accounts 中尚未存在于 WorkBabby 的账号复制过来。
+ * 只对平台默认 WorkBabby 目录执行，显式自定义数据目录不做隐式迁移。
  * 源目录和文件均保留，重复调用幂等。
  */
 function migrateLegacyDataDir(dataDir, log = () => {}) {
@@ -3229,7 +3399,7 @@ function backupAuthFile(dataDir, file, log = () => {}) {
     }
     return info;
   }
-  // 保活刷新把新凭据写进备份后，原生登录文件可能仍是刷新前的旧快照（CodeDaddy 每
+  // 保活刷新把新凭据写进备份后，原生登录文件可能仍是刷新前的旧快照（CodeBabby 每
   // 15 秒的 native-auth 备份就会把它回写）。旧凭据覆盖新凭据会让刚轮换的 token 当场
   // 丢失、刷新状态签名失配并反复重刷，切换过去只剩即将作废的旧 refresh token。
   // 两边都能解出有效凭据时，只允许用更新的那份覆盖备份（Issue #96）。
@@ -3247,7 +3417,7 @@ function backupAuthFile(dataDir, file, log = () => {}) {
   } catch (_) {}
   const tmp = dest + '.tmp';
   // [wd-compat] 密文信封原样落盘；需要查询/刷新时才在内存中解密。
-  // 这样不会在 WorkDaddy 目录制造明文 token 副本，也能保留旧版明文 auth 文件。
+  // 这样不会在 WorkBabby 目录制造明文 token 副本，也能保留旧版明文 auth 文件。
   fs.copyFileSync(file, tmp);
   fs.chmodSync(tmp, 0o600);
   fs.renameSync(tmp, dest);
@@ -3386,7 +3556,7 @@ function settlePendingAccountSettings(meta, uid, accountExists) {
 
 /** 账号展示顺序保存在 profile 元数据中，不改写登录备份格式。0 表示未排序，排在末尾。 */
 function getAccountOrder(dataDir) {
-  return { mode: readMeta(dataDir).accountOrderMode === 'fixed' ? 'fixed' : 'expiry' };
+  return { mode: readMetaSnapshot(dataDir).accountOrderMode === 'fixed' ? 'fixed' : 'expiry' };
 }
 
 function setAccountOrder(dataDir, value) {
@@ -3804,6 +3974,8 @@ function deleteAccount(dataDir, uid, log = () => {}) {
     if (meta.accounts && meta.accounts[uid]) {
       delete meta.accounts[uid];
       fs.writeFileSync(mf, JSON.stringify(meta, null, 2), { mode: 0o600 });
+      invalidateMetaCache(dataDir);
+      invalidateAutoCopyConfigCache(dataDir);
     }
   } catch (_) {
     /* meta 不存在则忽略 */
@@ -3984,6 +4156,8 @@ module.exports = {
   wdCompatPlaintextCredentialFallback, // [wd-compat] 取钥失败时的明文凭据只读降级
   resolveAuthFileNow, // [wd-compat] 5.13 auth/ 迁移后的当前登录位
   wdCompatKeyState, // [wd-compat] 取钥与解密诊断（不含密钥内容）
+  wdCompatPrewarmKey, // [wd-compat] 启动期异步预取钥（不阻塞监听）
+  wdCompatWaitForPrewarm, // [wd-compat] 异步等待预取钥完成（超时兜底）
   wdCompatShouldRefreshKey, // [wd-compat] 密钥轮换策略（纯函数）
   setWdCompatLogSink, // [wd-compat] daemon 注入主日志
   getAccountOrder,
@@ -4032,6 +4206,8 @@ module.exports = {
   spacePathKey,
   readAutoCopyConfig,
   invalidateAutoCopyConfigCache,
+  metaWriteRevision,
+  invalidateMetaCache,
   getAutoCopyConfigStats,
   getAutoCopyRules,
   dedupeAutoCopySessionRows,

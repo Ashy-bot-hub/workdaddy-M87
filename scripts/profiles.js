@@ -28,7 +28,7 @@ const extensionAuth = plat.extensionAuth;
 // /opt/WorkBuddy/workbuddy）。海外版常见做法是复制应用副本到 XDG 数据目录。
 // 官方 5.1.0 更名 WorkBuddy Code 后，全新安装改用新的目录与主程序名；从旧版升级的
 // 机器仍沿用 CodeBuddy CN / CodeBuddy。这里保留新旧两套官方宿主身份供安装器、启动器与
-// daemon 共用；我们自己的包名、产品名和发布资产名保持 WorkDaddy / CodeDaddy 不变。
+// daemon 共用；我们自己的包名、产品名和发布资产名保持 WorkBabby / CodeBabby 不变。
 const OFFICIAL_CLIENT_VARIANTS = {
   'workbuddy-cn': [
     { winDir: 'WorkBuddy', winExec: 'WorkBuddy.exe', macApp: 'WorkBuddy.app', linuxKind: 'workbuddy' },
@@ -107,7 +107,7 @@ function isCodeBuddyBinary(binary, profileId) {
 }
 
 function sharedDataDir() {
-  return path.join(appSupport, 'WorkDaddy');
+  return path.join(appSupport, 'WorkBabby');
 }
 
 // WorkBuddy 官方 profile 的进程名、数据根、认证文件与 API host 统一来自
@@ -125,7 +125,7 @@ const workbuddyAiDefaults = officialProfileDefaults('workbuddy-ai');
 
 const PROFILES = {
   'workbuddy-cn': {
-    id: 'workbuddy-cn', name: 'WorkBuddy', appName: 'WorkDaddy', fileBase: 'WorkDaddy', packageName: 'workdaddy-cn', assetPrefix: 'WorkDaddy-CN', macBundleId: 'com.workdaddy.launcher', region: 'cn', kind: 'workbuddy', mode: 'agents',
+    id: 'workbuddy-cn', name: 'WorkBuddy', appName: 'WorkBabby', fileBase: 'WorkBabby', packageName: 'workbabby-cn', assetPrefix: 'WorkBabby-CN', macBundleId: 'com.workbabby.launcher', region: 'cn', kind: 'workbuddy', mode: 'agents',
     appPath: resolveDefaultAppPath('workbuddy-cn'),
     appPaths: officialClientDefaultPaths('workbuddy-cn'),
     // Electron 真正的进程是可执行目录里的 WorkBuddy-app.exe（启动桩不响应 CDP）；
@@ -147,7 +147,7 @@ const PROFILES = {
     targetHints: workbuddyCnDefaults.targetHints,
   },
   'workbuddy-ai': {
-    id: 'workbuddy-ai', name: 'WorkBuddy AI', appName: 'WorkDaddy AI', fileBase: 'WorkDaddyAI', packageName: 'workdaddy-ai', assetPrefix: 'WorkDaddy-AI', macBundleId: 'com.workdaddy.ai.launcher', region: 'intl', kind: 'workbuddy', mode: 'agents',
+    id: 'workbuddy-ai', name: 'WorkBuddy AI', appName: 'WorkBabby AI', fileBase: 'WorkBabbyAI', packageName: 'workbabby-ai', assetPrefix: 'WorkBabby-AI', macBundleId: 'com.workbabby.ai.launcher', region: 'intl', kind: 'workbuddy', mode: 'agents',
     // Windows 安装目录无空格：%LOCALAPPDATA%\Programs\WorkBuddyAI\WorkBuddyAI.exe（PR#8 实机确认）
     appPath: resolveDefaultAppPath('workbuddy-ai'),
     appPaths: officialClientDefaultPaths('workbuddy-ai'),
@@ -165,7 +165,7 @@ const PROFILES = {
     targetHints: workbuddyAiDefaults.targetHints,
   },
   'codebuddy-cn': {
-    id: 'codebuddy-cn', name: 'WorkBuddy Code CN', appName: 'CodeDaddy CN', fileBase: 'CodeDaddyCN', packageName: 'codedaddy-cn', assetPrefix: 'CodeDaddy-CN', macBundleId: 'com.codedaddy.cn.launcher', nativeDebugPort: 9244, oauthPlatform:'ide', authApiHost:'https://copilot.tencent.com', region: 'cn', kind: 'codebuddy', mode: 'auto',
+    id: 'codebuddy-cn', name: 'WorkBuddy Code CN', appName: 'CodeBabby', fileBase: 'CodeBabby', packageName: 'codebabby-cn', assetPrefix: 'CodeBabby-CN', macBundleId: 'com.codebabby.launcher', nativeDebugPort: 9244, oauthPlatform:'ide', authApiHost:'https://copilot.tencent.com', region: 'cn', kind: 'codebuddy', mode: 'auto',
     appPath: resolveDefaultAppPath('codebuddy-cn'),
     appPaths: officialClientDefaultPaths('codebuddy-cn'),
     binaryNames: officialClientBinaryNames('codebuddy-cn'),
@@ -185,7 +185,7 @@ const PROFILES = {
     targetHints: ['codebuddy cn', 'workbuddy code cn'],
   },
   'codebuddy-intl': {
-    id: 'codebuddy-intl', name: 'WorkBuddy Code', appName: 'CodeDaddy', fileBase: 'CodeDaddy', packageName: 'codedaddy-ai', assetPrefix: 'CodeDaddy-AI', macBundleId: 'com.codedaddy.launcher', nativeDebugPort: 9245, oauthPlatform:'ide', authApiHost:'https://www.codebuddy.ai', region: 'intl', kind: 'codebuddy', mode: 'auto',
+    id: 'codebuddy-intl', name: 'WorkBuddy Code', appName: 'CodeBabby AI', fileBase: 'CodeBabbyAI', packageName: 'codebabby-ai', assetPrefix: 'CodeBabby-AI', macBundleId: 'com.codebabby.ai.launcher', nativeDebugPort: 9245, oauthPlatform:'ide', authApiHost:'https://www.codebuddy.ai', region: 'intl', kind: 'codebuddy', mode: 'auto',
     appPath: resolveDefaultAppPath('codebuddy-intl'),
     appPaths: officialClientDefaultPaths('codebuddy-intl'),
     binaryNames: officialClientBinaryNames('codebuddy-intl'),
@@ -203,7 +203,7 @@ const PROFILES = {
 };
 
 // 四种产品共用的能力与允许差异。未列入 differences 的能力必须完全一致；
-// defaultValue 是 WorkDaddy 的缺省语义，overrides 只描述宿主或官方服务确实存在的差异。
+// defaultValue 是 WorkBabby 的缺省语义，overrides 只描述宿主或官方服务确实存在的差异。
 const CAPABILITY_MATRIX = {
   shared: {
     accounts: true,
@@ -223,22 +223,22 @@ const CAPABILITY_MATRIX = {
     robotStyle: 'black',
     // 图标卡（自定义程序与任务栏图标）四个产品一致：写入各自的 scripts/<fileBase>.ico、
     // 改快捷方式图标、按进程路径 SendMessage(WM_SETICON)，宿主形态不参与。
-    // 曾经和毛玻璃机器人共用 avatarLibrary，导致 CodeDaddy 整卡消失、后端接口却一直可用。
+    // 曾经和毛玻璃机器人共用 avatarLibrary，导致 CodeBabby 整卡消失、后端接口却一直可用。
     programIcon: true,
     // 客户端临时文件清理四产品同源：Windows 启动时都把 TEMP/TMP 指到
     // <dataDir>/client-tmp/<profile.id>，面板与后台接口按同一目录统计和续清。
     clientTempCleanup: true,
     // 无感登录四产品一致：都由宿主自己的登录流程完成授权（先重启客户端到登录页 由用户在客户端里登录
-    // 登录位换成新会话后由 WorkDaddy 采集），绝不替宿主换票入库——代为换票的会话缺少宿主设备绑定，
+    // 登录位换成新会话后由 WorkBabby 采集），绝不替宿主换票入库——代为换票的会话缺少宿主设备绑定，
     // 载入宿主约半分钟后即被服务端拒绝（issue #141）。区别只在宿主登录位的读法：WorkBuddy 读登录文件，
-    // CodeDaddy 读运行中 IDE 的原生认证服务。
+    // CodeBabby 读运行中 IDE 的原生认证服务。
     hostDrivenLogin: true,
   },
   differences: {
     sharedPoolStartupAlign: {
       defaultValue: true,
       overrides: { 'codebuddy-cn': false, 'codebuddy-intl': false },
-      reason: 'WorkDaddy 会话归属存放在本地数据库 可在启动时无损对齐 WorkBuddy Code 需移动会话目录 只允许在账号切换的受控流程中执行',
+      reason: 'WorkBabby 会话归属存放在本地数据库 可在启动时无损对齐 WorkBuddy Code 需移动会话目录 只允许在账号切换的受控流程中执行',
     },
     modelRateLimitSource: {
       defaultValue: 'renderer',
@@ -273,7 +273,7 @@ const CAPABILITY_MATRIX = {
     sessionFork: {
       defaultValue: true,
       overrides: { 'codebuddy-cn': false, 'codebuddy-intl': false },
-      reason: 'CodeDaddy 宿主 WorkBuddy Code 5.13 起 自带原生 Fork 分支对话 自建分支入口与宿主重复 且自建实现只操作 WorkBuddy 会话库 CodeDaddy 无法落地 WorkDaddy 保留自建分支',
+      reason: 'CodeBabby 宿主 WorkBuddy Code 5.13 起 自带原生 Fork 分支对话 自建分支入口与宿主重复 且自建实现只操作 WorkBuddy 会话库 CodeBabby 无法落地 WorkBabby 保留自建分支',
     },
     sidebarGroups: {
       defaultValue: true,
@@ -283,29 +283,34 @@ const CAPABILITY_MATRIX = {
     softwareRendering: {
       defaultValue: false,
       overrides: { 'workbuddy-ai': true },
-      reason: '软件渲染 闪屏兼容 开关只对 WorkDaddy AI 在 Windows 生效 国内 WorkBuddy 与 CodeDaddy 宿主不提供该启动参数',
+      reason: '软件渲染 闪屏兼容 开关只对 WorkBabby AI 在 Windows 生效 国内 WorkBuddy 与 CodeBabby 宿主不提供该启动参数',
     },
     hideEmptyDraftSessions: {
       defaultValue: false,
       overrides: { 'codebuddy-cn': true, 'codebuddy-intl': true },
-      reason: 'CodeDaddy 每次新开对话都会在临时目录留一条 Pending 记录 标题为空且正文 0 字节 官方 Agents 页不把它当会话 WorkBuddy 不产生这类草稿 会话列表保持原样',
+      reason: 'CodeBabby 每次新开对话都会在临时目录留一条 Pending 记录 标题为空且正文 0 字节 官方 Agents 页不把它当会话 WorkBuddy 不产生这类草稿 会话列表保持原样',
     },
     // 只描述「毛玻璃」这一种悬浮机器人外观。图标卡走 shared.programIcon，
     // 不再被这项能力连坐关掉。
     glassRobot: {
       defaultValue: true,
       overrides: { 'codebuddy-cn': false, 'codebuddy-intl': false },
-      reason: '毛玻璃机器人外观需要面板自绘的半透明层与背景图透出 CodeDaddy 面板跟随 IDE 宿主外观 不提供该选项',
+      reason: '毛玻璃机器人外观需要面板自绘的半透明层与背景图透出 CodeBabby 面板跟随 IDE 宿主外观 不提供该选项',
     },
     automationRecycleBin: {
       defaultValue: true,
       overrides: { 'codebuddy-cn': false, 'codebuddy-intl': false },
-      reason: 'WorkBuddy 会话表有 deleted_at 回收站 自动化保留策略先软删再满 7 天永久删除 CodeDaddy 没有可用的回收站与同步排除记录 保留策略只能直接删除并跳过回收站账本',
+      reason: 'WorkBuddy 会话表有 deleted_at 回收站 自动化保留策略先软删再满 7 天永久删除 CodeBabby 没有可用的回收站与同步排除记录 保留策略只能直接删除并跳过回收站账本',
     },
     automationWorkspaceTarget: {
       defaultValue: true,
       overrides: { 'codebuddy-cn': false, 'codebuddy-intl': false },
-      reason: 'WorkBuddy 新建任务页有分组选择器 可为自动化会话绑定 cwd/workspace CodeDaddy 的新建任务页没有工作区分组选择器 只能落到宿主默认目录 传入 cwd/workspace 必须在校验阶段拒绝',
+      reason: 'WorkBuddy 新建任务页有分组选择器 可为自动化会话绑定 cwd/workspace CodeBabby 的新建任务页没有工作区分组选择器 只能落到宿主默认目录 传入 cwd/workspace 必须在校验阶段拒绝',
+    },
+    runningTaskGuard: {
+      defaultValue: true,
+      overrides: { 'codebuddy-cn': false, 'codebuddy-intl': false },
+      reason: 'WorkBuddy 会话表的 status 实时写成 working 表示任务正在运行 登录前能等任务结束再重启客户端 CodeBabby 的 conversations.status 只有 Completed Failed Pending 无法可靠判定运行中任务',
     },
   },
 };
@@ -319,10 +324,10 @@ for (const [profileId, profile] of Object.entries(PROFILES)) {
 }
 
 const DMG_LAYOUTS = {
-  'workbuddy-cn': 'workdaddy.DS_Store',
-  'workbuddy-ai': 'workdaddy-ai.DS_Store',
-  'codebuddy-cn': 'codedaddy-cn.DS_Store',
-  'codebuddy-intl': 'codedaddy.DS_Store',
+  'workbuddy-cn': 'workbabby.DS_Store',
+  'workbuddy-ai': 'workbabby-ai.DS_Store',
+  'codebuddy-cn': 'codebabby-cn.DS_Store',
+  'codebuddy-intl': 'codebabby.DS_Store',
 };
 
 const BUILD_PRODUCTS = Object.fromEntries(Object.entries(PROFILES).map(([id, profile]) => [id, {
@@ -336,10 +341,10 @@ const BUILD_PRODUCTS = Object.fromEntries(Object.entries(PROFILES).map(([id, pro
 }]));
 
 // 包名唯一来源：update-service、daemon 的下载/回退前缀、构建脚本都从这里取。
-// 以前 daemon 有三处 `PROFILE.id === 'workbuddy-ai' ? ... : 'workdaddy'` 的局部回退，
-// 一旦 profile 缺 packageName，CodeDaddy 会去匹配 workdaddy-* 资产。
-// 命名统一为「产品 + 区域后缀」：国内版 -CN（workdaddy-cn / codedaddy-cn），
-// 国际版 -AI（workdaddy-ai / codedaddy-ai）；macOS dmg 与 Windows 包内文件名沿用该值。
+// 以前 daemon 有三处 `PROFILE.id === 'workbuddy-ai' ? ... : 'workbabby'` 的局部回退，
+// 一旦 profile 缺 packageName，CodeBabby 会去匹配 workbabby-* 资产。
+// 命名统一为「产品 + 区域后缀」：国内版 -CN（workbabby-cn / codebabby-cn），
+// 国际版 -AI（workbabby-ai / codebabby-ai）；macOS dmg 与 Windows 包内文件名沿用该值。
 const PACKAGE_NAMES = Object.freeze(Object.fromEntries(
   Object.entries(PROFILES).map(([id, profile]) => [id, profile.packageName])
 ));
@@ -350,8 +355,8 @@ function packageNameFor(profileId) {
 }
 
 // 发布资产前缀（Windows Setup/Portable、Linux deb 文件名）与 packageName 一一对应，
-// 只是换成大写展示形式：WorkDaddy-CN / WorkDaddy-AI / CodeDaddy-CN / CodeDaddy-AI。
-// 5.2.0.16 之前的客户端只认旧名字（WorkDaddy / WorkDaddy-AI / CodeDaddy-CN / CodeDaddy
+// 只是换成大写展示形式：WorkBabby-CN / WorkBabby-AI / CodeBabby-CN / CodeBabby-AI。
+// 5.2.0.16 之前的客户端只认旧名字（WorkBabby / WorkBabby-AI / CodeBabby-CN / CodeBabby
 // 与小写包名），由 update-service.js 的前缀白名单（大小写不敏感）兼容历史 Release；
 // 旧安装覆盖由同 AppId 的安装器与同安装根的 deb（Conflicts/Replaces 接管旧包名）保证。
 const ASSET_PREFIXES = Object.freeze(Object.fromEntries(
@@ -364,7 +369,7 @@ function assetPrefixFor(profileId) {
 }
 
 // 包内文件基名（Launcher.exe / Start-*.cmd / *.portable 的前缀）必须跟随产品，
-// 不能四个产品都叫 WorkDaddy——否则用户解压 CodeDaddy 包看到一堆 WorkDaddy 文件，
+// 不能四个产品都叫 WorkBabby——否则用户解压 CodeBabby 包看到一堆 WorkBabby 文件，
 // 既分不清是哪个产品，也容易误用另一个产品的快捷方式。
 // 这里只做兜底计算：profile.fileBase 才是唯一来源。
 function productFileBaseFor(profileId) {
@@ -402,7 +407,7 @@ const BUILD_RUNTIME_FILES = [
   'growth-daily.js', 'atomic-file-write.js', 'client-launch-settings.js',
   'codebuddy-launch-workspace.js',
   'client-temp.js', 'storage-usage.js', 'workbuddy-launch-env.js', 'ui-port.js', 'checkin-result.js',
-  'lib.js', 'sync.js', 'platform.js', 'profiles.js', 'workbuddy-target.js',
+  'lib.js', 'sync.js', 'platform.js', 'profiles.js', 'workbuddy-target.js', 'data-dir-migration.js',
   'sentry-report.js', 'usage-report.js', 'usage-analytics.js', 'usage-collector-ca.pem', 'update-maintenance-lock.js', 'update-service.js', 'watchdog.js',
   'codebuddy-cli-bridge.js', 'codebuddy-cli-plugin-install.js',
   'package-cleanup.js', 'setup-backup-cleanup.js',
@@ -421,15 +426,15 @@ const BUILD_PLUGIN_FILES = [
 
 const BUILD_RESOURCE_FILES = {
   windows: [
-    'Start-WorkDaddy.cmd', 'Stop-WorkDaddy.cmd', 'install-win.ps1',
+    'Start-WorkBabby.cmd', 'Stop-WorkBabby.cmd', 'install-win.ps1',
     'uninstall-win.ps1', 'apply-update.ps1',
   ],
   macos: [
-    'assets/WorkDaddy.icns', 'assets/macos-dmg-background.svg',
-    'assets/workdaddy-logo.svg', 'assets/workdaddy-app-icon.svg',
-    'assets/workdaddy-app-icon-source.svg', 'assets/workbuddy-buddy-mark.svg',
+    'assets/WorkBabby.icns', 'assets/macos-dmg-background.svg',
+    'assets/workbabby-logo.svg', 'assets/workbabby-app-icon.svg',
+    'assets/workbabby-app-icon-source.svg', 'assets/workbuddy-buddy-mark.svg',
     'builtin/nebula/theme.json',
-    // 没有预置 WorkDaddy.app 壳时，构建脚本用这两个文件现场生成最小可运行壳。
+    // 没有预置 WorkBabby.app 壳时，构建脚本用这两个文件现场生成最小可运行壳。
     'macos-app-shell/Info.plist', 'macos-app-shell/launcher',
   ],
   linux: [
@@ -491,7 +496,8 @@ function validateStagedBuild(root, options = {}) {
   if (windows) required.push('install-win.ps1', 'uninstall-win.ps1', 'apply-update.ps1');
   const missing = missingBuildFiles(scripts, required);
   if (windows) {
-    // 包内文件名跟随产品：CodeDaddy 包必须是 CodeDaddyLauncher.exe / CodeDaddy.portable。
+    // 包内文件名跟随产品：CodeBabby 包是 CodeBabbyLauncher.exe / CodeBabby.portable，
+    // CodeBabby AI 包是 CodeBabbyAILauncher.exe / CodeBabbyAI.portable。
     const fileBase = product.fileBase || String(product.productName || '').replace(/\s+/g, '');
     // NOTICE 的第三方 MIT 归属要求随每份分发物携带（便携包在 ZIP 根，安装包落到 {app}）。
     for (const name of [`${fileBase}.portable`, `Start-${fileBase}.cmd`, `Stop-${fileBase}.cmd`, `${fileBase}Launcher.exe`, 'scripts/profile-id.txt', `scripts/${fileBase}.ico`, 'NOTICE', 'LICENSE', 'LICENSE.AGPL-3.0.txt']) {
