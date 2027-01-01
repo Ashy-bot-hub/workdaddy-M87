@@ -47,28 +47,28 @@ function makeBackup(parent, name, profileId, files = []) {
 }
 
 test('严格白名单只认本产品 basename + 三种前缀 + 14 位时间戳 + 可选 -new', () => {
-  const appDir = path.join('C:', 'Users', 'tester', 'AppData', 'Local', 'Programs', 'WorkDaddy CN');
+  const appDir = path.join('C:', 'Users', 'tester', 'AppData', 'Local', 'Programs', 'WorkBabby CN');
   const valid = [
-    'WorkDaddy CN.setup-backup-20261230123456',
-    'WorkDaddy CN.setup-backup-20261230123456-new',
-    'WorkDaddy CN.setup-backup-20261230123456-new-new',
-    'WorkDaddy CN.setup-failed-20261230123456',
-    'WorkDaddy CN.old-20261230123456',
+    'WorkBabby CN.setup-backup-20261230123456',
+    'WorkBabby CN.setup-backup-20261230123456-new',
+    'WorkBabby CN.setup-backup-20261230123456-new-new',
+    'WorkBabby CN.setup-failed-20261230123456',
+    'WorkBabby CN.old-20261230123456',
   ];
   for (const name of valid) assert.equal(C.isSetupBackupName(name, appDir), true, name);
   const invalid = [
-    'WorkDaddy.setup-backup-20261230123456',
-    'WorkDaddy CN.setup-backup-2026123012345',
-    'WorkDaddy CN.setup-backup-202612301234567',
-    'WorkDaddy CN.setup-backup-202612301234ab',
-    'WorkDaddy CN.old-runtime',
-    'WorkDaddy CN.setup-backup-20261230123456-tmp',
-    'WorkDaddy CN.backup-20261230123456',
+    'WorkBabby.setup-backup-20261230123456',
+    'WorkBabby CN.setup-backup-2026123012345',
+    'WorkBabby CN.setup-backup-202612301234567',
+    'WorkBabby CN.setup-backup-202612301234ab',
+    'WorkBabby CN.old-runtime',
+    'WorkBabby CN.setup-backup-20261230123456-tmp',
+    'WorkBabby CN.backup-20261230123456',
     'Other.setup-backup-20261230123456',
-    'WorkDaddy CN.setup-backup-20261230123456.exe',
+    'WorkBabby CN.setup-backup-20261230123456.exe',
   ];
   for (const name of invalid) assert.equal(C.isSetupBackupName(name, appDir), false, name);
-  assert.equal(C.setupBackupNamePattern(appDir).source.includes('WorkDaddy CN\\.'), true);
+  assert.equal(C.setupBackupNamePattern(appDir).source.includes('WorkBabby CN\\.'), true);
   assert.equal(C.setupBackupNamePattern('C:\\Programs\\.'), null);
   assert.equal(C.setupBackupNamePattern(''), null);
 });
@@ -76,7 +76,7 @@ test('严格白名单只认本产品 basename + 三种前缀 + 14 位时间戳 +
 test('仅扫描 appDir 直接父目录一层，拒绝 symlink/junction 且不影响外部目标', async (t) => {
   const dir = tempDir(t);
   const parent = path.join(dir, 'Programs');
-  const appDir = path.join(parent, 'CodeDaddy AI');
+  const appDir = path.join(parent, 'CodeBabby AI');
   const dataDir = path.join(dir, 'data');
   const external = path.join(dir, 'external-keep');
   fs.mkdirSync(parent, { recursive: true });
@@ -84,7 +84,7 @@ test('仅扫描 appDir 直接父目录一层，拒绝 symlink/junction 且不影
   fs.mkdirSync(external, { recursive: true });
   fs.writeFileSync(path.join(external, 'keep.txt'), 'do not delete');
   const stamp = '20261230010101';
-  const link = path.join(parent, 'CodeDaddy AI.setup-backup-' + stamp);
+  const link = path.join(parent, 'CodeBabby AI.setup-backup-' + stamp);
   try {
     fs.symlinkSync(external, link, process.platform === 'win32' ? 'junction' : 'dir');
   } catch (error) {
@@ -92,8 +92,8 @@ test('仅扫描 appDir 直接父目录一层，拒绝 symlink/junction 且不影
     throw error;
   }
   // 子目录与祖父目录里的同名备份都不在扫描范围内。
-  makeBackup(path.join(dir), 'CodeDaddy AI.setup-backup-20261230020202', 'codebuddy-intl');
-  makeBackup(path.join(appDir), 'CodeDaddy AI.setup-backup-20261230030303', 'codebuddy-intl');
+  makeBackup(path.join(dir), 'CodeBabby AI.setup-backup-20261230020202', 'codebuddy-intl');
+  makeBackup(path.join(appDir), 'CodeBabby AI.setup-backup-20261230030303', 'codebuddy-intl');
   const inspected = C.inspectSetupBackups(appDir, { profileId: 'codebuddy-intl', includeSize: true });
   assert.equal(inspected.length, 1);
   assert.equal(inspected[0].reason, 'reparse-point');
@@ -108,10 +108,10 @@ test('仅扫描 appDir 直接父目录一层，拒绝 symlink/junction 且不影
 
 test('只读文件可清除属性后删除，删除失败按 3 次 × 300ms 有界重试且不写幂等标记', async (t) => {
   const dir = tempDir(t);
-  const appDir = path.join(dir, 'WorkDaddy CN');
+  const appDir = path.join(dir, 'WorkBabby CN');
   const dataDir = path.join(dir, 'data');
   fs.mkdirSync(appDir, { recursive: true });
-  const backup = makeBackup(dir, 'WorkDaddy CN.setup-backup-20261230111111', 'workbuddy-cn', ['docs/notes.txt', 'readonly.txt']);
+  const backup = makeBackup(dir, 'WorkBabby CN.setup-backup-20261230111111', 'workbuddy-cn', ['docs/notes.txt', 'readonly.txt']);
   fs.chmodSync(path.join(backup, 'readonly.txt'), 0o444);
   const delays = [];
   const ok = await C.removeSetupBackupDir(backup, { sleep: async (ms) => delays.push(ms) });
@@ -119,7 +119,7 @@ test('只读文件可清除属性后删除，删除失败按 3 次 × 300ms 有�
   assert.equal(ok.attempts, 1);
   assert.equal(delays.length, 0);
 
-  const retryBackup = makeBackup(dir, 'WorkDaddy CN.setup-backup-20261230111212', 'workbuddy-cn', ['a.txt']);
+  const retryBackup = makeBackup(dir, 'WorkBabby CN.setup-backup-20261230111212', 'workbuddy-cn', ['a.txt']);
   const retryDelays = [];
   let rmCalls = 0;
   const retried = await C.removeSetupBackupDir(retryBackup, {
@@ -136,7 +136,7 @@ test('只读文件可清除属性后删除，删除失败按 3 次 × 300ms 有�
   assert.equal(rmCalls, 3);
   assert.deepEqual(retryDelays, [300, 300]);
 
-  const stuckBackup = makeBackup(dir, 'WorkDaddy CN.setup-backup-20261230111313', 'workbuddy-cn', ['busy.txt']);
+  const stuckBackup = makeBackup(dir, 'WorkBabby CN.setup-backup-20261230111313', 'workbuddy-cn', ['busy.txt']);
   const failed = await C.cleanupSetupBackups({
     appDir, dataDir, profileId: 'workbuddy-cn', sleep: async () => {},
     rmSync: () => { throw new Error('EBUSY'); },
@@ -149,11 +149,11 @@ test('只读文件可清除属性后删除，删除失败按 3 次 × 300ms 有�
 
 test('活跃回滚点排除 + 幂等标记 + 重复执行不重复删除', async (t) => {
   const dir = tempDir(t);
-  const appDir = path.join(dir, 'WorkDaddy-AI');
+  const appDir = path.join(dir, 'WorkBabby-AI');
   const dataDir = path.join(dir, 'data');
   fs.mkdirSync(appDir, { recursive: true });
-  const active = makeBackup(dir, 'WorkDaddy-AI.setup-backup-20261230222222', 'workbuddy-ai');
-  const older = makeBackup(dir, 'WorkDaddy-AI.setup-backup-20261230111111', 'workbuddy-ai');
+  const active = makeBackup(dir, 'WorkBabby-AI.setup-backup-20261230222222', 'workbuddy-ai');
+  const older = makeBackup(dir, 'WorkBabby-AI.setup-backup-20261230111111', 'workbuddy-ai');
   const options = { appDir, dataDir, profileId: 'workbuddy-ai', activeBackupDir: active, sleep: async () => {} };
   const first = await C.cleanupSetupBackups(options);
   assert.equal(first.scanned, 2);
@@ -174,14 +174,14 @@ test('活跃回滚点排除 + 幂等标记 + 重复执行不重复删除', async
 
 test('apply-update 活跃回滚点 .old / .old-runtime / .old-delta 计入保留且不删除', async (t) => {
   const dir = tempDir(t);
-  const appDir = path.join(dir, 'WorkDaddy');
+  const appDir = path.join(dir, 'WorkBabby');
   const dataDir = path.join(dir, 'data');
   fs.mkdirSync(appDir, { recursive: true });
-  const active = makeBackup(dir, 'WorkDaddy.old', 'workbuddy-cn');
-  const runtimeBackup = makeBackup(dir, 'WorkDaddy.old-runtime', 'workbuddy-cn');
-  const oldBackup = makeBackup(dir, 'WorkDaddy.old-20261230010101', 'workbuddy-cn');
+  const active = makeBackup(dir, 'WorkBabby.old', 'workbuddy-cn');
+  const runtimeBackup = makeBackup(dir, 'WorkBabby.old-runtime', 'workbuddy-cn');
+  const oldBackup = makeBackup(dir, 'WorkBabby.old-20261230010101', 'workbuddy-cn');
   const inspected = C.inspectSetupBackups(appDir, { profileId: 'workbuddy-cn' });
-  assert.deepEqual(Array.from(inspected.filter((item) => item.reason === 'active-rollback').map((item) => item.name).sort()), ['WorkDaddy.old', 'WorkDaddy.old-runtime']);
+  assert.deepEqual(Array.from(inspected.filter((item) => item.reason === 'active-rollback').map((item) => item.name).sort()), ['WorkBabby.old', 'WorkBabby.old-runtime']);
   const result = await C.cleanupSetupBackups({ appDir, dataDir, profileId: 'workbuddy-cn', sleep: async () => {} });
   assert.deepEqual(Array.from(result.removed, (item) => item.name), [path.basename(oldBackup)]);
   assert.equal(fs.existsSync(active), true);
@@ -190,12 +190,12 @@ test('apply-update 活跃回滚点 .old / .old-runtime / .old-delta 计入保留
 
 test('多产品目录名含空格 + profile-id 校验一致才删除', async (t) => {
   const dir = tempDir(t);
-  const appDir = path.join(dir, 'CodeDaddy CN');
+  const appDir = path.join(dir, 'CodeBabby AI');
   const dataDir = path.join(dir, 'data');
   fs.mkdirSync(appDir, { recursive: true });
-  const matching = makeBackup(dir, 'CodeDaddy CN.setup-backup-20261230101010', 'codebuddy-cn');
-  const mismatched = makeBackup(dir, 'CodeDaddy CN.old-20261230102020', 'workbuddy-cn');
-  const noProfile = makeBackup(dir, 'CodeDaddy CN.setup-failed-20261230103030', null);
+  const matching = makeBackup(dir, 'CodeBabby AI.setup-backup-20261230101010', 'codebuddy-cn');
+  const mismatched = makeBackup(dir, 'CodeBabby AI.old-20261230102020', 'workbuddy-cn');
+  const noProfile = makeBackup(dir, 'CodeBabby AI.setup-failed-20261230103030', null);
   const result = await C.cleanupSetupBackups({ appDir, dataDir, profileId: 'codebuddy-cn', sleep: async () => {} });
   assert.equal(result.scanned, 3);
   assert.deepEqual(Array.from(result.removed, (item) => item.name), [path.basename(noProfile), path.basename(matching)]);
@@ -209,10 +209,10 @@ test('多产品目录名含空格 + profile-id 校验一致才删除', async (t)
 
 test('CLI 支持 --dry-run 与 --json 并输出可解析结果', (t) => {
   const dir = tempDir(t);
-  const appDir = path.join(dir, 'WorkDaddy CN');
+  const appDir = path.join(dir, 'WorkBabby CN');
   const dataDir = path.join(dir, 'data');
   fs.mkdirSync(appDir, { recursive: true });
-  const backup = makeBackup(dir, 'WorkDaddy CN.setup-backup-20261230121212', 'workbuddy-cn');
+  const backup = makeBackup(dir, 'WorkBabby CN.setup-backup-20261230121212', 'workbuddy-cn');
   const run = (flag) => spawnSync(process.execPath, [
     sourcePath, '--app-dir', appDir, '--data-dir', dataDir, '--profile', 'workbuddy-cn', '--json',
     ...(flag ? [flag] : []),

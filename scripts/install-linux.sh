@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# WorkDaddy Linux 安装脚本（独立应用版）
+# WorkBabby Linux 安装脚本（独立应用版）
 #
 # 上游只发布了 macOS(.dmg) / Windows(.exe) 两个包，本脚本补齐 Linux：
 #   1) 解析 XDG 数据目录并创建备份目录
@@ -15,7 +15,7 @@
 #
 # 可选环境变量：
 #   WBSWITCH_PROFILE       客户端 profile（默认 workbuddy-cn）
-#   WBSWITCH_DATA_DIR      备份数据目录（默认 $XDG_CONFIG_HOME/WorkDaddy[/profiles/<id>]）
+#   WBSWITCH_DATA_DIR      备份数据目录（默认 $XDG_CONFIG_HOME/WorkBabby[/profiles/<id>]）
 #   WBSWITCH_PORT          Web 管理界面端口
 #   WBSWITCH_WORKBUDDY_BIN 直接指定 WorkBuddy 可执行文件
 set -euo pipefail
@@ -48,10 +48,10 @@ PROFILE="${WBSWITCH_PROFILE:-workbuddy-cn}"
 XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 
 case "$PROFILE" in
-  workbuddy-ai)   DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkDaddy/profiles/workbuddy-ai"; DEFAULT_UI_PORT=47833 ;;
-  codebuddy-cn)   DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkDaddy/profiles/codebuddy-cn"; DEFAULT_UI_PORT=47834 ;;
-  codebuddy-intl) DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkDaddy/profiles/codebuddy-intl"; DEFAULT_UI_PORT=47835 ;;
-  *)              PROFILE="workbuddy-cn"; DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkDaddy"; DEFAULT_UI_PORT=47832 ;;
+  workbuddy-ai)   DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkBabby/profiles/workbuddy-ai"; DEFAULT_UI_PORT=47833 ;;
+  codebuddy-cn)   DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkBabby/profiles/codebuddy-cn"; DEFAULT_UI_PORT=47834 ;;
+  codebuddy-intl) DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkBabby/profiles/codebuddy-intl"; DEFAULT_UI_PORT=47835 ;;
+  *)              PROFILE="workbuddy-cn"; DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkBabby"; DEFAULT_UI_PORT=47832 ;;
 esac
 export WBSWITCH_PROFILE="$PROFILE"
 
@@ -98,6 +98,16 @@ fi
 if [ -z "$NODE" ]; then
   echo "错误: 未找到 node，请先安装 Node.js（或设 PATH 让 node 可见）" >&2
   exit 1
+fi
+
+# 品牌改名过渡：创建新数据目录前先跑迁移脚本，旧目录存在时同卷改名秒级完成；
+# 旧版更新脚本/旧 systemd 单元传入旧品牌默认路径时切到重映射后的新目录。
+if [ -f "$DIR/scripts/data-dir-migration.js" ]; then
+  MIGRATED_DATA_DIR="$(WBSWITCH_DATA_DIR="$DATA_DIR" "$NODE" "$DIR/scripts/data-dir-migration.js" --print-data-dir 2>/dev/null || true)"
+  if [ -n "$MIGRATED_DATA_DIR" ]; then
+    DATA_DIR="$MIGRATED_DATA_DIR"
+    export WBSWITCH_DATA_DIR="$DATA_DIR"
+  fi
 fi
 echo "==> 使用 node: $NODE ($("$NODE" -v))"
 

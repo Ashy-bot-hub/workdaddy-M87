@@ -8,11 +8,11 @@ case "$PROFILE" in
   workbuddy-cn|workbuddy-ai|codebuddy-cn|codebuddy-intl) ;;
   *) echo "未知客户端配置: $PROFILE"; exit 1 ;;
 esac
-LABEL="com.workbuddy.workdaddy"
+LABEL="com.workbuddy.workbabby"
 PLIST="$HOME/Library/LaunchAgents/${LABEL}.plist"
 LEGACY_LABEL="com.workbuddy.hellobuddy"
 LEGACY_PLIST="$HOME/Library/LaunchAgents/${LEGACY_LABEL}.plist"
-DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkDaddy"
+DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkBabby"
 if [ "$PROFILE" != workbuddy-cn ]; then DEFAULT_DATA_DIR="$DEFAULT_DATA_DIR/profiles/$PROFILE"; fi
 LEGACY_DATA_DIR="$HOME/Library/Application Support/HelloBuddy"
 if [ "${WBSWITCH_DATA_DIR:-}" = "$LEGACY_DATA_DIR" ]; then
@@ -23,7 +23,7 @@ fi
 
 echo "==> 停止并移除 launchd 守护进程"
 for old_profile in "$PROFILE"; do
-  old_label="com.workbuddy.workdaddy.${old_profile}"
+  old_label="com.workbuddy.workbabby.${old_profile}"
   old_plist="$HOME/Library/LaunchAgents/${old_label}.plist"
   launchctl bootout "gui/$(id -u)" "$old_plist" 2>/dev/null || true
   launchctl remove "$old_label" 2>/dev/null || true

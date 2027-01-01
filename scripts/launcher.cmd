@@ -1,5 +1,5 @@
 @echo off
-rem WorkDaddy Windows 启动器（双击入口）
+rem WorkBabby Windows 启动器（双击入口）
 rem 需要：launcher.cmd 与 win-launcher.js / watchdog.js / daemon.js 在同一目录
 setlocal EnableExtensions
 rem Hidden shortcut launches have no console; chcp can block while cmd creates
@@ -8,7 +8,7 @@ if /i not "%WBSWITCH_NO_PAUSE%"=="1" chcp 65001 >nul 2>&1
 cd /d "%~dp0" >nul 2>&1
 
 rem 先输出一行 ASCII 状态，便于区分“正在启动”和“入口没有执行”。
-echo WorkDaddy launcher starting...
+echo WorkBabby launcher starting...
 
 rem 定位 node：优先安装包内置运行时，其次 WorkBuddy 托管运行时，最后 PATH。
 set "NODE="
@@ -24,17 +24,17 @@ if not exist "%~dp0win-launcher.js" (
   exit /b 1
 )
 
-echo Checking the WorkDaddy Node runtime...
+echo Checking the WorkBabby Node runtime...
 "%NODE%" --experimental-sqlite "%~dp0win-launcher.js" %*
 set "EXIT_CODE=%ERRORLEVEL%"
 
 echo.
 if "%EXIT_CODE%"=="0" (
-  echo Done: WorkDaddy is ready.
+  echo Done: WorkBabby is ready.
   exit /b 0
 ) else (
   echo ERROR: launcher exited with code %EXIT_CODE%.
-  echo Log: %APPDATA%\WorkDaddy\launcher.log
+  echo Log: %APPDATA%\WorkBabby\launcher.log
 )
 if /i "%WBSWITCH_NO_PAUSE%"=="1" exit /b %EXIT_CODE%
 pause

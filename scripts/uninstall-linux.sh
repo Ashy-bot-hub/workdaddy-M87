@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# WorkDaddy Linux 卸载脚本（默认保留备份数据）
+# WorkBabby Linux 卸载脚本（默认保留备份数据）
 #
 # 用法:
 #   bash scripts/uninstall-linux.sh          # 仅停止守护进程，保留备份
@@ -18,10 +18,10 @@ PROFILE="${WBSWITCH_PROFILE:-workbuddy-cn}"
 XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 
 case "$PROFILE" in
-  workbuddy-ai)   DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkDaddy/profiles/workbuddy-ai" ;;
-  codebuddy-cn)   DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkDaddy/profiles/codebuddy-cn" ;;
-  codebuddy-intl) DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkDaddy/profiles/codebuddy-intl" ;;
-  *)              DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkDaddy" ;;
+  workbuddy-ai)   DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkBabby/profiles/workbuddy-ai" ;;
+  codebuddy-cn)   DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkBabby/profiles/codebuddy-cn" ;;
+  codebuddy-intl) DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkBabby/profiles/codebuddy-intl" ;;
+  *)              DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkBabby" ;;
 esac
 DATA_DIR="${WBSWITCH_DATA_DIR:-$DEFAULT_DATA_DIR}"
 
@@ -52,13 +52,15 @@ fi
 
 # 可选：清理 systemd user 服务
 if command -v systemctl >/dev/null 2>&1; then
-  unit="workdaddy-${PROFILE}.service"
-  if systemctl --user list-unit-files 2>/dev/null | grep -q "$unit"; then
-    echo "==> 禁用 systemd 用户服务 $unit"
-    systemctl --user disable --now "$unit" 2>/dev/null || true
-    rm -f "$HOME/.config/systemd/user/$unit"
-    systemctl --user daemon-reload 2>/dev/null || true
-  fi
+  for unit in "workbabby-${PROFILE}.service" "workdaddy-${PROFILE}.service"; do
+    unit_path="$HOME/.config/systemd/user/$unit"
+    if [ -f "$unit_path" ] || systemctl --user list-unit-files 2>/dev/null | grep -q "$unit"; then
+      echo "==> 禁用 systemd 用户服务 $unit"
+      systemctl --user disable --now "$unit" 2>/dev/null || true
+      rm -f "$unit_path"
+    fi
+  done
+  systemctl --user daemon-reload 2>/dev/null || true
 fi
 
 PURGE=0
