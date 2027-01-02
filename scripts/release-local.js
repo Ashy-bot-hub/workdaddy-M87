@@ -3,16 +3,17 @@
 
 // 一键本地发布：本地构建 4 个 Windows 产品 → 同步 Gitee 发行版。
 //
-// 背景：CI 只发布 GitHub Release；Windows 安装包在本地全量构建，
-// macOS 无法在 Windows 上构建，所以只把 4 个 dmg 从 GitHub Release 下载到
-// `release/.cache/gitee-publish/<tag>/` 缓存。两步由本脚本串起来，
-// 根目录 `Publish-Gitee.cmd` 只是它的双击入口。
+// 背景：CI 只发布 GitHub Release；Windows 安装包在本地全量构建。
+// Gitee 社区版附件总量 1GB、单附件 100MB，所以 Gitee 只镜像 Windows 安装包，
+// macOS 的 dmg 与 Linux 的 deb 只保留在 GitHub Release，发布时不再下载 dmg。
+// 两步由本脚本串起来，根目录 `Publish-Gitee.cmd` 只是它的双击入口。
 //
 // 流程：
 //   1. 等 CI 把 GitHub Release 发布完成后，在本机执行本脚本；
 //   2. 按版本调用 `scripts/build-win-release.ps1` 生成 release/windows 下的 8 个包；
 //   3. 调用 `scripts/gitee-publish-local.js --asset-dir release/windows`：
-//      Windows 包直接复用刚构建的本地文件，macOS dmg 缺失时从 GitHub Release 并发下载。
+//      先按 GitHub 强制同步分支与标签到 Gitee，再覆盖发布最新标签对应的 Gitee 发行版；
+//      Windows 包直接复用刚构建的本地文件，Gitee 上只传 Windows 包与 manifest/sums。
 //
 // 用法：
 //   node scripts/release-local.js [选项]
@@ -22,8 +23,12 @@
 //   --version <版本>    默认取 scripts/daemon.js 的 DAEMON_VERSION
 //   --skip-build        跳过 Windows 构建，直接用 release/windows 现有产物
 //   --from-github       不构建也不读本地包，全部从 GitHub Release 下载
-//   --dry-run           构建后只预演 Gitee 发布计划（不下载 macOS dmg、不上传）
-//   --replace-existing  同版本重建后覆盖 Gitee 同名附件
+//   --dry-run           构建后只预演 Gitee 发布计划（不下载资产、不上传）
+//   --replace-existing  覆盖 Gitee 同名附件（默认开启）
+//   --no-replace-existing 同名附件体积一致时跳过上传
+//   --force-refs        先把 GitHub 分支与标签强制同步到 Gitee（默认开启）
+//   --no-force-refs     只补 Gitee 缺失的引用，已有不同提交时拒绝覆盖
+//   --remote-mirror-pull 先尝试触发 Gitee Pull 镜像 webhook（异步且限流 5 分钟）
 //   --skip-refs         不推送分支与标签到 Gitee
 //   --no-verify         跳过匿名回读校验
 //   --keep <n>          保留最近 n 个发行版（默认 1）
@@ -46,8 +51,12 @@ const USAGE = [
   '  --version <版本>     默认取 scripts/daemon.js 的 DAEMON_VERSION',
   '  --skip-build         跳过 Windows 构建，直接用 release/windows 现有产物发布',
   '  --from-github        不构建也不读本地包，全部从 GitHub Release 下载',
-  '  --dry-run            构建后只预演 Gitee 发布计划（不下载 macOS dmg、不上传）',
-  '  --replace-existing   同版本重建后覆盖 Gitee 同名附件',
+  '  --dry-run            构建后只预演 Gitee 发布计划（不下载资产、不上传）',
+  '  --replace-existing   覆盖 Gitee 同名附件（默认开启）',
+  '  --no-replace-existing 同名附件体积一致时跳过上传',
+  '  --force-refs         先把 GitHub 分支与标签强制同步到 Gitee（默认开启）',
+  '  --no-force-refs      只补 Gitee 缺失的引用，已有不同提交时拒绝覆盖',
+  '  --remote-mirror-pull 先尝试触发 Gitee Pull 镜像 webhook（异步且限流 5 分钟）',
   '  --skip-refs          不推送分支与标签到 Gitee',
   '  --no-verify          跳过匿名回读校验',
   '  --keep <n>           保留最近 n 个发行版，默认 1',
@@ -55,7 +64,7 @@ const USAGE = [
   '  --repo <owner/repo>  覆盖 Gitee 目标仓库',
   '  --notes-file <文件>  覆盖发行版说明正文',
   '  --target <commit>    覆盖 Gitee 发行版 target_commitish',
-  '  --platforms <列表>   覆盖上传平台（默认 windows,macos）',
+  '  --platforms <列表>   覆盖上传平台（默认仅 windows）',
   '  --git-bash <路径>    显式指定 Git Bash（默认读 GIT_BASH_PATH 或自动探测）',
   '  --help               显示本帮助',
 ].join('\n');
@@ -66,7 +75,9 @@ function parseArgs(argv = process.argv.slice(2), env = process.env) {
     skipBuild: false,
     fromGithub: false,
     dryRun: false,
-    replaceExisting: false,
+    replaceExisting: true,
+    forceRefs: true,
+    remoteMirrorPull: false,
     skipRefs: false,
     noVerify: false,
     keep: '',
@@ -90,6 +101,10 @@ function parseArgs(argv = process.argv.slice(2), env = process.env) {
     else if (flag === '--from-github') options.fromGithub = true;
     else if (flag === '--dry-run') options.dryRun = true;
     else if (flag === '--replace-existing' || flag === '--force') options.replaceExisting = true;
+    else if (flag === '--no-replace-existing') options.replaceExisting = false;
+    else if (flag === '--force-refs') options.forceRefs = true;
+    else if (flag === '--no-force-refs') options.forceRefs = false;
+    else if (flag === '--remote-mirror-pull') options.remoteMirrorPull = true;
     else if (flag === '--skip-refs') options.skipRefs = true;
     else if (flag === '--no-verify') options.noVerify = true;
     else if (flag === '--keep') options.keep = next();
@@ -199,7 +214,7 @@ function findGitBash({
 }
 
 function buildWindowsCommand({ root = ROOT, version, bashPath = '', env = process.env, powershell = '' }) {
-  const command = powershell || env.WORKDADDY_POWERSHELL || 'powershell.exe';
+  const command = powershell || env.WORKBABBY_POWERSHELL || 'powershell.exe';
   const args = [
     '-NoProfile',
     '-ExecutionPolicy', 'Bypass',
@@ -216,6 +231,10 @@ function publishArgs({ root = ROOT, version, options }) {
   else args.push('--asset-dir', path.join(root, 'release', 'windows'));
   if (options.dryRun) args.push('--dry-run');
   if (options.replaceExisting) args.push('--replace-existing');
+  else args.push('--no-replace-existing');
+  if (options.forceRefs) args.push('--force-refs');
+  else args.push('--no-force-refs');
+  if (options.remoteMirrorPull) args.push('--remote-mirror-pull');
   if (options.skipRefs) args.push('--skip-refs');
   if (options.noVerify) args.push('--no-verify');
   if (options.keep) args.push('--keep', String(options.keep));

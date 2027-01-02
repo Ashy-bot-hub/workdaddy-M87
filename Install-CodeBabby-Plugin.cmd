@@ -11,7 +11,7 @@ if not defined NODE_EXE (
 )
 
 if not defined NODE_EXE (
-  echo Node.js not found. Install WorkDaddy or Node.js 18+ first.
+  echo Node.js not found. Install WorkBabby or Node.js 18+ first.
   pause
   exit /b 1
 )

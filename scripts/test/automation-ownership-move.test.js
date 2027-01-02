@@ -10,7 +10,7 @@ const { readAutomations, writeAutomations, validateTask } = require('../automati
 const { ACCOUNT_SCOPE_KEY, moveAutomationsToAccount, syncAutomationsToAccount, taskVisibleToAccount, selectScheduledTaskAccount } = require('../automation-account-sync.js');
 
 function temporaryDataDir(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-automation-owner-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-automation-owner-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }

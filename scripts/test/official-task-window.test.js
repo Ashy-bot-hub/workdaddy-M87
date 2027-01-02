@@ -32,8 +32,8 @@ function renderWindow(options) {
   maskEl.querySelector = (sel) => ({ '#wbs-oat-sub': subEl, '#wbs-oat-list': listEl })[sel] || null;
   maskEl.querySelectorAll = () => [];
   const sandbox = {
-    WBS_ACCOUNT_MASK_KEY: 'workdaddy.account.mask.workbuddy-cn', WBS_LANGUAGE: 'zh',
-    localStorage: createStorage(options.mask === undefined ? {} : { 'workdaddy.account.mask.workbuddy-cn': options.mask }),
+    WBS_ACCOUNT_MASK_KEY: 'workbabby.account.mask.workbuddy-cn', WBS_LANGUAGE: 'zh',
+    localStorage: createStorage(options.mask === undefined ? {} : { 'workbabby.account.mask.workbuddy-cn': options.mask }),
     esc: escapeHtml, escAttr: escapeHtml, officialTaskTr: (value) => String(value), sessionsPane: pane,
     sessionsState: {
       officialTasks: options.groups, officialAccounts: options.accounts || ACCOUNTS, accounts: options.localAccounts || [],

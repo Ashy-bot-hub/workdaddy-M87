@@ -8,13 +8,13 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PROFILE="${WBSWITCH_PROFILE:-workbuddy-cn}"
 case "$PROFILE" in
-  workbuddy-ai) DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkDaddy/profiles/workbuddy-ai"; DEFAULT_UI_PORT=47833 ;;
-  codebuddy-cn) DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkDaddy/profiles/codebuddy-cn"; DEFAULT_UI_PORT=47834 ;;
-  codebuddy-intl) DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkDaddy/profiles/codebuddy-intl"; DEFAULT_UI_PORT=47835 ;;
-  *) PROFILE="workbuddy-cn"; DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkDaddy"; DEFAULT_UI_PORT=47832 ;;
+  workbuddy-ai) DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkBabby/profiles/workbuddy-ai"; DEFAULT_UI_PORT=47833 ;;
+  codebuddy-cn) DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkBabby/profiles/codebuddy-cn"; DEFAULT_UI_PORT=47834 ;;
+  codebuddy-intl) DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkBabby/profiles/codebuddy-intl"; DEFAULT_UI_PORT=47835 ;;
+  *) PROFILE="workbuddy-cn"; DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkBabby"; DEFAULT_UI_PORT=47832 ;;
 esac
 export WBSWITCH_PROFILE="$PROFILE"
-LABEL="com.workbuddy.workdaddy.${PROFILE}"
+LABEL="com.workbuddy.workbabby.${PROFILE}"
 PLIST="$HOME/Library/LaunchAgents/${LABEL}.plist"
 LEGACY_LABEL="com.workbuddy.hellobuddy"
 LEGACY_PLIST="$HOME/Library/LaunchAgents/${LEGACY_LABEL}.plist"
@@ -43,6 +43,17 @@ if [ -z "$NODE" ]; then
   echo "错误: 未找到 node，请先安装 Node.js"; exit 1
 fi
 
+# 品牌改名过渡（WorkDaddy → WorkBabby）：创建新数据目录/写备份前先跑同一份迁移脚本，
+# 旧目录存在时同卷改名秒级完成；旧版 systemd/LaunchAgent 传入旧品牌默认路径时切到新目录；
+# 迁移被跳过（旧 daemon 仍在运行）或失败时脚本输出旧目录等价路径，继续使用旧数据。
+if [ -f "$DIR/scripts/data-dir-migration.js" ]; then
+  MIGRATED_DATA_DIR="$(WBSWITCH_DATA_DIR="$DATA_DIR" "$NODE" "$DIR/scripts/data-dir-migration.js" --print-data-dir 2>/dev/null || true)"
+  if [ -n "$MIGRATED_DATA_DIR" ]; then
+    DATA_DIR="$MIGRATED_DATA_DIR"
+    export WBSWITCH_DATA_DIR="$DATA_DIR"
+  fi
+fi
+
 REPORTER="$DIR/scripts/sentry-report.js"
 report_install_failure() {
   local code="$1"
@@ -68,7 +79,7 @@ echo "==> 停止旧版 HelloBuddy 守护进程（保留旧备份，首次同步�
 launchctl bootout "gui/$(id -u)" "$LEGACY_PLIST" 2>/dev/null || true
 launchctl remove "$LEGACY_LABEL" 2>/dev/null || true
 rm -f "$LEGACY_PLIST"
-# 仅停止当前 profile 的旧 daemon，避免安装 WorkDaddy AI 时误杀另一个端。
+# 仅停止当前 profile 的旧 daemon，避免安装 WorkBabby AI 时误杀另一个端。
 if [ -f "$DATA_DIR/.daemon.lock" ]; then
   OLD_PID=$("$NODE" -e "try { const fs=require('fs'); const j=JSON.parse(fs.readFileSync(process.argv[1], 'utf8')); process.stdout.write(String(j.pid || '')); } catch (_) {}" "$DATA_DIR/.daemon.lock")
   if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
@@ -80,16 +91,16 @@ if [ -f "$DATA_DIR/.daemon.lock" ]; then
   fi
 fi
 
-# 迁移旧版「未绑定 profile」守护进程（com.workbuddy.workdaddy，未设置 WBSWITCH_PROFILE）。
+# 迁移旧版「未绑定 profile」守护进程（com.workbuddy.workbabby，未设置 WBSWITCH_PROFILE）。
 # 旧版 daemon 会扫描 9222-9232 全部 CDP 端口，仅凭标题 "WorkBuddy" 判定注入目标，
 # 会误连兄弟客户端（如 WorkBuddy AI）页面并反复清理对方组件，导致按钮消失。
-# 新安装统一使用带 profile 后缀的 label（com.workbuddy.workdaddy.<profile>），
+# 新安装统一使用带 profile 后缀的 label（com.workbuddy.workbabby.<profile>），
 # 此处卸载并移除旧 plist，仅当安装的是它代表的 workbuddy-cn 时才做（其他 profile 由各自安装清理）。
-if [ "$PROFILE" = "workbuddy-cn" ] && [ -f "$HOME/Library/LaunchAgents/com.workbuddy.workdaddy.plist" ]; then
-  echo "==> 迁移旧版未绑定 profile 守护进程 com.workbuddy.workdaddy（新版本已按客户端拆分绑定）"
-  launchctl bootout "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.workbuddy.workdaddy.plist" 2>/dev/null || true
-  launchctl remove "com.workbuddy.workdaddy" 2>/dev/null || true
-  rm -f "$HOME/Library/LaunchAgents/com.workbuddy.workdaddy.plist"
+if [ "$PROFILE" = "workbuddy-cn" ] && [ -f "$HOME/Library/LaunchAgents/com.workbuddy.workbabby.plist" ]; then
+  echo "==> 迁移旧版未绑定 profile 守护进程 com.workbuddy.workbabby（新版本已按客户端拆分绑定）"
+  launchctl bootout "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.workbuddy.workbabby.plist" 2>/dev/null || true
+  launchctl remove "com.workbuddy.workbabby" 2>/dev/null || true
+  rm -f "$HOME/Library/LaunchAgents/com.workbuddy.workbabby.plist"
 fi
 
 echo "==> 首次同步当前登录账号"
@@ -98,9 +109,9 @@ if ! "$NODE" "$DIR/scripts/sync.js"; then
   echo "   (首次同步失败，守护进程启动后会自动重试)"
 fi
 
-echo "==> 清理旧 launchd 注册（WorkDaddy / WorkDaddy AI 不再登录自启）"
+echo "==> 清理旧 launchd 注册（WorkBabby / WorkBabby AI 不再登录自启）"
 for old_profile in "$PROFILE"; do
-  old_label="com.workbuddy.workdaddy.${old_profile}"
+  old_label="com.workbuddy.workbabby.${old_profile}"
   old_plist="$HOME/Library/LaunchAgents/${old_label}.plist"
   launchctl bootout "gui/$(id -u)" "$old_plist" 2>/dev/null || true
   launchctl remove "$old_label" 2>/dev/null || true
@@ -127,7 +138,7 @@ echo "=============================================="
 echo "✅ 安装完成！"
 echo "   服务状态 : http://127.0.0.1:${UI_PORT}"
 echo "   备份目录 : ${DATA_DIR}"
-echo "   开机自启 : 已禁用（需要时手动启动对应 WorkDaddy 端）"
+echo "   开机自启 : 已禁用（需要时手动启动对应 WorkBabby 端）"
 echo ""
 echo "下一步：打开独立应用窗口"
 echo "   bash \"$DIR/scripts/relaunch.sh\""

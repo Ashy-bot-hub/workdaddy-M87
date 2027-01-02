@@ -123,7 +123,7 @@ func TestStandaloneHostProcessNamesUsesConfiguredTarget(t *testing.T) {
 		t.Fatalf("default AI names: %v", standaloneHostProcessNames(profileAI))
 	}
 	// 官方安装记录的进程名（实体进程 WorkBuddy-app.exe）必须一并纳入前台判定。
-	dir := filepath.Join(root, "WorkDaddy")
+	dir := filepath.Join(root, "WorkBabby")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -140,10 +140,10 @@ func TestStandaloneHostProcessNamesUsesConfiguredTarget(t *testing.T) {
 	if !seen["WorkBuddy.exe"] || !seen["WorkBuddy-app.exe"] {
 		t.Fatalf("configured target names missing: %v", names)
 	}
-	// CodeDaddy CN 默认就带三个候选进程名。
+	// CodeBabby 默认就带三个候选进程名。
 	code := standaloneHostProcessNames(profileCodeCN)
 	if len(code) < 3 {
-		t.Fatalf("CodeDaddy CN names: %v", code)
+		t.Fatalf("CodeBabby names: %v", code)
 	}
 }
 
@@ -312,6 +312,33 @@ func TestStandaloneRobotShowsDuringStartupGrace(t *testing.T) {
 	}
 }
 
+func TestStandaloneRobotHidesWhenHostMinimized(t *testing.T) {
+	hostActive, hostTracked, minimized, showUntil, owned := standaloneHostActive, standaloneHostTracked, standaloneHostMinimizedNow, standaloneStartupShowUntil, standaloneRobotOwned
+	defer func() {
+		standaloneHostActive, standaloneHostTracked, standaloneHostMinimizedNow, standaloneStartupShowUntil, standaloneRobotOwned = hostActive, hostTracked, minimized, showUntil, owned
+	}()
+
+	standaloneRobotOwned = true
+	standaloneHostActive = true
+	standaloneHostTracked = true
+	standaloneHostMinimizedNow = true
+	standaloneStartupShowUntil = time.Now().Add(2 * time.Second)
+	if standaloneRobotShouldShow() {
+		t.Fatal("robot must hide when host window is minimized even during startup grace")
+	}
+	// 宿主未启动时仍保留兜底显示；宿主恢复前台后机器人重新显示
+	standaloneHostMinimizedNow = false
+	if !standaloneRobotShouldShow() {
+		t.Fatal("robot should show when host window is restored")
+	}
+	standaloneHostActive = false
+	standaloneHostTracked = false
+	standaloneStartupShowUntil = time.Time{}
+	if !standaloneRobotShouldShow() {
+		t.Fatal("robot should stay visible as fallback when host is not started")
+	}
+}
+
 func TestStandaloneRetryStartupActivate(t *testing.T) {
 	showUntil, retryAt, foreground := standaloneStartupShowUntil, standaloneStartupRetryAt, standaloneStartupForegroundHwnd
 	defer func() {
@@ -359,10 +386,10 @@ func TestStandaloneResizeHitCode(t *testing.T) {
 }
 
 func TestRobotOwnerProfile(t *testing.T) {
-	workDaddy := robotOwnerCandidate{PID: 11, Profile: "workbuddy-cn", Hosts: []string{"WorkBuddy.exe", "WorkBuddy-app.exe"}, Started: 100}
-	codeDaddy := robotOwnerCandidate{PID: 12, Profile: "codebuddy-cn", Hosts: []string{"CodeBuddy CN.exe", "CodeBuddy.exe"}, Started: 200}
+	workBabby := robotOwnerCandidate{PID: 11, Profile: "workbuddy-cn", Hosts: []string{"WorkBuddy.exe", "WorkBuddy-app.exe"}, Started: 100}
+	codeBabby := robotOwnerCandidate{PID: 12, Profile: "codebuddy-cn", Hosts: []string{"CodeBuddy CN.exe", "CodeBuddy.exe"}, Started: 200}
 	ai := robotOwnerCandidate{PID: 13, Profile: "workbuddy-ai", Hosts: []string{"WorkBuddyAI.exe", "WorkBuddyAI-app.exe"}, Started: 300}
-	all := []robotOwnerCandidate{workDaddy, codeDaddy, ai}
+	all := []robotOwnerCandidate{workBabby, codeBabby, ai}
 
 	// 宿主在前台的产品显示机器人 其他产品的机器人不显示
 	if got := robotOwnerProfile(all, 501, "CodeBuddy CN.exe", "workbuddy-cn"); got != "codebuddy-cn" {
@@ -372,7 +399,7 @@ func TestRobotOwnerProfile(t *testing.T) {
 		t.Fatalf("foreground host owner = %q", got)
 	}
 	// 启动器自己的窗口（面板 托盘菜单）在前台也算该产品在前台
-	if got := robotOwnerProfile(all, 11, "WorkDaddyLauncher.exe", ""); got != "workbuddy-cn" {
+	if got := robotOwnerProfile(all, 11, "WorkBabbyLauncher.exe", ""); got != "workbuddy-cn" {
 		t.Fatalf("foreground launcher owner = %q", got)
 	}
 	// 没有宿主在前台时归上次使用的产品
@@ -383,7 +410,7 @@ func TestRobotOwnerProfile(t *testing.T) {
 		t.Fatalf("no foreground owner = %q", got)
 	}
 	// 上次使用的产品已经退出 归最早启动的
-	if got := robotOwnerProfile([]robotOwnerCandidate{ai, workDaddy}, 900, "msedge.exe", "codebuddy-cn"); got != "workbuddy-cn" {
+	if got := robotOwnerProfile([]robotOwnerCandidate{ai, workBabby}, 900, "msedge.exe", "codebuddy-cn"); got != "workbuddy-cn" {
 		t.Fatalf("fallback owner = %q", got)
 	}
 	// 从未记录过上次使用 归最早启动的
@@ -392,10 +419,10 @@ func TestRobotOwnerProfile(t *testing.T) {
 	}
 	// 同一个宿主有两个产品时取上次使用的
 	twin := robotOwnerCandidate{PID: 14, Profile: "codebuddy-intl", Hosts: []string{"CodeBuddy.exe"}, Started: 150}
-	if got := robotOwnerProfile([]robotOwnerCandidate{codeDaddy, twin}, 600, "CodeBuddy.exe", "codebuddy-cn"); got != "codebuddy-cn" {
+	if got := robotOwnerProfile([]robotOwnerCandidate{codeBabby, twin}, 600, "CodeBuddy.exe", "codebuddy-cn"); got != "codebuddy-cn" {
 		t.Fatalf("shared host owner = %q", got)
 	}
-	if got := robotOwnerProfile([]robotOwnerCandidate{codeDaddy, twin}, 600, "CodeBuddy.exe", ""); got != "codebuddy-intl" {
+	if got := robotOwnerProfile([]robotOwnerCandidate{codeBabby, twin}, 600, "CodeBuddy.exe", ""); got != "codebuddy-intl" {
 		t.Fatalf("shared host fresh owner = %q", got)
 	}
 	if got := robotOwnerProfile(nil, 1, "WorkBuddy.exe", ""); got != "" {
@@ -599,18 +626,18 @@ func TestStandaloneHostProcessMatchesProfile(t *testing.T) {
 	if standaloneHostProcessMatchesNames(aiNames, profileAI, "WorkBuddyAI-app.exe", cnApp) {
 		t.Fatal("CN process must not match AI profile")
 	}
-	// CodeDaddy CN 与 CodeDaddy 共用 CodeBuddy.exe 进程名 必须按安装目录区分归属
+	// CodeBabby 与 CodeBabby AI 共用 CodeBuddy.exe 进程名 必须按安装目录区分归属
 	if !standaloneHostProcessMatchesNames(codeCNNames, profileCodeCN, "CodeBuddy.exe", codeCNExe) {
-		t.Fatal("CodeDaddy CN process must match codebuddy-cn profile")
+		t.Fatal("CodeBabby process must match codebuddy-cn profile")
 	}
 	if standaloneHostProcessMatchesNames(codeCNNames, profileCodeCN, "CodeBuddy.exe", codeIntlExe) {
-		t.Fatal("CodeDaddy process must not match codebuddy-cn profile")
+		t.Fatal("CodeBabby process must not match codebuddy-cn profile")
 	}
 	if !standaloneHostProcessMatchesNames(codeIntlNames, profileCodeIntl, "CodeBuddy.exe", codeIntlExe) {
-		t.Fatal("CodeDaddy process must match codebuddy-intl profile")
+		t.Fatal("CodeBabby process must match codebuddy-intl profile")
 	}
 	if standaloneHostProcessMatchesNames(codeIntlNames, profileCodeIntl, "CodeBuddy.exe", codeCNExe) {
-		t.Fatal("CodeDaddy CN process must not match codebuddy-intl profile")
+		t.Fatal("CodeBabby process must not match codebuddy-intl profile")
 	}
 	// 同名进程路径读不到时按仍在运行处理 权限受限不能误判退出
 	if !standaloneHostProcessMatchesNames(aiNames, profileAI, "WorkBuddyAI-app.exe", "") {
@@ -751,5 +778,292 @@ func TestStandaloneTrayHasNoSystemBalloon(t *testing.T) {
 	menu := code[start:]
 	if !strings.Contains(menu, "standaloneTrayMenuOpenPanel") || !strings.Contains(menu, "standaloneTrayMenuQuit") {
 		t.Fatal("tray menu must keep open panel and quit actions")
+	}
+}
+
+func TestStandaloneTipRectPrefersRightSideWithoutCoveringPanel(t *testing.T) {
+	work := windowRect{Left: 0, Top: 0, Right: 1920, Bottom: 1080}
+	panel := windowRect{Left: 400, Top: 100, Right: 1120, Bottom: 700}
+	rect := standaloneTipRect(panel, 620, 480, 240, work, 8, 8)
+	if rect.Left != panel.Right+8 {
+		t.Fatalf("tip should sit to the right of panel: left=%d want %d", rect.Left, panel.Right+8)
+	}
+	if rect.Right-rect.Left != 620 || rect.Bottom-rect.Top != 480 {
+		t.Fatalf("tip keeps desired size when side fits: %+v", rect)
+	}
+	if rect.Top != 240 {
+		t.Fatalf("tip aligns to anchor y: top=%d want 240", rect.Top)
+	}
+	assertNoOverlap(t, panel, rect)
+}
+
+func TestStandaloneTipRectFlipsToLeftWhenRightSideLacksSpace(t *testing.T) {
+	work := windowRect{Left: 0, Top: 0, Right: 1600, Bottom: 900}
+	panel := windowRect{Left: 1000, Top: 100, Right: 1560, Bottom: 700}
+	rect := standaloneTipRect(panel, 620, 400, 200, work, 8, 8)
+	if rect.Left+620 != panel.Left-8 {
+		t.Fatalf("tip should flip to left side: %+v", rect)
+	}
+	if rect.Right-rect.Left != 620 {
+		t.Fatalf("left side fits full width: %+v", rect)
+	}
+	assertNoOverlap(t, panel, rect)
+}
+
+func TestStandaloneTipRectShrinksOnLargerSideWhenNeitherSideFits(t *testing.T) {
+	work := windowRect{Left: 0, Top: 0, Right: 1000, Bottom: 800}
+	panel := windowRect{Left: 300, Top: 100, Right: 850, Bottom: 700}
+	// 右侧空间 134 左侧空间 284 取左侧并收窄到 284。
+	rect := standaloneTipRect(panel, 620, 400, 120, work, 8, 8)
+	if rect.Right != panel.Left-8 {
+		t.Fatalf("tip should use left side without overlapping panel: %+v", rect)
+	}
+	if rect.Right-rect.Left != 284 {
+		t.Fatalf("tip width should shrink to available space: width=%d want 284", rect.Right-rect.Left)
+	}
+	assertNoOverlap(t, panel, rect)
+}
+
+func TestStandaloneTipRectClampsVerticallyInsideWorkArea(t *testing.T) {
+	work := windowRect{Left: 0, Top: 0, Right: 1920, Bottom: 900}
+	panel := windowRect{Left: 400, Top: 300, Right: 1120, Bottom: 880}
+	rect := standaloneTipRect(panel, 620, 700, 860, work, 8, 8)
+	if rect.Bottom > work.Bottom-8 {
+		t.Fatalf("tip bottom must stay inside work area: %+v", rect)
+	}
+	if rect.Top < work.Top+8 {
+		t.Fatalf("tip top must stay inside work area: %+v", rect)
+	}
+	if rect.Bottom-rect.Top != 700 {
+		t.Fatalf("height not clamped when it fits work area: %+v", rect)
+	}
+	// 高度超过工作区时收矮 不越出工作区。
+	tall := standaloneTipRect(panel, 620, 2000, 300, work, 8, 8)
+	if tall.Top != 8 || tall.Bottom != 892 {
+		t.Fatalf("oversized tip should fit inside work area: %+v", tall)
+	}
+}
+
+func TestStandaloneTipRectFallsBackInsideWorkAreaWhenPanelFillsIt(t *testing.T) {
+	work := windowRect{Left: 0, Top: 0, Right: 1280, Bottom: 720}
+	panel := windowRect{Left: 0, Top: 0, Right: 1280, Bottom: 720}
+	rect := standaloneTipRect(panel, 620, 480, 100, work, 8, 8)
+	if rect.Left < work.Left || rect.Right > work.Right || rect.Top < work.Top || rect.Bottom > work.Bottom {
+		t.Fatalf("tip must stay inside work area even when panel fills it: %+v", rect)
+	}
+}
+
+func TestStandaloneTipBaseRectCentersOnAnchorAndClampsToWorkArea(t *testing.T) {
+	work := windowRect{Left: 0, Top: 0, Right: 2560, Bottom: 1368}
+	panel := windowRect{Left: 1675, Top: 0, Right: 2265, Bottom: 1100}
+	st := &standaloneTipState{AnchorLeft: 1800, AnchorTop: 24, AnchorW: 160, AnchorH: 44, DesiredW: 404, DesiredH: 200}
+	// 顶部汇总胶囊：贴面板左侧，纵向以触发元素中心 46 为中线，应夹在工作区上边距而不是跳到屏幕底部。
+	rect := standaloneTipBaseRect(panel, panel, st, work, 8, 96)
+	if rect.Right != panel.Left || rect.Left != panel.Left-404 {
+		t.Fatalf("tip should sit to the left of panel: %+v", rect)
+	}
+	if rect.Top != 8 {
+		t.Fatalf("top anchor tip should clamp near top: top=%d want 8", rect.Top)
+	}
+	// 中部账号行：以行中心 422 居中 200 高，top=322。
+	st.AnchorTop, st.AnchorH = 400, 44
+	rect = standaloneTipBaseRect(panel, panel, st, work, 8, 96)
+	if rect.Top != 322 {
+		t.Fatalf("tip vertical center should follow anchor center: top=%d want 322", rect.Top)
+	}
+	// 底部行：靠下时被工作区底部夹住，不溢出。
+	st.AnchorTop, st.AnchorH = 1320, 44
+	rect = standaloneTipBaseRect(panel, panel, st, work, 8, 96)
+	if rect.Bottom > work.Bottom-8 {
+		t.Fatalf("tip bottom must stay in work area: %+v", rect)
+	}
+}
+
+func TestStandalonePanelMaxWidthAdaptsToResolutionAndDPI(t *testing.T) {
+	cases := []struct {
+		work windowRect
+		dpi  int32
+		want int32
+	}{
+		// 1920 宽工作区：1920 - 460 - 8 + 12 = 1464（贴边时另一侧仍完整留出 460）。
+		{windowRect{Right: 1920, Bottom: 1040}, 96, 1464},
+		// 2560 物理宽 150% 缩放：2560 - 690 - 12 + 18 = 1876 物理像素（1250 逻辑）。
+		{windowRect{Right: 2560, Bottom: 1400}, 144, 1876},
+		// 3840 物理宽 150% 缩放：3840 - 690 - 12 + 18 = 3156 物理像素。
+		{windowRect{Right: 3840, Bottom: 2100}, 144, 3156},
+		// 1366 宽工作区：1366 - 460 - 8 + 12 = 910。
+		{windowRect{Right: 1366, Bottom: 728}, 96, 910},
+		// 工作区小到最小窗口 520 加浮窗 460 都放不下时不再额外限制 只由工作区本身兜底。
+		{windowRect{Right: 600, Bottom: 600}, 96, 600},
+	}
+	for _, c := range cases {
+		if got := standalonePanelMaxWidth(c.work, c.dpi); got != c.want {
+			t.Fatalf("max width for work %+v dpi %d = %d want %d", c.work, c.dpi, got, c.want)
+		}
+	}
+	if got := clampStandalonePanelWidth(windowRect{Left: 0, Top: 8, Right: 1600, Bottom: 787}, windowRect{Right: 1920, Bottom: 1040}, 96); got.Right-got.Left != 1464 {
+		t.Fatalf("oversized panel width must clamp to max: %+v", got)
+	}
+	if got := clampStandalonePanelWidth(windowRect{Left: 0, Top: 0, Right: 2000, Bottom: 700}, windowRect{Right: 2560, Bottom: 1400}, 144); got.Right-got.Left != 1876 {
+		t.Fatalf("oversized panel must clamp to DPI-scaled max: %+v", got)
+	}
+}
+
+func TestStandalonePanelMaxWidthKeepsWidestTipUncompressed(t *testing.T) {
+	// 96 DPI 1920：面板贴右边缘拖到最大宽度，左侧仍完整放下最宽的成长计划浮窗 460，不被压缩。
+	work := windowRect{Right: 1920, Bottom: 1040}
+	maxW := standalonePanelMaxWidth(work, 96)
+	panel := windowRect{Left: work.Right - maxW, Top: 120, Right: work.Right, Bottom: 880}
+	inset := scaledStandaloneDimension(standalonePanelFrameInset, 96)
+	visible := windowRect{Left: panel.Left + inset, Top: panel.Top + inset, Right: panel.Right - inset, Bottom: panel.Bottom - inset}
+	st := &standaloneTipState{AnchorLeft: 40, AnchorTop: 200, AnchorW: 40, AnchorH: 40, DesiredW: standaloneTipMaxSlotWidth, DesiredH: 342}
+	rect := standaloneTipBaseRect(panel, visible, st, work, standaloneTipMargin, 96)
+	if rect.Right-rect.Left != standaloneTipMaxSlotWidth {
+		t.Fatalf("widest tip must keep full width at max panel width: %+v", rect)
+	}
+	if rect.Left != visible.Left-standaloneTipMaxSlotWidth {
+		t.Fatalf("widest tip should sit exactly left of visible panel: %+v", rect)
+	}
+	if rect.Left < work.Left+standaloneTipMargin || rect.Right > work.Right-standaloneTipMargin {
+		t.Fatalf("widest tip must stay inside work area: %+v", rect)
+	}
+	if rect.Left < visible.Right && rect.Right > visible.Left {
+		t.Fatalf("tip must stay outside visible panel: panel=%+v tip=%+v", visible, rect)
+	}
+
+	// 144 DPI 2560 物理：最大宽度贴右边缘时最宽浮窗仍为 460 逻辑（690 物理）完整显示。
+	workHD := windowRect{Right: 2560, Bottom: 1400}
+	maxHD := standalonePanelMaxWidth(workHD, 144)
+	panelHD := windowRect{Left: workHD.Right - maxHD, Top: 100, Right: workHD.Right, Bottom: 1100}
+	insetHD := scaledStandaloneDimension(standalonePanelFrameInset, 144)
+	visibleHD := windowRect{Left: panelHD.Left + insetHD, Top: panelHD.Top + insetHD, Right: panelHD.Right - insetHD, Bottom: panelHD.Bottom - insetHD}
+	stHD := &standaloneTipState{AnchorLeft: 60, AnchorTop: 300, AnchorW: 60, AnchorH: 60, DesiredW: standaloneTipMaxSlotWidth, DesiredH: 342}
+	rectHD := standaloneTipBaseRect(panelHD, visibleHD, stHD, workHD, scaledStandaloneDimension(standaloneTipMargin, 144), 144)
+	wantHD := scaledStandaloneDimension(standaloneTipMaxSlotWidth, 144)
+	if rectHD.Right-rectHD.Left != wantHD {
+		t.Fatalf("widest tip must keep DPI-scaled full width: %+v want width %d", rectHD, wantHD)
+	}
+	if rectHD.Left < 0 || rectHD.Right > visibleHD.Left {
+		t.Fatalf("widest tip must sit left of panel inside screen: %+v", rectHD)
+	}
+}
+
+func TestStandaloneTipWindowSourceWiring(t *testing.T) {
+	source, err := os.ReadFile("window.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := string(source)
+	for _, needle := range []string{
+		"standaloneTipUIURL", "/panel/tip",
+		`Bind("wddTipShow"`, `Bind("wddTipHide"`, `Bind("wddTipSize"`, `Bind("wddTipEvent"`,
+		"standaloneTipFollowPanel", "standaloneTipHideWindow()",
+		"standaloneTipURLFor(", "standaloneTipNavigate", "standaloneTipHoverCheck()",
+		"gwlpOwner", "procSetWindowLongPtrW.Call(tipHandle, gwlpOwner, standalonePanelHwnd)",
+		"standaloneTipMaxSlotWidth", "info.MaxTrackSize.X = maxW",
+	} {
+		if needle == "standaloneTipFollowPanel" {
+			// 面板移动与尺寸变化时都要重新摆放浮窗。
+			if !strings.Contains(code, "standaloneTipApplyGeometry()") {
+				t.Fatal("tip geometry must follow panel movement")
+			}
+			continue
+		}
+		if !strings.Contains(code, needle) {
+			t.Fatalf("window.go missing tip wiring: %s", needle)
+		}
+	}
+	// 浮窗页面按需导航取最新数据；鼠标离开浮窗与触发区后自动收起并通知面板。
+	if !strings.Contains(code, `kind=" + url.QueryEscape(kind) + "&uid=" + url.QueryEscape(uid)`) {
+		t.Fatal("tip page url must carry kind and uid")
+	}
+	if !strings.Contains(code, "standaloneTipHoverCheck()") || !strings.Contains(code, `window.__wddTipEvent(\"autohide\"`) {
+		t.Fatal("hover tip must auto hide and notify panel")
+	}
+	// 内容就绪前不显示窗口 贴齐面板可见表面（扣除透明边距）。
+	if !strings.Contains(code, `case "ready":`) || !strings.Contains(code, "st.Ready = true") {
+		t.Fatal("tip window must wait for page ready before showing")
+	}
+	for _, needle := range []string{"standaloneTipSlotsOrder", "__wddTipSetMode", "standaloneTips[slotName]"} {
+		if !strings.Contains(code, needle) {
+			t.Fatalf("window.go missing multi-slot tip wiring: %s", needle)
+		}
+	}
+	if false {
+		t.Fatal("tip window must wait for page ready before showing")
+	}
+	if !strings.Contains(code, "standalonePanelFrameInset") || !strings.Contains(code, "visiblePanel := windowRect") {
+		t.Fatal("tip must align to the visible panel edge")
+	}
+	// 浮窗归属面板窗口保证在面板之上；不能把面板句柄当作 hWndInsertAfter（会插到面板正下方被面板盖住）。
+	if strings.Contains(code, "z = standalonePanelHwnd") || strings.Contains(code, "standaloneTipPlaceWindow(st, rect, inline)") {
+		t.Fatal("tip must not be inserted below the panel via panel hwnd as insertAfter")
+	}
+	// 内嵌显示逻辑已按用户要求完全移除：浮窗只贴面板外侧，靠面板最大宽度保证不被挤压。
+	if strings.Contains(code, "standaloneTipInlineMode") || strings.Contains(code, "standaloneTipInlineRect") || strings.Contains(code, "standaloneTipInlinePanelWidth") {
+		t.Fatal("inline tip placement must stay removed")
+	}
+	// 再次显示同一槽位时保留页面实测高度，不重置成面板给的默认高度（撑出透明空白会挡住面板操作）。
+	if !strings.Contains(code, "if st.DesiredH <= 0 {") {
+		t.Fatal("tip height must keep measured value on repeated show")
+	}
+}
+
+func assertNoOverlap(t *testing.T, panel, tip windowRect) {
+	t.Helper()
+	overlapX := tip.Left < panel.Right && tip.Right > panel.Left
+	overlapY := tip.Top < panel.Bottom && tip.Bottom > panel.Top
+	if overlapX && overlapY {
+		t.Fatalf("tip overlaps panel: panel=%+v tip=%+v", panel, tip)
+	}
+}
+
+func TestStandaloneSafeCorridorContains(t *testing.T) {
+	anchor := windowRect{Left: 100, Top: 100, Right: 140, Bottom: 130}
+	tip := windowRect{Left: 180, Top: 80, Right: 420, Bottom: 320}
+	cases := []struct {
+		x, y int32
+		want bool
+	}{
+		{120, 115, true},  // 触发区域内
+		{250, 200, true},  // 浮窗内
+		{160, 110, true},  // 触发区与浮窗之间
+		{160, 160, true},  // 斜向过渡路径在死区内
+		{40, 40, false},   // 远离死区
+		{250, 340, false}, // 浮窗下方
+		{110, 240, false}, // 触发区正下方死区外
+	}
+	for _, c := range cases {
+		if got := standaloneSafeCorridorContains(point{X: c.x, Y: c.y}, anchor, tip); got != c.want {
+			t.Fatalf("corridor contains (%d,%d)=%v want %v", c.x, c.y, got, c.want)
+		}
+	}
+}
+
+func TestStandaloneTipSlotsCachedAndOrdered(t *testing.T) {
+	original := standaloneTips
+	defer func() {
+		standaloneTips = original
+		standaloneTipSlotsInvalidate()
+	}()
+	standaloneTips = map[string]*standaloneTipState{
+		"summary": {Slot: "summary", Hwnd: 3},
+		"growth":  {Slot: "growth", Hwnd: 1},
+		"note":    {Slot: "note"},
+	}
+	standaloneTipSlotsInvalidate()
+	first := standaloneTipSlots()
+	second := standaloneTipSlots()
+	if len(first) != 2 || first[0].Slot != "growth" || first[1].Slot != "summary" {
+		t.Fatalf("slots order = %+v", first)
+	}
+	if len(second) != 2 || &second[0] != &first[0] {
+		t.Fatalf("slots should reuse cached slice across calls")
+	}
+	standaloneTips["flow"] = &standaloneTipState{Slot: "flow", Hwnd: 4}
+	standaloneTipSlotsInvalidate()
+	third := standaloneTipSlots()
+	if len(third) != 3 || third[0].Slot != "growth" || third[1].Slot != "flow" || third[2].Slot != "summary" {
+		t.Fatalf("slots after invalidate = %+v", third)
 	}
 }

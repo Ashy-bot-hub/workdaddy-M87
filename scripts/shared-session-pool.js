@@ -515,7 +515,7 @@ function isPathInside(parent, target) {
   return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
-// 备份里的主库文件名跟着客户端走：WorkDaddy 备份 workbuddy.db，CodeDaddy
+// 备份里的主库文件名跟着客户端走：WorkBabby 备份 workbuddy.db，CodeBabby
 // 备份 codebuddy.db（它的会话在 ~/.codebuddy/codebuddy.db 的 catalog）。
 // 目录与 manifest 结构完全一致，面板不需要区分两种客户端。
 function dbFileNameOf(value) {
@@ -1042,7 +1042,7 @@ function backupSharedPoolState(options = {}) {
       walCopied,
       shmOmitted: true,
       consistent: dbSnapshot === 'vacuum-into',
-      note: '始终只保留最新一份备份 恢复请使用 WorkDaddy 面板的恢复备份 它会先关闭 WorkBuddy 再用这些文件覆盖回原位置',
+      note: '始终只保留最新一份备份 恢复请使用 WorkBabby 面板的恢复备份 它会先关闭 WorkBuddy 再用这些文件覆盖回原位置',
     }, null, 2), { mode: 0o600 });
     const replaced = fs.existsSync(backupDir);
     let oldDir = '';

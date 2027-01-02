@@ -17,7 +17,7 @@ function renderSettings(caps, platform) {
   const sandbox = {
     CAPS: caps,
     WBS_PLATFORM: platform,
-    WBS_BRAND: caps.appName || 'WorkDaddy',
+    WBS_BRAND: caps.appName || 'WorkBabby',
     esc: String,
     wbsSubBackButton: () => '<button data-order-close></button>',
   };
@@ -90,7 +90,7 @@ test('设置中心排版：图标分类、短标题加说明、统一分段控�
   }
 });
 
-test('后台保持活跃仅 Windows 渲染，软件渲染仅 Windows 的 WorkDaddy AI 渲染', () => {
+test('后台保持活跃仅 Windows 渲染，软件渲染仅 Windows 的 WorkBabby AI 渲染', () => {
   const products = ['workbuddy-cn', 'workbuddy-ai', 'codebuddy-cn', 'codebuddy-intl'];
   for (const productId of products) {
     const caps = capsOf(productId);
@@ -102,7 +102,7 @@ test('后台保持活跃仅 Windows 渲染，软件渲染仅 Windows 的 WorkDad
       assert.ok(!renderSettings(caps, platform).includes('id="wbs-background-throttling"'), productId + ' 非 Windows 不显示后台保持活跃');
     }
     const hasRendering = win.includes('id="wbs-software-rendering"');
-    assert.equal(hasRendering, productId === 'workbuddy-ai', productId + ' 软件渲染仅 WorkDaddy AI 显示');
+    assert.equal(hasRendering, productId === 'workbuddy-ai', productId + ' 软件渲染仅 WorkBabby AI 显示');
     assert.ok(!renderSettings(caps, 'darwin').includes('id="wbs-software-rendering"'));
   }
 });

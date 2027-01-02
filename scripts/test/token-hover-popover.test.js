@@ -22,7 +22,7 @@ function runInSandbox(code, globals) {
 test('自动续期悬浮开关默认开启，存 0 后关闭', () => {
   const fn = /function tokenDetailHoverEnabled\(\) \{[\s\S]*?\n    \}/.exec(injectSource);
   assert.ok(fn, '找不到自动续期悬浮开关');
-  const key = 'workdaddy.account.tokenDetailHover.p';
+  const key = 'workbabby.account.tokenDetailHover.p';
   assert.equal(runInSandbox(fn[0], { WBS_TOKEN_DETAIL_HOVER_KEY: key, localStorage: { getItem: (k) => (k === key ? '0' : null) } })
     .tokenDetailHoverEnabled(), false);
   assert.equal(runInSandbox(fn[0], { WBS_TOKEN_DETAIL_HOVER_KEY: key, localStorage: { getItem: () => null } })
@@ -35,18 +35,23 @@ test('关闭自动续期悬浮后不再弹出详情，开启时正常弹出', ()
   const start = injectSource.indexOf('var tokenTooltipCell = null;');
   const end = injectSource.indexOf('\n    if (accountsPane) {', start);
   assert.ok(start > 0 && end > start, '找不到有效期悬浮详情逻辑');
-  const source = injectSource.slice(start, end);
+  const source = 'var statusPopovers = Object.create(null);\n' + injectSource.slice(start, end);
   const run = (enabled) => {
     const shown = [];
     const box = runInSandbox(source, {
-      statusPopoverOwner: null,
+      registerDisposer: () => {},
+      setPopoverPinned: () => {},
+      window: { addEventListener() {}, removeEventListener() {} },
       state: { accounts: [{ uid: 'u1' }] },
       tokenDetailHoverEnabled: () => enabled,
       tokenDetailHtml: (account) => '<div>' + account.uid + '</div>',
-      showStatusPopover: (cell, html, kind, placement) => { shown.push({ html, kind, placement }); },
+      showStatusPopover: (cell, html, kind, placement) => { shown.push({ html, kind, placement }); return {}; },
       hideStatusPopover: () => {},
+      registerFloatingOverlay: (entry) => entry,
+      unregisterFloatingOverlay: () => {},
+      closeTransientFloatingOverlays: () => {},
     });
-    const cell = { getAttribute: (name) => (name === 'data-token-uid' ? 'u1' : null) };
+    const cell = { setAttribute() {}, getAttribute: (name) => (name === 'data-token-uid' ? 'u1' : null) };
     box.showTokenTooltip(cell);
     return { box, shown, cell };
   };
@@ -95,7 +100,7 @@ test('账号设置悬浮窗口新增自动续期开关，保存时落盘并收�
   assert.match(body, /var tokenHover = mask\.querySelector\('\[data-token-detail-hover\]'\)\.checked/);
   assert.match(body, /localStorage\.setItem\(WBS_TOKEN_DETAIL_HOVER_KEY, tokenHover \? '1' : '0'\)/);
   assert.match(body, /applyTokenHoverState\(\)/);
-  assert.match(body, /if \(!tokenHover\) hideTokenTooltip\(\)/);
+  assert.match(body, /if \(!tokenHover\) hideTokenTooltip\(true\)/);
 });
 
 test('导出设置偏好白名单接受自动续期悬浮开关，拒绝未知字段', () => {

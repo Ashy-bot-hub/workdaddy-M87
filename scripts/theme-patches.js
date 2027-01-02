@@ -204,7 +204,7 @@ module.exports = [
   },
   {
     id: 'patch-44',
-    desc: 'tooltip/悬浮提示组件文字硬编码深色（与深色弹窗同色看不见）：强制浅色 + hover 高亮态文字浅色（排除官方新组件体系 cr-theme——其自带深色文字适配；WorkDaddy 状态弹层保留组件自己的文字配色）',
+    desc: 'tooltip/悬浮提示组件文字硬编码深色（与深色弹窗同色看不见）：强制浅色 + hover 高亮态文字浅色（排除官方新组件体系 cr-theme——其自带深色文字适配；WorkBabby 状态弹层保留组件自己的文字配色）',
     css: 'html[data-theme="dark"] body[data-vscode-theme-name] [class*="tooltip"]:not([class*="chat"]):not([class*="message"]) *:not(:where(.wbs-status-popover *)),html[data-theme="dark"] body[data-vscode-theme-name] [class*="popover"]:not([class*="cr-theme"]) *:not(:where(.wbs-status-popover *)),html[data-theme="dark"] body[data-vscode-theme-name] [class*="dropdown"]:not([class*="cr-theme"]) *:not(:where(.wbs-status-popover *)){color:var(--wb-color-text-primary) !important;}html[data-theme="dark"] body[data-vscode-theme-name] [class*="dropdown"]:not([class*="cr-theme"]) [class*="item"]:hover,html[data-theme="dark"] body[data-vscode-theme-name] [class*="dropdown"]:not([class*="cr-theme"]) [class*="item"]:hover *{color:var(--wb-color-text-primary) !important;background:var(--wb-bg-hover) !important;}',
   },
   {
@@ -434,7 +434,7 @@ module.exports = [
   },
   {
     id: 'patch-92',
-    desc: '侧栏会话卡片未读圆点(_unreadDot_，挂 cb-agent-card 的 header 内)适配主题：圆点由 ::before 实现（官方硬编码 rgb(0,194,154) 青绿、局部 --wb-accent-unread 也被官方污染为青绿；无 --wb-accent 定义导致 fallback 蓝色突兀），改为主题文字色 var(--wb-color-text-primary)（WorkDaddy 建主题必定义：深色=白/浅色=深绿，与主题绝对协调），fallback #8a8f98 中性灰；容器自身保持透明背景（用户 08-30 10:40 修正 10:36 的蓝色）',
+    desc: '侧栏会话卡片未读圆点(_unreadDot_，挂 cb-agent-card 的 header 内)适配主题：圆点由 ::before 实现（官方硬编码 rgb(0,194,154) 青绿、局部 --wb-accent-unread 也被官方污染为青绿；无 --wb-accent 定义导致 fallback 蓝色突兀），改为主题文字色 var(--wb-color-text-primary)（WorkBabby 建主题必定义：深色=白/浅色=深绿，与主题绝对协调），fallback #8a8f98 中性灰；容器自身保持透明背景（用户 08-30 10:40 修正 10:36 的蓝色）',
     css: 'html[data-wbs-theme="1"] body[data-vscode-theme-name] .cb-agent-card [class*="_unreadDot_"]{background:transparent !important;background-color:transparent !important;}html[data-wbs-theme="1"] body[data-vscode-theme-name] .cb-agent-card [class*="_unreadDot_"]::before{background:var(--wb-color-text-primary,#8a8f98) !important;background-color:var(--wb-color-text-primary,#8a8f98) !important;}',
   },
   {

@@ -18,12 +18,12 @@ function buildThemePaneSource() {
   return injectSource.slice(start, end);
 }
 
-const WORKBUDDY_CAPS = { appName: 'WorkDaddy', programIcon: true, glassRobot: true };
-const CODEDADDY_CAPS = { appName: 'CodeDaddy', programIcon: true, glassRobot: false };
+const WORKBUDDY_CAPS = { appName: 'WorkBabby', programIcon: true, glassRobot: true };
+const CODEBABBY_CAPS = { appName: 'CodeBabby', programIcon: true, glassRobot: false };
 
 function renderThemePane(caps, standalone) {
   const sandbox = {
-    CAPS: caps, WDD_STANDALONE: !!standalone, WBS_BRAND: caps.appName || 'WorkDaddy',
+    CAPS: caps, WDD_STANDALONE: !!standalone, WBS_BRAND: caps.appName || 'WorkBabby',
     themePane: { dataset: {}, innerHTML: '', querySelectorAll: () => [] },
     wireThemePane() {}, applyAvatar() {}, esc: (value) => String(value), escAttr: (value) => String(value),
     toast() {}, root: {},
@@ -38,7 +38,7 @@ function renderThemePane(caps, standalone) {
 }
 
 test('低负载卡片两产品都渲染，主题与壁纸卡片四产品一致', () => {
-  for (const [label, caps] of [['WorkDaddy', WORKBUDDY_CAPS], ['CodeDaddy', CODEDADDY_CAPS]]) {
+  for (const [label, caps] of [['WorkBabby', WORKBUDDY_CAPS], ['CodeBabby', CODEBABBY_CAPS]]) {
     const html = renderThemePane(caps);
     assert.match(html, /class="wbs-pcard wbs-lite-card"/, `${label} 缺少低负载卡片`);
     assert.match(html, /id="wbs-lite-mode"/, `${label} 缺少低负载开关`);
@@ -52,7 +52,7 @@ test('低负载卡片两产品都渲染，主题与壁纸卡片四产品一致',
 });
 
 test('图标卡只看 programIcon，毛玻璃只看 glassRobot', () => {
-  assert.match(renderThemePane({ ...CODEDADDY_CAPS, programIcon: true }), /wbs-avatar-card/);
+  assert.match(renderThemePane({ ...CODEBABBY_CAPS, programIcon: true }), /wbs-avatar-card/);
   const noIcon = renderThemePane({ ...WORKBUDDY_CAPS, programIcon: false });
   assert.doesNotMatch(noIcon, /wbs-avatar-card/);
   assert.match(noIcon, /value="glass"/, '毛玻璃选项只看 glassRobot');
@@ -93,7 +93,7 @@ test('主题外观分深浅与配色两行，配色含经典与六套并按浅�
   assert.doesNotMatch(standalone, /name="wbs-theme" value="system"/, '独立应用没有跟随系统');
   assert.match(standalone, /name="wbs-theme-style" value="classic"/);
   assert.match(standalone, /name="wbs-theme-style" value="deepseek"/);
-  const cd = renderThemePane(CODEDADDY_CAPS);
+  const cd = renderThemePane(CODEBABBY_CAPS);
   assert.match(cd, /name="wbs-theme-style" value="classic"/);
   assert.match(cd, /name="wbs-theme-style" value="deepseek"/);
   assert.match(cd, /name="wbs-theme" value="nebula"/);

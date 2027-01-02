@@ -19,7 +19,7 @@ const UNDO = '.shared-restore-undo-';
 const DB = 'workbuddy.db';
 
 function tempRoot(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-restore-safety-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-restore-safety-'));
   t.after(() => { invalidateReadCache(); fs.rmSync(root, { recursive: true, force: true }); });
   return root;
 }

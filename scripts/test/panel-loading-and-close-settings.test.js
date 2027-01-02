@@ -76,20 +76,21 @@ test('关闭窗口行为设置：退出程序或最小化到托盘 持久化并�
   assert.ok(pageSource.includes("close.addEventListener('click', function () { call('close'); });"), '关闭按钮仍统一走 wddWindowAction close');
   assert.ok(goWindow.includes('CloseAction string `json:"closeAction"`'), '关闭行为按产品持久化到 window-size.json');
   assert.ok(goWindow.includes('standaloneCloseExit = "exit"') && goWindow.includes('standaloneCloseTray = "tray"'), '提供退出程序与最小化到托盘两档');
-  const closeAction = sliceBetween(goWindow, 'func standaloneCloseAction()', '// standaloneHideToTray');
+  const closeAction = sliceBetween(goWindow, 'func standaloneCloseAction()', '// loadStandaloneRobotAutoDock');
   assert.ok(closeAction.includes('prefs.CloseAction == standaloneCloseExit') && closeAction.includes('return standaloneCloseTray'), '默认最小化到托盘 只有显式选择退出程序才退出');
   const action = sliceBetween(goWindow, 'func standaloneWindowAction(', '// standaloneWindowState');
-  assert.ok(action.includes('if standaloneCloseAction() == standaloneCloseTray {') && action.includes('standaloneHideToTray()'), '关闭按钮按设置分流到托盘');
+  assert.ok(action.includes('if standaloneCloseAction() == standaloneCloseTray {') && action.includes('standaloneCollapseWindow()'), '关闭按钮按设置分流 托盘档收起面板并保留悬浮机器人');
   assert.ok(action.includes('case "set-close-action":') && action.includes('prefs.CloseAction = payload[0]'), '设置弹窗可写入关闭行为');
   const state = sliceBetween(goWindow, 'func standaloneWindowState()', '// standaloneSetRobotAutoDock');
   assert.ok(state.includes('"closeAction": standaloneCloseAction()'), '页面可读取当前关闭行为');
   const quit = sliceBetween(goWindow, 'func standaloneRequestQuit()', '// standaloneHandleDpiChanged');
   assert.ok(quit.includes('standaloneQuitRequested = true'), '托盘退出或宿主退出时标记主动退出 不被关闭偏好再次收进托盘');
   const wndproc = sliceBetween(goWindow, 'func standaloneWndProc(', 'func installStandaloneWindowHook(');
-  assert.ok(wndproc.includes('!standaloneClosing && !standaloneQuitRequested && standaloneCloseAction() == standaloneCloseTray') && wndproc.includes('standaloneHideToTray()\n\t\t\treturn 0'), '系统关闭入口也按同一设置分流');
-  assert.ok(goWindow.includes('if standaloneMinimizedToTray {\n\t\treturn false\n\t}'), '最小化到托盘后连机器人一起隐藏');
-  assert.ok(goWindow.includes('standaloneMinimizedToTray = false\n\t// 先把对应宿主窗口带到前台'), '托盘打开面板时清除托盘状态并恢复');
-  assert.ok(goWindow.includes('standaloneMinimizedToTray = true\n\tstandaloneWindowMode = standaloneModeRobot'), '隐藏到托盘保存几何并隐藏面板与机器人');
+  assert.ok(wndproc.includes('!standaloneClosing && !standaloneQuitRequested && standaloneCloseAction() == standaloneCloseTray') && wndproc.includes('standaloneCollapseWindow()\n\t\t\treturn 0'), '系统关闭入口也按同一设置分流 托盘档收起面板并保留悬浮机器人');
+  assert.ok(goWindow.includes('if standaloneHostMinimizedNow {\n\t\treturn false\n\t}') && !goWindow.includes('standaloneMinimizedToTray'), '仅宿主主窗口最小化时隐藏机器人 关闭到托盘仍保留悬浮机器人图标');
+  const collapse = sliceBetween(goWindow, 'func standaloneCollapseWindow()', '// standaloneRobotWindowClick');
+  assert.ok(collapse.includes('standalonePanelVisible = false') && collapse.includes('standaloneWindowMode = standaloneModeRobot') && !collapse.includes('procShowWindow.Call(robot'), '收起面板只隐藏面板窗口 机器人仍按前台规则显示');
+  assert.ok(!goWindow.includes('HideToTray') && !goWindow.includes('hide-to-tray'), '不再有连机器人一起隐藏到托盘的路径');
 });
 
 test('设置弹窗在独立应用下整页覆盖页签 且旧启动器未返回关闭偏好时仍显示并默认托盘', async () => {
@@ -122,7 +123,7 @@ test('设置弹窗在独立应用下整页覆盖页签 且旧启动器未返回�
     const cancelBtn = stubEl('button');
     const closeBtn = stubEl('button');
     const alertEl = stubEl('div');
-    const toggles = ['data-account-note-hover', 'data-growth-plan-hover', 'data-credit-detail-hover', 'data-token-detail-hover', 'data-model-rate-limit-hover']
+    const toggles = ['data-account-note-hover', 'data-growth-plan-hover', 'data-credit-detail-hover', 'data-token-detail-hover', 'data-model-rate-limit-hover', 'data-today-flow-hover', 'data-flow-summary-hover']
       .reduce((acc, key) => { acc[key] = stubEl('input'); return acc; }, {});
     Object.assign(nodes, {
       '[data-close-action-settings]': closeSection,
@@ -152,6 +153,8 @@ test('设置弹窗在独立应用下整页覆盖页签 且旧启动器未返回�
       accountNoteHoverEnabled: () => true, growthPlanHoverEnabled: () => true,
       creditDetailHoverEnabled: () => true, tokenDetailHoverEnabled: () => true,
       modelRateLimitHoverEnabled: () => true, closeModelRateLimitHover() {},
+      todayFlowHoverEnabled: () => true, flowSummaryHoverEnabled: () => true,
+      closeTodayFlowPopover() {}, closeFlowSummaryPopover() {},
       applyAccountNoteHoverState() {}, applyTokenHoverState() {},
       closeAccountNotePopover() {}, closeDailyProgressPopover() {},
       hideCreditTooltip() {}, hideTokenTooltip() {}, refresh() {},
@@ -190,7 +193,7 @@ test('设置弹窗在独立应用下整页覆盖页签 且旧启动器未返回�
 
 test('标题栏窗口操作只传动作名兼容单参绑定 启动错误横幅可点击关闭', () => {
   const { renderStandaloneApp } = require(path.join(scriptsDir, 'standalone-app.js'));
-  const html = renderStandaloneApp({ script: 'window.__panelMarker = 1;', appName: 'WorkDaddy', version: '5.2.0.24', profileName: 'WorkBuddy' });
+  const html = renderStandaloneApp({ script: 'window.__panelMarker = 1;', appName: 'WorkBabby', version: '5.2.0.24', profileName: 'WorkBuddy' });
   const bootStart = html.indexOf('<pre id="wdd-boot-log"');
   const bootEnd = html.indexOf('</script>', bootStart);
   const titleStart = html.indexOf('  // 自绘标题栏按钮：', bootEnd);

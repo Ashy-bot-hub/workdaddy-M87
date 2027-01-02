@@ -2,13 +2,13 @@
 'use strict';
 
 /**
- * 把 WorkDaddy 的官方 CodeBuddy CLI 插件安装到 CLI 配置目录（默认 ~/.codebuddy）。
+ * 把 WorkBabby 的官方 CodeBuddy CLI 插件安装到 CLI 配置目录（默认 ~/.codebuddy）。
  *
  * 官方 CLI 的 `codebuddy plugin add <本地目录>` 目前后端接口缺失（POST /internal/plugin/add
  * 返回 No mapping found），所以这里按官方插件清单格式直接写入：
- *   <config>/plugins/cache/workdaddy/workdaddy/<version>/   <- 插件文件 + bridge-config.json
+ *   <config>/plugins/cache/workbabby/workbabby/<version>/   <- 插件文件 + bridge-config.json
  *   <config>/plugins/installed_plugins.json                 <- 注册表记录（保留其它插件）
- *   <config>/settings.json                                  <- enabledPlugins 打开 workdaddy@workdaddy
+ *   <config>/settings.json                                  <- enabledPlugins 打开 workbabby@workbabby
  *
  * 用法：
  *   node codebuddy-cli-plugin-install.js             安装 / 更新
@@ -20,9 +20,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 
-const PLUGIN_NAME = 'workdaddy';
-const MARKETPLACE_NAME = 'workdaddy';
+const PLUGIN_NAME = 'workbabby';
+const MARKETPLACE_NAME = 'workbabby';
 const PLUGIN_KEY = `${PLUGIN_NAME}@${MARKETPLACE_NAME}`;
+// 5.2.0.25 及更早安装的旧品牌插件：安装/卸载时清理其注册、启用开关与缓存，避免新旧插件并存重复执行 hooks。
+const LEGACY_PLUGIN_NAME = 'workdaddy';
+const LEGACY_MARKETPLACE_NAME = 'workdaddy';
+const LEGACY_PLUGIN_KEY = `${LEGACY_PLUGIN_NAME}@${LEGACY_MARKETPLACE_NAME}`;
 const PLUGIN_SOURCE = path.join(__dirname, 'codebuddy-cli-plugin');
 const BRIDGE_SCRIPT = path.join(__dirname, 'codebuddy-cli-bridge.js');
 // 本插件只支持国内版官方 CodeBuddy CLI（WorkBuddy Code CN 账号体系）。
@@ -66,7 +70,7 @@ function compareVersions(a, b) {
   return 0;
 }
 
-/** 已安装的 WorkDaddy 客户端里随包携带的桥接脚本候选路径（远程一键安装时无需克隆仓库）。 */
+/** 已安装的 WorkBabby 客户端里随包携带的桥接脚本候选路径（远程一键安装时无需克隆仓库）。 */
 function installedBridgeCandidates(env = process.env, cwd = process.cwd()) {
   const list = [];
   const add = (value) => { if (value && !list.includes(value)) list.push(value); };
@@ -77,15 +81,15 @@ function installedBridgeCandidates(env = process.env, cwd = process.cwd()) {
   }
   const localAppData = String(env.LOCALAPPDATA || '').trim();
   const programFiles = String(env.ProgramFiles || '').trim();
-  const productDirs = ['WorkDaddy', 'WorkDaddy AI', 'WorkDaddyAI', 'CodeDaddy CN', 'CodeDaddyCN', 'CodeDaddy', 'WorkBuddy Code CN', 'WorkBuddy Code'];
+  const productDirs = ['WorkBabby', 'WorkBabby AI', 'WorkBabbyAI', 'CodeBabby', 'CodeBabbyAI', 'CodeBabby AI', 'CodeBabby CN', 'CodeBabbyCN', 'WorkBuddy Code CN', 'WorkBuddy Code'];
   for (const dirName of productDirs) {
     if (localAppData) add(path.join(localAppData, 'Programs', dirName, 'scripts', 'codebuddy-cli-bridge.js'));
     if (programFiles) add(path.join(programFiles, dirName, 'scripts', 'codebuddy-cli-bridge.js'));
   }
-  for (const appName of ['WorkDaddy', 'WorkDaddy AI', 'CodeDaddy CN', 'CodeDaddy', 'WorkBuddy Code CN', 'WorkBuddy Code']) {
+  for (const appName of ['WorkBabby', 'WorkBabby AI', 'CodeBabby', 'CodeBabby AI', 'CodeBabby CN', 'WorkBuddy Code CN', 'WorkBuddy Code']) {
     add(path.join('/Applications', appName + '.app', 'Contents', 'Resources', 'scripts', 'codebuddy-cli-bridge.js'));
   }
-  for (const dirName of ['workdaddy', 'workdaddy-ai', 'codedaddy-cn', 'codedaddy', 'WorkDaddy', 'WorkDaddyAI', 'CodeDaddy-CN', 'CodeDaddy']) {
+  for (const dirName of ['workbabby', 'workbabby-ai', 'codebabby-cn', 'codebabby', 'WorkBabby', 'WorkBabbyAI', 'CodeBabby-CN', 'CodeBabby', 'CodeBabbyAI', 'CodeBabby AI']) {
     add(path.join('/opt', dirName, 'scripts', 'codebuddy-cli-bridge.js'));
   }
   return list;
@@ -102,7 +106,7 @@ function resolveBridgeScript(options = {}) {
   for (const candidate of installedBridgeCandidates(options.env || process.env)) {
     if (fs.existsSync(candidate)) return candidate;
   }
-  throw new Error('找不到 WorkDaddy 桥接脚本 codebuddy-cli-bridge.js：请先安装 WorkDaddy 客户端，或在本仓库 scripts 目录运行，或用 --bridge 指定路径');
+  throw new Error('找不到 WorkBabby 桥接脚本 codebuddy-cli-bridge.js：请先安装 WorkBabby 客户端，或在本仓库 scripts 目录运行，或用 --bridge 指定路径');
 }
 
 function resolveConfigDir(explicit, env = process.env) {
@@ -131,7 +135,7 @@ function writeJsonFileAtomic(file, value, backup) {
   let previous = null;
   try { previous = fs.readFileSync(file, 'utf8'); } catch (_) {}
   if (backup && previous != null) {
-    try { fs.writeFileSync(file + '.workdaddy.bak', previous); } catch (_) {}
+    try { fs.writeFileSync(file + '.workbabby.bak', previous); } catch (_) {}
   }
   const temp = file + '.wdd-' + process.pid + '.tmp';
   fs.writeFileSync(temp, JSON.stringify(value, null, 2) + '\n', 'utf8');
@@ -157,6 +161,30 @@ function removeTreeSync(target) {
 
 function pluginCacheRoot(configDir) {
   return path.join(configDir, 'plugins', 'cache', MARKETPLACE_NAME, PLUGIN_NAME);
+}
+
+function legacyPluginCacheRoot(configDir) {
+  return path.join(configDir, 'plugins', 'cache', LEGACY_MARKETPLACE_NAME, LEGACY_PLUGIN_NAME);
+}
+
+/** 旧插件的状态快照：注册表记录、启用开关、自身缓存目录是否仍存在。 */
+function legacyPluginState(configDir, registryValue, settingsValue) {
+  const plugins = registryValue && registryValue.plugins && typeof registryValue.plugins === 'object' ? registryValue.plugins : {};
+  const enabled = settingsValue && settingsValue.enabledPlugins && typeof settingsValue.enabledPlugins === 'object' ? settingsValue.enabledPlugins : {};
+  return {
+    registry: Object.prototype.hasOwnProperty.call(plugins, LEGACY_PLUGIN_KEY),
+    enabled: Object.prototype.hasOwnProperty.call(enabled, LEGACY_PLUGIN_KEY),
+    cache: fs.existsSync(legacyPluginCacheRoot(configDir)),
+  };
+}
+
+/** 只删旧插件自己的缓存目录；旧市场目录空了才顺手移除，不触碰其它插件。 */
+function removeLegacyPluginCache(configDir) {
+  removeTreeSync(legacyPluginCacheRoot(configDir));
+  try {
+    const marketplaceCache = path.join(configDir, 'plugins', 'cache', LEGACY_MARKETPLACE_NAME);
+    if (fs.existsSync(marketplaceCache) && fs.readdirSync(marketplaceCache).length === 0) fs.rmdirSync(marketplaceCache);
+  } catch (_) {}
 }
 
 function registryPath(configDir) {
@@ -206,6 +234,8 @@ function installPlugin(options = {}) {
     settingsValue.enabledPlugins = {};
   }
 
+  const legacy = legacyPluginState(configDir, registryValue, settingsValue);
+
   if (options.dryRun) {
     return {
       ok: true,
@@ -220,6 +250,10 @@ function installPlugin(options = {}) {
       bridge: bridgeScript,
       registryFile,
       settingsFile,
+      legacyPluginKey: LEGACY_PLUGIN_KEY,
+      removedLegacyRegistry: legacy.registry,
+      removedLegacyEnabled: legacy.enabled,
+      removedLegacyCache: legacy.cache,
     };
   }
 
@@ -243,7 +277,12 @@ function installPlugin(options = {}) {
   if (options.autoUpdate === false) bridgeConfig.autoUpdate = false;
   fs.writeFileSync(path.join(installPath, 'bridge-config.json'), JSON.stringify(bridgeConfig, null, 2) + '\n', 'utf8');
 
-  // 3) 更新注册表与启用开关（保留其它插件与用户设置）。
+  // 3) 清理旧品牌插件的缓存、注册表记录与启用开关，避免新旧插件并存重复执行 hooks。
+  if (legacy.cache) removeLegacyPluginCache(configDir);
+  if (legacy.registry) delete registryValue.plugins[LEGACY_PLUGIN_KEY];
+  if (legacy.enabled) delete settingsValue.enabledPlugins[LEGACY_PLUGIN_KEY];
+
+  // 4) 更新注册表与启用开关（保留其它插件与用户设置）。
   const now = new Date().toISOString();
   const previousRecords = Array.isArray(registryValue.plugins[PLUGIN_KEY]) ? registryValue.plugins[PLUGIN_KEY] : [];
   const previousInstalledAt = previousRecords[0] && previousRecords[0].installedAt;
@@ -272,9 +311,13 @@ function installPlugin(options = {}) {
     bridge: bridgeScript,
     registryFile,
     settingsFile,
+    legacyPluginKey: LEGACY_PLUGIN_KEY,
+    removedLegacyRegistry: legacy.registry,
+    removedLegacyEnabled: legacy.enabled,
+    removedLegacyCache: legacy.cache,
     backupFiles: [
-      fs.existsSync(registryFile + '.workdaddy.bak') ? registryFile + '.workdaddy.bak' : null,
-      fs.existsSync(settingsFile + '.workdaddy.bak') ? settingsFile + '.workdaddy.bak' : null,
+      fs.existsSync(registryFile + '.workbabby.bak') ? registryFile + '.workbabby.bak' : null,
+      fs.existsSync(settingsFile + '.workbabby.bak') ? settingsFile + '.workbabby.bak' : null,
     ].filter(Boolean),
   };
 }
@@ -289,8 +332,13 @@ function readInstalledPlugin(configDir) {
   } catch (_) {
     return { installed: false, invalidRegistry: true, registryFile };
   }
-  const records = value.plugins && Array.isArray(value.plugins[PLUGIN_KEY]) ? value.plugins[PLUGIN_KEY] : [];
-  const record = records[0] && typeof records[0] === 'object' ? records[0] : null;
+  const keyFor = (candidate) => value.plugins && Array.isArray(value.plugins[candidate]) ? value.plugins[candidate] : [];
+  let legacy = false;
+  let record = keyFor(PLUGIN_KEY)[0] && typeof keyFor(PLUGIN_KEY)[0] === 'object' ? keyFor(PLUGIN_KEY)[0] : null;
+  if (!record) {
+    const legacyRecord = keyFor(LEGACY_PLUGIN_KEY)[0];
+    if (legacyRecord && typeof legacyRecord === 'object') { record = legacyRecord; legacy = true; }
+  }
   if (!record) return { installed: false, registryFile };
   let version = String(record.version || '').trim();
   if (!version && record.installPath) {
@@ -305,6 +353,7 @@ function readInstalledPlugin(configDir) {
     installPath: String(record.installPath || ''),
     record,
     registryFile,
+    legacy,
   };
 }
 
@@ -329,7 +378,8 @@ function autoUpdateInstalledPlugin(options = {}) {
   const installedVersion = String(info.version || '0.0.0');
   const sourceVersion = String(manifest.version);
   const cmp = compareVersions(sourceVersion, installedVersion);
-  if (cmp <= 0) {
+  // 只有旧品牌插件注册时也要执行一次安装以完成迁移清理，不能判成已是最新。
+  if (cmp <= 0 && !info.legacy) {
     return {
       ok: true, updated: false, skipped: true,
       reason: cmp === 0 ? 'up-to-date' : 'installed-newer',
@@ -394,6 +444,7 @@ function uninstallPlugin(options = {}) {
     && Object.prototype.hasOwnProperty.call(settingsValue.enabledPlugins, PLUGIN_KEY));
   const cacheDir = pluginCacheRoot(configDir);
   const removedCache = fs.existsSync(cacheDir);
+  const legacy = legacyPluginState(configDir, registryValue, settingsValue);
 
   if (options.dryRun) {
     return {
@@ -405,23 +456,30 @@ function uninstallPlugin(options = {}) {
       removedRegistry: hadRegistry,
       removedEnabled: hadEnabled,
       removedCache,
+      legacyPluginKey: LEGACY_PLUGIN_KEY,
+      removedLegacyRegistry: legacy.registry,
+      removedLegacyEnabled: legacy.enabled,
+      removedLegacyCache: legacy.cache,
     };
   }
 
-  if (hadRegistry) {
+  if (hadRegistry || legacy.registry) {
     delete registryValue.plugins[PLUGIN_KEY];
+    delete registryValue.plugins[LEGACY_PLUGIN_KEY];
     writeJsonFileAtomic(registryFile, registryValue, true);
   }
-  if (hadEnabled) {
+  if (hadEnabled || legacy.enabled) {
     delete settingsValue.enabledPlugins[PLUGIN_KEY];
+    delete settingsValue.enabledPlugins[LEGACY_PLUGIN_KEY];
     writeJsonFileAtomic(settingsFile, settingsValue, true);
   }
   if (removedCache) removeTreeSync(cacheDir);
-  // 本插件的市场目录（cache/workdaddy）在卸载后只剩空壳，一并清掉；不触碰其它市场。
+  // 本插件的市场目录（cache/workbabby）在卸载后只剩空壳，一并清掉；不触碰其它市场。
   try {
     const marketplaceCache = path.dirname(cacheDir);
     if (fs.existsSync(marketplaceCache) && fs.readdirSync(marketplaceCache).length === 0) fs.rmdirSync(marketplaceCache);
   } catch (_) {}
+  if (legacy.cache) removeLegacyPluginCache(configDir);
 
   return {
     ok: true,
@@ -431,12 +489,16 @@ function uninstallPlugin(options = {}) {
     removedRegistry: hadRegistry,
     removedEnabled: hadEnabled,
     removedCache,
+    legacyPluginKey: LEGACY_PLUGIN_KEY,
+    removedLegacyRegistry: legacy.registry,
+    removedLegacyEnabled: legacy.enabled,
+    removedLegacyCache: legacy.cache,
   };
 }
 
 function usageText() {
   return [
-    'WorkDaddy 官方 CodeBuddy CLI 插件安装器',
+    'WorkBabby 官方 CodeBuddy CLI 插件安装器',
     '',
     '用法:',
     '  node scripts/codebuddy-cli-plugin-install.js               安装 / 更新到默认 CLI 配置目录',
@@ -445,7 +507,7 @@ function usageText() {
     '选项:',
     '  --config-dir <目录>   官方 CLI 配置目录（默认 CODEBUDDY_CONFIG_DIR 或 ~/.codebuddy）',
     '  --node <路径>         运行桥接脚本的 Node（默认当前 node）',
-    '  --data-dir <目录>     指定 WorkDaddy 账号数据目录（默认与客户端一致）',
+    '  --data-dir <目录>     指定 WorkBabby 账号数据目录（默认与客户端一致）',
     '  --bridge <路径>       指定 codebuddy-cli-bridge.js（默认自动探测本仓库或已安装客户端）',
     '  --no-auto-checkin     关闭每天首次打开 CLI 会话时的自动签到',
     '  --dry-run             只显示将执行的操作，不写入文件',
@@ -484,15 +546,18 @@ function parseArgs(argv) {
 function formatResultText(result) {
   if (result.action === 'uninstall') {
     return [
-      result.dryRun ? '[dry-run] 将卸载 WorkDaddy CodeBuddy CLI 插件' : '已卸载 WorkDaddy CodeBuddy CLI 插件',
+      result.dryRun ? '[dry-run] 将卸载 WorkBabby CodeBuddy CLI 插件' : '已卸载 WorkBabby CodeBuddy CLI 插件',
       `  插件: ${result.pluginKey}`,
       `  配置目录: ${result.configDir}`,
       `  注册表: ${result.removedRegistry ? '已移除' : '无记录'} · 启用开关: ${result.removedEnabled ? '已移除' : '无记录'} · 缓存: ${result.removedCache ? '已清理' : '无'}`,
+      result.removedLegacyRegistry || result.removedLegacyEnabled || result.removedLegacyCache
+        ? `  旧版插件 ${result.legacyPluginKey || LEGACY_PLUGIN_KEY}: 注册表/启用开关/缓存 ${result.dryRun ? '将一并清理' : '已一并清理'}`
+        : '',
       result.dryRun ? '' : '  重新打开 codebuddy 后插件不再加载。',
     ].filter(Boolean).join('\n') + '\n';
   }
   const lines = [
-    result.dryRun ? '[dry-run] 将安装 WorkDaddy CodeBuddy CLI 插件' : '已安装 WorkDaddy CodeBuddy CLI 插件',
+    result.dryRun ? '[dry-run] 将安装 WorkBabby CodeBuddy CLI 插件' : '已安装 WorkBabby CodeBuddy CLI 插件',
     `  插件: ${result.pluginKey}（版本 ${result.version}）`,
     `  安装位置: ${result.installPath}`,
     `  配置目录: ${result.configDir}`,
@@ -500,6 +565,9 @@ function formatResultText(result) {
     `  注册表: ${result.registryFile}`,
     `  设置: ${result.settingsFile}`,
   ];
+  if (result.removedLegacyRegistry || result.removedLegacyEnabled || result.removedLegacyCache) {
+    lines.push(`  旧版插件 ${result.legacyPluginKey || LEGACY_PLUGIN_KEY}: ${result.dryRun ? '将清理注册表/启用开关/缓存' : '注册表/启用开关/缓存已清理'}`);
+  }
   if (!result.dryRun) {
     lines.push(
       '',
@@ -509,10 +577,10 @@ function formatResultText(result) {
       '  /switch 2        按序号 / 手机号 / 昵称 / uid 直接切换',
       '  /limits          各账号限流模型与解除时间',
       '  /history 7       近 7 / 30 / 90 天积分消耗趋势（默认 7 天）',
-      '  /wdd             查看 WorkDaddy 命令用法与说明',
+      '  /wdd             查看 WorkBabby 命令用法与说明',
       '',
       '查看命令：输入 / 打开命令补全列表（带说明）；/help 的 commands 标签页列出全部命令，',
-      '面板一次显示 3 条，可用上下键滚动；输入框下方还会常驻一行 WorkDaddy 命令速查。',
+      '面板一次显示 3 条，可用上下键滚动；输入框下方还会常驻一行 WorkBabby 命令速查。',
       '提示：直接输入 ? 显示官方内置快捷键说明，不含插件命令。',
       '',
       '自动签到：每天首次打开 codebuddy 会话后自动为全部账号签到并弹出结果提示；',
@@ -556,6 +624,9 @@ module.exports = {
   PLUGIN_NAME,
   MARKETPLACE_NAME,
   PLUGIN_KEY,
+  LEGACY_PLUGIN_NAME,
+  LEGACY_MARKETPLACE_NAME,
+  LEGACY_PLUGIN_KEY,
   PLUGIN_SOURCE,
   BRIDGE_SCRIPT,
   CLI_PROFILE,

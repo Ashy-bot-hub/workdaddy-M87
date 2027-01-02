@@ -15,14 +15,15 @@ func TestProfileFromLauncherBaseName(t *testing.T) {
 		exeName string
 		want    string
 	}{
-		{"WorkDaddyLauncher.exe", profileCN},
-		{"workdaddylauncher.exe", profileCN},
-		{"WorkDaddyAILauncher.exe", profileAI},
-		{"CodeDaddyCNLauncher.exe", profileCodeCN},
-		{"codedaddycnlauncher.exe", profileCodeCN},
-		{"CodeDaddyLauncher.exe", profileCodeIntl},
+		{"WorkBabbyLauncher.exe", profileCN},
+		{"workbabbylauncher.exe", profileCN},
+		{"WorkBabbyAILauncher.exe", profileAI},
+		{"CodeBabbyLauncher.exe", profileCodeCN},
+		{"codebabbylauncher.exe", profileCodeCN},
+		{"CodeBabbyAILauncher.exe", profileCodeIntl},
+		{"codebabbyailauncher.exe", profileCodeIntl},
 		{"SomeOtherLauncher.exe", ""},
-		{"WorkDaddyLauncher.EXE", profileCN},
+		{"WorkBabbyLauncher.EXE", profileCN},
 	} {
 		if got := profileFromLauncherBaseName(item.exeName); got != item.want {
 			t.Errorf("launcher %q: got %q, want %q", item.exeName, got, item.want)
@@ -32,7 +33,7 @@ func TestProfileFromLauncherBaseName(t *testing.T) {
 
 func TestReadProfilePrefersExplicitThenLauncherNameThenFile(t *testing.T) {
 	// 文件名判定发生在读 profile-id.txt 之前：源码树里 profile-id.txt 恒为
-	// workbuddy-cn，但双击 CodeDaddyCNLauncher.exe 必须认领 codebuddy-cn。
+	// workbuddy-cn，但双击 CodeBabbyLauncher.exe 必须认领 codebuddy-cn，双击 CodeBabbyAILauncher.exe 认领 codebuddy-intl。
 	// 这里用 --profile 显式参数锁定最高优先级，避免文件名覆盖调用方意图。
 	root := t.TempDir()
 	scripts := filepath.Join(root, "scripts")
@@ -59,10 +60,10 @@ func TestReadProfilePrefersExplicitThenLauncherNameThenFile(t *testing.T) {
 		launcher string
 		want     string
 	}{
-		{"CodeDaddyCNLauncher.exe", profileCodeCN},
-		{"CodeDaddyLauncher.exe", profileCodeIntl},
-		{"WorkDaddyLauncher.exe", profileCN},
-		{"WorkDaddyAILauncher.exe", profileAI},
+		{"CodeBabbyLauncher.exe", profileCodeCN},
+		{"CodeBabbyAILauncher.exe", profileCodeIntl},
+		{"WorkBabbyLauncher.exe", profileCN},
+		{"WorkBabbyAILauncher.exe", profileAI},
 	} {
 		if got := readProfileWithLauncher(root, item.launcher); got != item.want {
 			t.Fatalf("launcher %q: got %q, want %q", item.launcher, got, item.want)
@@ -181,7 +182,7 @@ func TestProcessNameDiffersRequiresPositiveMismatch(t *testing.T) {
 		{"NODE.EXE", false},
 		{"", false},
 	} {
-		if got := processNameDiffers(test.name, `C:\WorkDaddy\scripts\runtime\node\node.exe`); got != test.want {
+		if got := processNameDiffers(test.name, `C:\WorkBabby\scripts\runtime\node\node.exe`); got != test.want {
 			t.Errorf("name %q: unrelated=%v, want %v", test.name, got, test.want)
 		}
 	}
@@ -206,7 +207,7 @@ func TestProtectedMatchingProcessStillFailsClosed(t *testing.T) {
 }
 
 func TestLifecycleIgnoresRecycledSystemPID(t *testing.T) {
-	// PID 4 is the protected System process, never a WorkDaddy Node process.
+	// PID 4 is the protected System process, never a WorkBabby Node process.
 	// Exercise the real Windows access-denied inspection without terminating it.
 	t.Setenv("APPDATA", t.TempDir())
 	appDir := t.TempDir()
@@ -226,7 +227,7 @@ func TestLifecycleIgnoresRecycledSystemPID(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if code := stopLifecycle(profileCN, appDir, false); code != 0 {
+	if code := stopLifecycle(profileCN, appDir, false, "", "", false); code != 0 {
 		t.Fatalf("stale PID for protected unrelated process blocks cleanup: %d", code)
 	}
 	for _, name := range []string{"watchdog.pid", ".daemon.lock"} {
@@ -262,7 +263,7 @@ func TestLifecycleIgnoresRecycledReadablePID(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".daemon.lock"), []byte(fmt.Sprintf(`{"pid":%d}`, os.Getpid())), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if code := stopLifecycle(profileCodeCN, t.TempDir(), false); code != 0 {
+	if code := stopLifecycle(profileCodeCN, t.TempDir(), false, "", "", false); code != 0 {
 		t.Fatalf("recycled PID for unrelated readable process blocks cleanup: %d", code)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".daemon.lock")); !os.IsNotExist(err) {
@@ -446,5 +447,156 @@ func TestParseApplyReceiptUnmodifiedIsTerminalWithoutManualRecovery(t *testing.T
 	manual := parseApplyReceiptText("FINAL {\"attemptId\":\"a3\",\"kind\":\"final\",\"outcome\":\"manualRequired\"}\n", "a3")
 	if manual.Terminal != "manualRequired" {
 		t.Fatalf("manualRequired outcome terminal = %q", manual.Terminal)
+	}
+}
+
+func TestParsePrintedDataDirPicksAbsolutePathLine(t *testing.T) {
+	dir := t.TempDir()
+	output := "diagnostic line\r\n" + dir + "\r\n"
+	if got := parsePrintedDataDir(output); got != filepath.Clean(dir) {
+		t.Fatalf("parsePrintedDataDir = %q, want %q", got, dir)
+	}
+	if got := parsePrintedDataDir("relative\npath\n"); got != "" {
+		t.Fatalf("relative output must be rejected: %q", got)
+	}
+	if got := parsePrintedDataDir(""); got != "" {
+		t.Fatalf("empty output must yield empty: %q", got)
+	}
+}
+
+func TestNeedDataDirScriptMatchesMigrationFallback(t *testing.T) {
+	appData := t.TempDir()
+	t.Setenv("APPDATA", appData)
+	t.Setenv("WBSWITCH_DATA_DIR", "")
+	if needDataDirScript() {
+		t.Fatal("fresh install without WBSWITCH_DATA_DIR should not spawn migration script")
+	}
+	legacy := filepath.Join(appData, "WorkDaddy")
+	if err := os.MkdirAll(legacy, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if !needDataDirScript() {
+		t.Fatal("legacy data dir without marker should resolve effective dir through migration script")
+	}
+	current := filepath.Join(appData, "WorkBabby")
+	if err := os.MkdirAll(current, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(current, ".migrated-from-workdaddy.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if needDataDirScript() {
+		t.Fatal("migrated marker should keep default data dir without extra node spawn")
+	}
+	t.Setenv("WBSWITCH_DATA_DIR", filepath.Join(appData, "CustomData"))
+	if !needDataDirScript() {
+		t.Fatal("explicit WBSWITCH_DATA_DIR must resolve effective dir through script")
+	}
+}
+
+func TestLaunchDataDirOverrideKeepsGoAndJsDataDirAligned(t *testing.T) {
+	appData := t.TempDir()
+	t.Setenv("APPDATA", appData)
+	t.Setenv("WBSWITCH_DATA_DIR", "")
+	previous := launchDataDirOverride
+	t.Cleanup(func() { launchDataDirOverride = previous })
+
+	launchDataDirOverride = ""
+	got, err := dataDir(profileCN)
+	if err != nil || got != filepath.Join(appData, "WorkBabby") {
+		t.Fatalf("default dataDir = %q err=%v", got, err)
+	}
+	legacyProfile := filepath.Join(appData, "WorkDaddy", "profiles", profileAI)
+	launchDataDirOverride = legacyProfile
+	got, err = dataDir(profileAI)
+	if err != nil || got != legacyProfile {
+		t.Fatalf("fallback dataDir = %q err=%v, want %q", got, err, legacyProfile)
+	}
+}
+
+func TestStandaloneUIURLFallsBackToLegacyAndEnvDirs(t *testing.T) {
+	appData := t.TempDir()
+	t.Setenv("APPDATA", appData)
+	t.Setenv("WBSWITCH_DATA_DIR", "")
+	previous := launchDataDirOverride
+	launchDataDirOverride = ""
+	t.Cleanup(func() { launchDataDirOverride = previous })
+	writePort := func(dir, profile string, port int) {
+		t.Helper()
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		body := fmt.Sprintf(`{"profileId":%q,"port":%d}`, profile, port)
+		if err := os.WriteFile(filepath.Join(dir, "ui-port.json"), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 迁移回退到旧目录时 JS 把 ui-port.json 写在 WorkDaddy，Go 必须能回退找到。
+	legacy := filepath.Join(appData, "WorkDaddy")
+	writePort(legacy, profileCN, 47832)
+	if got := standaloneUIURL(profileCN); got != "http://127.0.0.1:47832/panel" {
+		t.Fatalf("legacy fallback url = %q", got)
+	}
+	// 错 profile 的端口文件不接受：目录被覆盖成错误 profile 后应返回空。
+	writePort(legacy, profileAI, 47832)
+	if got := standaloneUIURL(profileCN); got != "" {
+		t.Fatalf("wrong profile port file accepted: %q", got)
+	}
+	// workbuddy-ai 旧目录位于 WorkDaddy/profiles/workbuddy-ai。
+	legacyAI := filepath.Join(appData, "WorkDaddy", "profiles", profileAI)
+	writePort(legacyAI, profileAI, 47833)
+	if got := standaloneUIURL(profileAI); got != "http://127.0.0.1:47833/panel" {
+		t.Fatalf("legacy profile fallback url = %q", got)
+	}
+	// 显式 WBSWITCH_DATA_DIR 目录。
+	custom := filepath.Join(appData, "CustomData")
+	writePort(custom, profileCN, 17832)
+	t.Setenv("WBSWITCH_DATA_DIR", custom)
+	if got := standaloneUIURL(profileCN); got != "http://127.0.0.1:17832/panel" {
+		t.Fatalf("env override url = %q", got)
+	}
+	// 端口不在候选范围内时拒绝。
+	writePort(custom, profileCN, 12345)
+	if got := standaloneUIURL(profileCN); got != "" {
+		t.Fatalf("invalid port accepted: %q", got)
+	}
+}
+
+func TestLogPortResolutionFailureWritesCandidateDetails(t *testing.T) {
+	appData := t.TempDir()
+	t.Setenv("APPDATA", appData)
+	t.Setenv("WBSWITCH_DATA_DIR", "")
+	previous := launchDataDirOverride
+	launchDataDirOverride = ""
+	t.Cleanup(func() { launchDataDirOverride = previous })
+	logPortResolutionFailure(profileCN, "panel")
+	data, err := os.ReadFile(filepath.Join(appData, "WorkBabby", "native-launcher.log"))
+	if err != nil {
+		t.Fatalf("missing failure log: %v", err)
+	}
+	text := string(data)
+	for _, want := range []string{"port-resolution-failed", "stage=panel", "profile=workbuddy-cn", "WorkDaddy (missing)"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("failure log missing %q: %s", want, text)
+		}
+	}
+}
+
+func TestRobotSharedDirIgnoresLaunchDataDirOverride(t *testing.T) {
+	appData := t.TempDir()
+	t.Setenv("APPDATA", appData)
+	previous := launchDataDirOverride
+	t.Cleanup(func() { launchDataDirOverride = previous })
+	// AI 产品的生效数据目录在 profiles/<id> 下；共享目录必须仍是新品牌根目录，
+	// 否则多产品同开时各写各的 robot-owners 与 robot-shared.json。
+	launchDataDirOverride = filepath.Join(appData, "WorkBabby", "profiles", profileAI)
+	got, err := robotSharedDir()
+	want := filepath.Join(appData, "WorkBabby")
+	if err != nil || got != want {
+		t.Fatalf("robotSharedDir = %q err=%v, want %q", got, err, want)
+	}
+	launchDataDirOverride = filepath.Join(appData, "WorkDaddy", "profiles", profileAI)
+	if got, err = robotSharedDir(); err != nil || got != want {
+		t.Fatalf("robotSharedDir under legacy fallback = %q err=%v, want %q", got, err, want)
 	}
 }

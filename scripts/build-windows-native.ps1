@@ -10,7 +10,7 @@ Set-StrictMode -Version 2.0
 $scriptsRoot = $PSScriptRoot
 $repoRoot = Split-Path -Parent $scriptsRoot
 $packageDir = Join-Path $scriptsRoot 'windows-native'
-if (-not $OutputPath) { $OutputPath = Join-Path $scriptsRoot 'WorkDaddyLauncher.exe' }
+if (-not $OutputPath) { $OutputPath = Join-Path $scriptsRoot 'WorkBabbyLauncher.exe' }
 $OutputPath = [IO.Path]::GetFullPath($OutputPath)
 
 if (-not $GoPath) {
@@ -18,7 +18,7 @@ if (-not $GoPath) {
   if ($command) { $GoPath = $command.Source }
 }
 if (-not $GoPath) {
-  $userToolchain = Join-Path $env:USERPROFILE '.workdaddy-toolchains\go1.27.0\bin\go.exe'
+  $userToolchain = Join-Path $env:USERPROFILE '.workbabby-toolchains\go1.27.0\bin\go.exe'
   if (Test-Path -LiteralPath $userToolchain -PathType Leaf) { $GoPath = $userToolchain }
 }
 if (-not $GoPath -or -not (Test-Path -LiteralPath $GoPath -PathType Leaf)) {

@@ -24,7 +24,7 @@ function loadSeamlessSandbox(root) {
   const end = daemonSource.indexOf('// 轮询一次授权结果：未完成返回 {done:false}；完成则入库并返回账号信息');
   assert.ok(start > 0 && end > start, '无感登录入库代码块必须可定位');
   const localDir = path.join(root, 'workbuddy-cn');
-  const profile = { id: 'workbuddy-cn', region: 'cn', appName: 'WorkDaddy', apiHost: 'https://www.codebuddy.cn' };
+  const profile = { id: 'workbuddy-cn', region: 'cn', appName: 'WorkBabby', apiHost: 'https://www.codebuddy.cn' };
   const logs = [];
   const refreshCalls = [];
   const sandbox = {

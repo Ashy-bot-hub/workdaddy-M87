@@ -25,7 +25,7 @@
  * -----------------------------------------------------------------------------
  */
 
-/* shadcn-style semantic tokens, mapped to the active WorkBuddy/CodeDaddy theme. */
+/* shadcn-style semantic tokens, mapped to the active WorkBuddy/CodeBabby theme. */
 .wbs-session-usage-popover,
 .wbs-usage-slider-config,
 .wbs-usage-model-menu {
@@ -1153,7 +1153,7 @@ html[data-wbs-language="en"] .wbs-session-usage-popover .wbs-session-usage-legen
 }
 /* 会话数值退一档：主色读数给「本轮」，会话累计同色系降透明度、字号小半档，
    避免两排数字抢焦点。颜色必须从 --wbs-message-ink 派生，不能读宿主
-   --wb-color-text-primary：WorkDaddy 主题接管时它是强调色，CodeDaddy 跟随
+   --wb-color-text-primary：WorkBabby 主题接管时它是强调色，CodeBabby 跟随
    IDE 宿主时该变量缺失或近黑，同一套 UI 在两端会一个橙一个看不清。 */
 .wbs-message-usage .wbs-message-usage-session .wbs-message-usage-stat-value {
   color: color-mix(in srgb, var(--wbs-message-ink, var(--wbs-message-accent)) 72%, transparent);

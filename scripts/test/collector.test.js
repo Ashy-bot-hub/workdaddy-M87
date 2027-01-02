@@ -6,11 +6,13 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const zlib = require('node:zlib');
 const { createCollector } = require('../../collector/server.js');
 
 const UUID_A = '11111111-2222-4333-8444-555555555555';
 const UUID_B = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const UUID_C = 'cccccccc-dddd-4eee-8fff-000000000000';
+const UUID_D = 'dddddddd-eeee-4fff-9aaa-111111111111';
 const TOKEN = 'collector-test-token';
 // 看板页面不入库 本地存在时才校验 /admin 与标签覆盖
 const DASHBOARD_PATH = path.join(__dirname, '..', '..', 'collector', 'dashboard.html');
@@ -53,10 +55,11 @@ function request(base, pathname, options = {}) {
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
       res.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf8');
+        const raw = Buffer.concat(chunks);
+        const text = raw.toString('utf8');
         let json = null;
         try { json = JSON.parse(text); } catch (_) {}
-        resolve({ status: res.statusCode, headers: res.headers, text, json });
+        resolve({ status: res.statusCode, headers: res.headers, text, json, raw });
       });
     });
     req.on('error', reject);
@@ -71,10 +74,15 @@ function payload(id, product, days, extra = {}) {
   };
 }
 
+// 与 scripts/usage-analytics.js 的请求头一致：真实客户端固定带协议标记与 UA。
+function clientHeaders(extra = {}) {
+  return { 'x-workbabby-usage': '1', 'user-agent': 'workbabby-usage/1', ...extra };
+}
+
 async function ingest(base, body) {
-  const response = await request(base, '/v1/events', { method: 'POST', body });
+  const response = await request(base, '/v1/events', { method: 'POST', body, headers: clientHeaders() });
   assert.equal(response.status, 204);
-  assert.equal(response.headers['x-workdaddy-usage'], '1');
+  assert.equal(response.headers['x-workbabby-usage'], '1');
 }
 
 async function stats(base, query = '') {
@@ -184,11 +192,11 @@ test('未知功能名被丢弃 非法载荷返回 400', async (t) => {
     { ...payload(UUID_A, 'workbuddy-cn', { '2026-12-27': { active: 1 } }), v: 2 },
   ];
   for (const body of badCases) {
-    const response = await request(base, '/v1/events', { method: 'POST', body });
+    const response = await request(base, '/v1/events', { method: 'POST', body, headers: clientHeaders() });
     assert.equal(response.status, 400);
     assert.equal(response.json.ok, false);
   }
-  const invalidJson = await request(base, '/v1/events', { method: 'POST', body: '{bad' });
+  const invalidJson = await request(base, '/v1/events', { method: 'POST', body: '{bad', headers: clientHeaders() });
   assert.equal(invalidJson.status, 400);
   assert.equal((await stats(base, '?days=7')).totals.users, 1);
 });
@@ -225,12 +233,12 @@ test('管理接口校验令牌 看板页面与健康检查可访问', async (t) 
   if (hasDashboard) {
     assert.equal(admin.status, 200);
     assert.match(admin.headers['content-type'], /text\/html/);
-    assert.ok(admin.text.includes('WorkDaddy 使用统计'));
+    assert.ok(admin.text.includes('WorkBabby 使用统计'));
   } else {
     assert.equal(admin.status, 500);
     assert.equal(admin.json.ok, false);
   }
-  assert.equal((await request(base, '/v1/events', { method: 'POST', body: '{}' })).status, 400);
+  assert.equal((await request(base, '/v1/events', { method: 'POST', body: '{}', headers: clientHeaders() })).status, 400);
   assert.equal((await request(base, '/not-found')).status, 404);
 });
 
@@ -287,7 +295,7 @@ test('接收端限制请求频率 防止恶意刷量', async (t) => {
   const body = payload(UUID_A, 'workbuddy-cn', { '2026-12-27': { active: 1 } });
   let lastStatus = 0;
   for (let i = 0; i < 121; i += 1) {
-    const response = await request(base, '/v1/events', { method: 'POST', body });
+    const response = await request(base, '/v1/events', { method: 'POST', body, headers: clientHeaders() });
     lastStatus = response.status;
     if (i === 0) assert.equal(response.status, 204);
   }
@@ -298,12 +306,12 @@ test('反向代理后按真实客户端 IP 限流 不同用户互不影响', asy
   const { base } = await startCollector(t, { rateLimit: true });
   const body = payload(UUID_A, 'workbuddy-cn', { '2026-12-27': { active: 1 } });
   const accepted = await Promise.all(Array.from({ length: 120 }, () =>
-    request(base, '/v1/events', { method: 'POST', body, headers: { 'x-forwarded-for': '203.0.113.10' } })));
+    request(base, '/v1/events', { method: 'POST', body, headers: clientHeaders({ 'x-forwarded-for': '203.0.113.10' }) })));
   assert.ok(accepted.every((item) => item.status === 204), '同一用户前 120 次请求全部放行');
-  const limited = await request(base, '/v1/events', { method: 'POST', body, headers: { 'x-forwarded-for': '203.0.113.10' } });
+  const limited = await request(base, '/v1/events', { method: 'POST', body, headers: clientHeaders({ 'x-forwarded-for': '203.0.113.10' }) });
   assert.equal(limited.status, 429, '同一用户超过阈值才限流');
   assert.equal(limited.headers['retry-after'], '60', '限流响应给出重试等待秒数');
-  const other = await request(base, '/v1/events', { method: 'POST', body, headers: { 'x-forwarded-for': '203.0.113.11' } });
+  const other = await request(base, '/v1/events', { method: 'POST', body, headers: clientHeaders({ 'x-forwarded-for': '203.0.113.11' }) });
   assert.equal(other.status, 204, '其他用户不受影响');
 });
 
@@ -315,9 +323,10 @@ test('并发上报合并事务写入 不丢数据也不阻塞', async (t) => {
     return request(base, '/v1/events', {
       method: 'POST',
       body: payload(id, 'workbuddy-cn', { '2026-12-27': { active: 1, features: { token_stats: 1 } } }),
+      headers: clientHeaders(),
     });
   }));
-  assert.ok(responses.every((item) => item.status === 204 && item.headers['x-workdaddy-usage'] === '1'));
+  assert.ok(responses.every((item) => item.status === 204 && item.headers['x-workbabby-usage'] === '1'));
   const data = await stats(base, '?days=7');
   assert.equal(data.totals.users, total);
   assert.equal(data.totals.activeToday, total);
@@ -335,6 +344,40 @@ test('声明超长请求体直接拒绝 不读取正文', async (t) => {
   assert.equal(response.status, 413);
 });
 
+test('非客户端来源直接 403 不入库 真实客户端不受影响', async (t) => {
+  const { base } = await startCollector(t);
+  const body = payload(UUID_A, 'workbuddy-cn', { '2026-12-27': { active: 1 } });
+  const post = (headers) => request(base, '/v1/events', { method: 'POST', body, headers });
+  const noMarker = await post();
+  assert.equal(noMarker.status, 403); assert.equal(noMarker.json.ok, false);
+  assert.equal((await post({ 'x-workbabby-usage': '0' })).status, 403);
+  assert.equal((await post({ 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' })).status, 403);
+  const data = await request(base, '/api/stats?days=7', { headers: { Authorization: 'Bearer ' + TOKEN } });
+  assert.equal(data.status, 200); assert.equal(data.json.totals.users, 0, '被拒绝的请求不写库');
+});
+
+test('代理剥掉 UA 或协议标记之一时仍可上报 不误伤真实用户', async (t) => {
+  const { base } = await startCollector(t);
+  const post = (id, headers) => request(base, '/v1/events', { method: 'POST', headers, body: payload(id, 'workbuddy-cn', { '2026-12-27': { active: 1 } }) });
+  const onlyMarker = await post(UUID_A, { 'x-workbabby-usage': '1' });
+  assert.equal(onlyMarker.status, 204, 'UA 被代理剥掉时仅凭协议标记放行');
+  assert.equal(onlyMarker.headers['x-workdaddy-usage'], '1', '204 同时携带新旧两代响应头');
+  assert.equal((await post(UUID_B, { 'user-agent': 'workbabby-usage/1' })).status, 204, '协议标记被代理剥掉时仅凭 UA 放行');
+  assert.equal((await post(UUID_C, { 'x-workdaddy-usage': '1' })).status, 204, '改名前客户端仅带旧品牌标记放行');
+  assert.equal((await post(UUID_D, { 'user-agent': 'workdaddy-usage/1' })).status, 204, '改名前客户端仅带旧品牌 UA 放行');
+});
+
+test('看板响应支持 gzip 与 noindex 减少扫描器抓取流量', { skip: hasDashboard ? false : '看板页面未入库' }, async (t) => {
+  const { base } = await startCollector(t);
+  const gz = await request(base, '/admin', { headers: { 'accept-encoding': 'gzip' } });
+  assert.equal(gz.status, 200); assert.equal(gz.headers['content-encoding'], 'gzip');
+  assert.equal(gz.headers['x-robots-tag'], 'noindex, nofollow');
+  assert.ok(zlib.gunzipSync(gz.raw).toString('utf8').includes('WorkBabby 使用统计'), 'gzip 内容可解压回看板页面');
+  const plain = await request(base, '/admin');
+  assert.equal(plain.headers['content-encoding'], undefined); assert.equal(plain.headers['x-robots-tag'], 'noindex, nofollow');
+  assert.ok(plain.text.includes('WorkBabby 使用统计'), '未带压缩头时返回原始页面');
+});
+
 test('看板标签覆盖全部功能 不再展示页签点击 子路径末尾斜杠已处理', { skip: hasDashboard ? false : '看板页面未入库' }, () => {
   const html = fs.readFileSync(DASHBOARD_PATH, 'utf8');
   const collector = require('../../collector/server.js');
@@ -344,4 +387,13 @@ test('看板标签覆盖全部功能 不再展示页签点击 子路径末尾斜
   assert.equal(/var TAB_NAMES/.test(html), false, '页签标签已移除');
   assert.equal(html.includes('页签点击'), false, '看板不再展示页签点击');
   assert.ok(html.includes("replace(/\\/+$/, '')"), '子路径部署必须去掉末尾斜杠再拼接接口');
+});
+
+test('统计接口支持全年 365 天查询 超出上限按 366 截断', async (t) => {
+  const { base } = await startCollector(t);
+  await ingest(base, payload(UUID_A, 'workbuddy-cn', { '2026-12-27': { active: 1, features: { token_stats: 1 } } }));
+  const year = await stats(base, '?days=365');
+  assert.equal(year.range.days, 365, '返回区间覆盖 365 天'); assert.equal(year.daily.length, 365, 'daily 数组恰好 365 项');
+  const capped = await stats(base, '?days=9999'); assert.equal(capped.range.days, 366, '超大 days 参数按上限 366 截断');
+  assert.equal(capped.daily.length, 366);
 });

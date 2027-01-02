@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * WorkDaddy Windows watchdog.
+ * WorkBabby Windows watchdog.
  *
  * The loopback lock belongs to the OS and disappears automatically when this
  * process exits. watchdog.pid is only a hint for the native install helper;

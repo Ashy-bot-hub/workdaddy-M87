@@ -16,7 +16,7 @@ function tempRoot(t, prefix, seed) {
 
 function fixture(t) {
   let lineageId = '';
-  const root = tempRoot(t, 'workdaddy-meta-write-', (dir) => {
+  const root = tempRoot(t, 'workbabby-meta-write-', (dir) => {
     lib.ensureDirs(dir);
     lineageId = lib.ensureAutoCopySession(dir, 'uid-a', 'session-1', { enabled: true });
   });
@@ -71,7 +71,7 @@ test('同一条会话不产生重复成员，lineage 不存在时仍写映射', 
   assert.deepEqual([result.memberAdded, lib.getAutoCopyMapping(root, 'missing-lineage', 'uid-b').targetId], [false, 'copy-4']);
 });
 test('meta.json 损坏时抛 EINVALIDMETA 且不覆盖原文件', (t) => {
-  const root = tempRoot(t, 'workdaddy-meta-corrupt-');
+  const root = tempRoot(t, 'workbabby-meta-corrupt-');
   const metaPath = path.join(root, 'meta.json');
   fs.writeFileSync(metaPath, '{"accounts":');
   assert.throws(() => lib.setAutoCopySessionMemberAndMapping(root, 'lineage-1', 'uid-b', 'copy-x', { targetId: 'copy-x', status: 'copied' }), (error) => error.code === 'EINVALIDMETA' && error.path === metaPath);
@@ -85,7 +85,7 @@ function autoCopyFixture(t, members, duplicates) {
     sessionIndex: { 'uid-a': { 'sess-1': 'lineage-dup', 'sess-2': 'lineage-dup' } },
     workspaces: {}, copies: {}, duplicates,
   };
-  const root = tempRoot(t, 'workdaddy-meta-normalize-');
+  const root = tempRoot(t, 'workbabby-meta-normalize-');
   fs.writeFileSync(path.join(root, 'meta.json'), JSON.stringify({ accounts: {}, autoCopy }, null, 2));
   return root;
 }

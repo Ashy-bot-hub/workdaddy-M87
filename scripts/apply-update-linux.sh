@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# WorkDaddy Linux 自动更新辅助脚本。
+# WorkBabby Linux 自动更新辅助脚本。
 # 这个脚本必须是独立进程：daemon 启动它后会退出，由它负责用系统授权安装已
 # 校验的 .deb、停旧服务，再启动新版 daemon；授权取消时旧 daemon 保持运行。
 #
@@ -43,7 +43,7 @@ root_install() {
   [ -n "$expect" ] || { echo "缺少 SHA-256 校验值，拒绝安装" >&2; exit 12; }
   # stage 故意不用 local：EXIT trap 在 shell 退出时执行，那时函数作用域已销毁，
   # local 变量为空会让清理变成 rm -rf ""，暂存目录残留在 /var/tmp。
-  stage="$(mktemp -d /var/tmp/workdaddy-update.XXXXXX)" || exit 13
+  stage="$(mktemp -d /var/tmp/workbabby-update.XXXXXX)" || exit 13
   trap 'rm -rf "$stage"' EXIT HUP INT TERM
   chmod 700 "$stage"
   cp -- "$deb" "$stage/package.deb" || exit 14
@@ -59,7 +59,9 @@ root_install() {
   # 优先 apt-get 安装本地 deb 以自动补齐依赖（如原生壳的 GTK/WebKit 运行库）；
   # apt 不可用或失败时回退 dpkg 直接覆盖，缺推荐库时原生壳会自行回退浏览器窗口。
   if [ -n "$apt_bin" ] && [ -x "$apt_bin" ]; then
-    if DEBIAN_FRONTEND=noninteractive "$apt_bin" install -y "$stage/package.deb"; then
+    # --reinstall 必须保留：回滚只恢复文件不回滚 dpkg 数据库，重试同一版本时
+    # 普通 install 会认为同版本已安装直接返回 0，不会覆盖旧文件。
+    if DEBIAN_FRONTEND=noninteractive "$apt_bin" install -y --reinstall "$stage/package.deb"; then
       return 0
     fi
     echo "apt-get 安装未成功，回退 dpkg 直接安装" >&2
@@ -103,7 +105,7 @@ root_restore() {
 
 DEB="${1:?缺少 deb 路径}"
 PROFILE="${2:-workbuddy-cn}"
-DATA_DIR="${3:-$HOME/.config/WorkDaddy}"
+DATA_DIR="${3:-$HOME/.config/WorkBabby}"
 UI_PORT="${4:-47832}"
 LOG="${5:-$DATA_DIR/update/apply.log}"
 ATTEMPT_ID="${6:-unknown}"
@@ -137,7 +139,11 @@ sha256_of_file() {
 
 # 提权前的快速复核：尽早发现下载包被替换，减少无谓的授权弹窗。
 verify_deb_digest() {
-  [ -n "$EXPECTED_SHA256" ] || return 0
+  # 没有期望摘要无法证明安装包完整，按 fail closed 拒绝继续安装。
+  if [ -z "$EXPECTED_SHA256" ]; then
+    log "缺少安装包 SHA-256 校验值，已停止安装"
+    return 1
+  fi
   local actual
   actual="$(sha256_of_file "$DEB" || true)"
   if [ -z "$actual" ]; then
@@ -180,6 +186,41 @@ stop_daemon() {
   log "旧 daemon 10 秒内未退出，发送 KILL"
   kill -KILL "$pid" 2>/dev/null || true
   sleep 1
+}
+
+# 停止旧面板窗口：旧原生壳/浏览器应用窗口仍连着旧页面，不结束会在更新后留下
+# 双托盘/旧窗口并占用单实例锁，导致新窗口起不来。
+stop_panel_windows() {
+  local pids pid shell_marker="$SCRIPTS_DIR/workbabby-shell" app_marker="--app=http://127.0.0.1:${UI_PORT}/panel?window=1"
+  pids="$(ps -eo pid=,args= 2>/dev/null | awk -v self="$$" -v shell="$shell_marker" -v app="$app_marker" '
+    $1 != self && ((index($0, shell) > 0 && index($0, "--profile ") > 0) ||
+      (index($0, app) > 0 && index($0, "wdd-panel-window") > 0)) { print $1 }' | tr '\n' ' ')"
+  [ -n "$pids" ] || return 0
+  log "停止旧面板窗口 pid=$pids"
+  for pid in $pids; do kill -TERM "$pid" 2>/dev/null || true; done
+  for _ in $(seq 1 10); do
+    local alive=""
+    for pid in $pids; do kill -0 "$pid" 2>/dev/null && alive="$alive $pid"; done
+    [ -z "$alive" ] && return 0
+    sleep 0.3
+  done
+  for pid in $pids; do kill -KILL "$pid" 2>/dev/null || true; done
+}
+
+open_panel_window() {
+  local window_js="$SCRIPTS_DIR/standalone-window.js"
+  [ -f "$window_js" ] || return 0
+  [ -n "$NODE" ] && [ -x "$NODE" ] || return 0
+  log "重新打开面板窗口"
+  setsid nohup env \
+    WBSWITCH_PROFILE="$PROFILE" \
+    WBSWITCH_DATA_DIR="$DATA_DIR" \
+    WBSWITCH_PORT="$UI_PORT" \
+    NO_PROXY=localhost,127.0.0.1,::1 \
+    no_proxy=localhost,127.0.0.1,::1 \
+    "$NODE" "$window_js" --port "$UI_PORT" --data-dir "$DATA_DIR" --profile "$PROFILE" \
+    >> "$DATA_DIR/daemon.log" 2>&1 < /dev/null &
+  disown 2>/dev/null || true
 }
 
 # 安装权限：桌面会话优先用 pkexec（PolicyKit 图形授权），无交互环境再试
@@ -273,6 +314,7 @@ if [ "$INSTALL_RC" != "0" ]; then
 fi
 
 # 安装已成功，旧 daemon 仍在用旧文件运行；现在才停止它并切换到新版本。
+stop_panel_windows
 stop_daemon
 
 DEB_VERSION="$(dpkg-deb --field "$DEB" Version 2>/dev/null || true)"
@@ -290,7 +332,7 @@ mkdir -p "$DATA_DIR/accounts"
 
 start_daemon() {
   STARTED_BY_SYSTEMD=0
-  UNIT="workdaddy-${PROFILE}.service"
+  UNIT="workbabby-${PROFILE}.service"
   # 如果用户装过 systemd 用户服务，必须交给 systemd 重启；直接 setsid 会和
   # 已启用的 unit 抢同一个 UI 端口。
   if command -v systemctl >/dev/null 2>&1 &&
@@ -339,6 +381,7 @@ wait_daemon_version() {
 
 start_daemon
 if wait_daemon_version "${DEB_VERSION:-}" "新版 daemon" 45; then
+  open_panel_window
   log "done attempt=$ATTEMPT_ID version=$DEB_VERSION"
   exit 0
 fi
@@ -349,6 +392,7 @@ if restore_previous_install; then
   stop_daemon
   start_daemon
   if wait_daemon_version "$PREVIOUS_VERSION" "旧版 daemon" 45; then
+    open_panel_window
     log "已回滚到版本 $PREVIOUS_VERSION 并恢复运行"
     exit 25
   fi

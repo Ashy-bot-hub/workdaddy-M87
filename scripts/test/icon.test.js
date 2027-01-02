@@ -104,16 +104,16 @@ test('isWindowsInstall 只认带运行时且有启动器或 profile-id 的安装
   const dataDir = path.join(dir, 'data');
   const gitScripts = make('repo', ['profile-id.txt', 'runtime/node/node.exe']);
   makeFile(path.join(dir, 'repo', '.git', 'HEAD'), 'ref: refs/heads/main\n');
-  makeFile(path.join(dir, 'repo', 'WorkDaddyLauncher.exe'), 'MZ');
+  makeFile(path.join(dir, 'repo', 'WorkBabbyLauncher.exe'), 'MZ');
   const gitIcon = createAvatarIcon({ dataDir, scriptsDir: gitScripts });
   assert.equal(gitIcon.isWindowsInstall(), false);
   const noRuntime = path.join(dir, 'no-runtime', 'scripts');
-  makeFile(path.join(noRuntime, 'profile-id.txt'), 'workdaddy\n');
-  makeFile(path.join(dir, 'no-runtime', 'WorkDaddyLauncher.exe'), 'MZ');
+  makeFile(path.join(noRuntime, 'profile-id.txt'), 'workbabby\n');
+  makeFile(path.join(dir, 'no-runtime', 'WorkBabbyLauncher.exe'), 'MZ');
   assert.equal(createAvatarIcon({ dataDir, scriptsDir: noRuntime }).isWindowsInstall(), false);
   assert.equal(gitIcon.isWindowsInstall(path.join(dir, 'elsewhere')), false);
   const portableScripts = make('portable', ['runtime/node/node.exe']);
-  makeFile(path.join(dir, 'portable', 'WorkDaddyLauncher.exe'), 'MZ');
+  makeFile(path.join(dir, 'portable', 'WorkBabbyLauncher.exe'), 'MZ');
   const portable = createAvatarIcon({ dataDir, scriptsDir: portableScripts });
   assert.equal(portable.isWindowsInstall(), true);
   assert.equal(portable.winInstallDir(), path.join(dir, 'portable'));
@@ -136,7 +136,7 @@ test('启动器原件备份按安装目录区分且路径稳定', (t) => {
 });
 
 test('安装器把产品图标装成固定文件名 升级后标题栏与快捷方式仍能读到', () => {
-  const iss = fs.readFileSync(path.join(ROOT, 'scripts', 'win', 'workdaddy.iss'), 'utf8');
+  const iss = fs.readFileSync(path.join(ROOT, 'scripts', 'win', 'workbabby.iss'), 'utf8');
   assert.ok(iss.includes('Source: "{#StageRoot}\\scripts\\*"; DestDir: "{app}\\scripts"; Excludes: "runtime\\node\\*"'), '包内 scripts 图标必须原样安装为 <fileBase>.ico');
   assert.ok(!iss.includes('{#PackageName}-{#AppVersion}.ico'), '不能再把图标改名成带版本号的文件，否则 daemon 固定路径取不到图标');
   assert.ok(iss.includes('IconFilename: "{app}\\scripts\\{#IconFile}"'), '快捷方式图标必须指向固定文件名');
@@ -167,28 +167,28 @@ test('resolveIcon 自定义图标优先 旧安装目录根与历史文件兜底 
   const icon = createAvatarIcon({ dataDir, scriptsDir: scripts, platform: 'win32' });
 
   // 旧版安装器留下的版本化图标文件（scripts/<包名>-<版本>.ico）也能识别
-  makeFile(path.join(scripts, 'workdaddy-5.2.0.24.ico'), legacy);
+  makeFile(path.join(scripts, 'workbabby-5.2.0.24.ico'), legacy);
   assert.deepEqual(icon.resolveIcon().buffer, legacy);
-  fs.rmSync(path.join(scripts, 'workdaddy-5.2.0.24.ico'));
+  fs.rmSync(path.join(scripts, 'workbabby-5.2.0.24.ico'));
   // 只有旧安装目录根有 ico 时也能找到
-  makeFile(path.join(install, 'WorkDaddy.ico'), legacy);
+  makeFile(path.join(install, 'WorkBabby.ico'), legacy);
   assert.deepEqual(icon.resolveIcon().buffer, legacy);
   // scripts 下 ico 损坏时跳过坏文件改用可用的旧文件
-  makeFile(path.join(scripts, 'WorkDaddy.ico'), Buffer.from('broken-ico'));
+  makeFile(path.join(scripts, 'WorkBabby.ico'), Buffer.from('broken-ico'));
   assert.deepEqual(icon.resolveIcon().buffer, legacy);
   // 数据目录自定义图标优先级最高
-  makeFile(path.join(dataDir, 'avatar-icon', 'WorkDaddy.ico'), custom);
+  makeFile(path.join(dataDir, 'avatar-icon', 'WorkBabby.ico'), custom);
   const picked = icon.resolveIcon();
   assert.deepEqual(picked.buffer, custom);
   assert.equal(picked.contentType, 'image/x-icon');
   // 自定义图标损坏则回落到可用官方图标
-  makeFile(path.join(dataDir, 'avatar-icon', 'WorkDaddy.ico'), Buffer.from('broken-custom'));
+  makeFile(path.join(dataDir, 'avatar-icon', 'WorkBabby.ico'), Buffer.from('broken-custom'));
   assert.deepEqual(icon.resolveIcon().buffer, legacy);
-  makeFile(path.join(install, 'WorkDaddy.ico'), factory);
+  makeFile(path.join(install, 'WorkBabby.ico'), factory);
   // 所有 ico 都不可用时退回包内品牌 SVG
-  makeFile(path.join(scripts, 'WorkDaddy.ico'), Buffer.from('broken-ico'));
-  makeFile(path.join(install, 'WorkDaddy.ico'), Buffer.from('broken-root'));
-  makeFile(path.join(scripts, 'assets', 'workdaddy-app-icon-source.svg'), '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+  makeFile(path.join(scripts, 'WorkBabby.ico'), Buffer.from('broken-ico'));
+  makeFile(path.join(install, 'WorkBabby.ico'), Buffer.from('broken-root'));
+  makeFile(path.join(scripts, 'assets', 'workbabby-app-icon-source.svg'), '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
   const svg = icon.resolveIcon();
   assert.equal(svg.contentType, 'image/svg+xml');
   assert.ok(svg.kind === 'svg');
@@ -203,28 +203,28 @@ test('整包更新覆盖 scripts 图标后启动时立刻从数据目录写回�
   const scripts = path.join(install, 'scripts');
   const dataDir = path.join(dir, 'data');
   makeFile(path.join(scripts, 'runtime', 'node', 'node.exe'), 'MZ');
-  makeFile(path.join(scripts, 'profile-id.txt'), 'workdaddy\n');
+  makeFile(path.join(scripts, 'profile-id.txt'), 'workbabby\n');
   const factory = buildIco([{ size: 16, png: png(16, 1) }]);
   const custom = buildIco([{ size: 16, png: png(16, 9) }]);
-  makeFile(path.join(scripts, 'WorkDaddy.ico'), factory);
-  makeFile(path.join(dataDir, 'avatar-icon', 'WorkDaddy.ico'), custom);
+  makeFile(path.join(scripts, 'WorkBabby.ico'), factory);
+  makeFile(path.join(dataDir, 'avatar-icon', 'WorkBabby.ico'), custom);
   makeFile(path.join(dataDir, 'avatar-icon', 'config.json'), '{"expr":"smile"}');
   const icon = createAvatarIcon({ dataDir, scriptsDir: scripts, platform: 'win32' });
 
   const first = icon.ensureCustomIconInstalled();
   assert.equal(first.ok, true);
   assert.equal(first.changed, true);
-  assert.deepEqual(fs.readFileSync(path.join(scripts, 'WorkDaddy.ico')), custom);
+  assert.deepEqual(fs.readFileSync(path.join(scripts, 'WorkBabby.ico')), custom);
   // 原始备份保留更新后的官方图标用于重置恢复
   assert.deepEqual(fs.readFileSync(path.join(dataDir, 'avatar-icon', 'original.ico')), factory);
   const second = icon.ensureCustomIconInstalled();
   assert.equal(second.changed, false);
   // 自定义图标本身损坏时不能覆盖官方图标
-  makeFile(path.join(dataDir, 'avatar-icon', 'WorkDaddy.ico'), Buffer.from('broken'));
-  makeFile(path.join(scripts, 'WorkDaddy.ico'), factory);
+  makeFile(path.join(dataDir, 'avatar-icon', 'WorkBabby.ico'), Buffer.from('broken'));
+  makeFile(path.join(scripts, 'WorkBabby.ico'), factory);
   const bad = icon.ensureCustomIconInstalled();
   assert.equal(bad.changed, false);
-  assert.deepEqual(fs.readFileSync(path.join(scripts, 'WorkDaddy.ico')), factory);
+  assert.deepEqual(fs.readFileSync(path.join(scripts, 'WorkBabby.ico')), factory);
 });
 
 test('整包更新替换启动器后以新版官方 exe 刷新备份 不用旧版覆盖新版', (t) => {
@@ -233,8 +233,8 @@ test('整包更新替换启动器后以新版官方 exe 刷新备份 不用旧�
   const scripts = path.join(install, 'scripts');
   const dataDir = path.join(dir, 'data');
   makeFile(path.join(scripts, 'runtime', 'node', 'node.exe'), 'MZ');
-  makeFile(path.join(scripts, 'profile-id.txt'), 'workdaddy\n');
-  const exePath = path.join(install, 'WorkDaddyLauncher.exe');
+  makeFile(path.join(scripts, 'profile-id.txt'), 'workbabby\n');
+  const exePath = path.join(install, 'WorkBabbyLauncher.exe');
   const factoryV1 = buildIco([{ size: 16, png: png(16, 1) }]);
   const factoryV2 = buildIco([{ size: 16, png: png(16, 2) }]);
   const custom = buildIco([{ size: 16, png: png(16, 3) }]);
@@ -242,8 +242,8 @@ test('整包更新替换启动器后以新版官方 exe 刷新备份 不用旧�
   const launcherV1Patched = Buffer.from('launcher-v1-with-custom-icon');
   const launcherV2 = Buffer.from('launcher-official-v2');
   makeFile(exePath, launcherV1);
-  makeFile(path.join(scripts, 'WorkDaddy.ico'), factoryV1);
-  makeFile(path.join(dataDir, 'avatar-icon', 'WorkDaddy.ico'), custom);
+  makeFile(path.join(scripts, 'WorkBabby.ico'), factoryV1);
+  makeFile(path.join(dataDir, 'avatar-icon', 'WorkBabby.ico'), custom);
   const icon = createAvatarIcon({ dataDir, scriptsDir: scripts, platform: 'win32' });
   const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
@@ -253,7 +253,7 @@ test('整包更新替换启动器后以新版官方 exe 刷新备份 不用旧�
   assert.deepEqual(fs.readFileSync(icon.launcherBackupPath()), launcherV1);
 
   // 模拟本功能已打过补丁：scripts 图标为自定义，exe 为补丁版，状态记录补丁哈希
-  makeFile(path.join(scripts, 'WorkDaddy.ico'), custom);
+  makeFile(path.join(scripts, 'WorkBabby.ico'), custom);
   makeFile(exePath, launcherV1Patched);
   makeFile(icon.launcherStatePath(), JSON.stringify({ backupSha256: sha(launcherV1), patchedSha256: sha(launcherV1Patched) }));
   const patched = icon.prepareLauncherBase(exePath);
@@ -263,7 +263,7 @@ test('整包更新替换启动器后以新版官方 exe 刷新备份 不用旧�
 
   // 模拟整包更新：替换成新版官方 exe 与新版官方 ico，旧备份必须刷新为新版 exe
   makeFile(exePath, launcherV2);
-  makeFile(path.join(scripts, 'WorkDaddy.ico'), factoryV2);
+  makeFile(path.join(scripts, 'WorkBabby.ico'), factoryV2);
   const updated = icon.prepareLauncherBase(exePath);
   assert.equal(updated.currentIsPatched, false);
   assert.equal(updated.refreshed, true);
@@ -273,14 +273,14 @@ test('整包更新替换启动器后以新版官方 exe 刷新备份 不用旧�
 
   // 旧版遗留数据没有状态文件：scripts ico 仍是自定义 → 保留旧备份
   fs.rmSync(icon.launcherStatePath(), { force: true });
-  makeFile(path.join(scripts, 'WorkDaddy.ico'), custom);
+  makeFile(path.join(scripts, 'WorkBabby.ico'), custom);
   makeFile(exePath, launcherV1Patched);
   const legacyKeep = icon.prepareLauncherBase(exePath);
   assert.equal(legacyKeep.base, icon.launcherBackupPath());
   assert.deepEqual(fs.readFileSync(icon.launcherBackupPath()), launcherV2, '旧备份保持不变');
 
   // 旧版遗留数据没有状态文件：更新后 scripts ico 已回官方 → 刷新备份为新 exe
-  makeFile(path.join(scripts, 'WorkDaddy.ico'), factoryV2);
+  makeFile(path.join(scripts, 'WorkBabby.ico'), factoryV2);
   makeFile(exePath, launcherV2);
   const legacyUpdate = icon.prepareLauncherBase(exePath);
   assert.equal(legacyUpdate.base, icon.launcherBackupPath());
@@ -292,19 +292,19 @@ test('开发目录形态下应用图标不写 scripts 内的 ico，提示指向�
   const rootDir = path.join(dir, 'repo');
   const scripts = path.join(rootDir, 'scripts');
   makeFile(path.join(rootDir, '.git', 'HEAD'), 'ref: refs/heads/main\n');
-  makeFile(path.join(scripts, 'profile-id.txt'), 'workdaddy\n');
-  makeFile(path.join(rootDir, 'WorkDaddyLauncher.exe'), 'MZ');
+  makeFile(path.join(scripts, 'profile-id.txt'), 'workbabby\n');
+  makeFile(path.join(rootDir, 'WorkBabbyLauncher.exe'), 'MZ');
   const factoryIco = Buffer.from('factory-ico');
-  makeFile(path.join(scripts, 'WorkDaddy.ico'), factoryIco);
+  makeFile(path.join(scripts, 'WorkBabby.ico'), factoryIco);
 
   const dataDir = path.join(dir, 'data');
   const icon = createAvatarIcon({ dataDir, scriptsDir: scripts, platform: 'win32' });
   icon.save({ pngs: [{ size: 256, png: png(256, 1) }], config: { expr: 'smile' } });
-  assert.ok(fs.existsSync(path.join(dataDir, 'avatar-icon', 'WorkDaddy.ico')));
+  assert.ok(fs.existsSync(path.join(dataDir, 'avatar-icon', 'WorkBabby.ico')));
 
   const result = await icon.apply({ cdpPort: 0 });
   assert.equal(result.platforms.windows, false);
-  assert.deepEqual(fs.readFileSync(path.join(scripts, 'WorkDaddy.ico')), factoryIco);
+  assert.deepEqual(fs.readFileSync(path.join(scripts, 'WorkBabby.ico')), factoryIco);
   assert.ok(result.notes.includes('当前目录不替换程序图标，便携包里点生成才会生效'));
   for (const note of result.notes) {
     assert.doesNotMatch(note, /源码树|开发树|\.git|runtime|[（(]|\*|[“”‘’「」『』]|[\u4e00-\u9fff][：:][\u4e00-\u9fff]/);

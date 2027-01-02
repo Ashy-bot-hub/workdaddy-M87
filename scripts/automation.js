@@ -9,9 +9,9 @@ const { normalizeAutomationModelId } = require('./automation-model.js');
 const { stageForOperation, tagFailureStage } = require('./automation-failure.js');
 const { PROFILES } = require('./profiles.js');
 
-// 产品显示名的唯一来源是 profiles.js 的 PROFILES[id].appName（WorkDaddy / WorkDaddy AI /
-// CodeDaddy CN / CodeDaddy）。协议标题、Agent 桥接说明与错误提示一律经这里解析，四个
-// 同源产品里 CodeDaddy 用户才不会看到 WorkDaddy。解析优先级：显式 profileId →
+// 产品显示名的唯一来源是 profiles.js 的 PROFILES[id].appName（WorkBabby / WorkBabby AI /
+// CodeBabby / CodeBabby AI）。协议标题、Agent 桥接说明与错误提示一律经这里解析，四个
+// 同源产品里 CodeBabby 用户才不会看到 WorkBabby。解析优先级：显式 profileId →
 // WBSWITCH_PROFILE → workbuddy-cn（未知 profile 回退到缺省产品）。
 function currentAppName(profileId) {
   const id = String(profileId || process.env.WBSWITCH_PROFILE || '').trim();
@@ -43,7 +43,7 @@ function profileCapabilities(profileId) {
   return (profile && profile.capabilities) || {};
 }
 
-// 自动化能力清单跟随产品能力矩阵：国际版没有签到与成长服务，
+// 自动化能力清单跟随产品能力矩阵：国际版没有成长服务（签到已开放），
 // 不能把无法执行的 op 或状态字段写进协议、能力接口与任务校验。
 function supportsAutomationCapability(id, profileId) {
   if (id === 'account.checkin') return profileCapabilities(profileId).checkin !== false;
@@ -140,7 +140,7 @@ const CAPABILITIES = [
   { id: 'event.accountSwitched', zh: '账号切换完成触发', en: 'Run after account switch', descriptionZh: '账号切换并完成页面刷新后运行任务', descriptionEn: 'Run after an account switch and the resulting page refresh completes.', example: { trigger: { type: 'accountSwitched' }, steps: [] } },
   { id: 'event.clientLoaded', zh: '客户端加载触发', en: 'Client loaded', descriptionZh: '客户端页面加载完成时触发 可与打开面板和定时组合', descriptionEn: 'Run after the client page loads; combine with panel-open and interval triggers.', example: { trigger: { types: ['clientLoaded', 'panelOpened'] } } },
   { id: 'event.panelOpened', zh: '打开面板触发', en: 'Panel opened', descriptionZh: '用户打开 ' + currentAppName() + ' 面板时触发 自动化恢复面板不会触发', descriptionEn: 'Run when the user opens the panel, excluding automatic panel restoration.', example: { trigger: { type: 'panelOpened' } } },
-  { id: 'event.schedule', zh: '定时触发', en: 'Schedule', descriptionZh: '支持间隔 每天 每周 每月和指定时间一次 使用电脑本地时区 错过不补跑 运行中跳过', descriptionEn: 'Interval, daily, weekly, monthly or once in local computer time. Missed or overlapping runs are skipped.', example: { schedule: { type: 'interval', minutes: 60 } } },
+  { id: 'event.schedule', zh: '定时触发', en: 'Schedule', descriptionZh: '支持间隔 每天 每周 每月和指定时间一次 使用电脑本地时区 运行中跳过 每天 每周 每月任务可设 catchUp:true 开机或唤醒后补跑当天已过槽位一次', descriptionEn: 'Interval, daily, weekly, monthly or once in local computer time. Overlapping runs are skipped. Daily, weekly and monthly tasks can set catchUp:true to run once after boot or wake when today’s slot has passed.', example: { schedule: { type: 'interval', minutes: 60 } } },
   { id: 'logic.sequence', zh: '顺序执行', en: 'Run a sequence', descriptionZh: '按顺序执行嵌套步骤', descriptionEn: 'Run nested steps in order.', example: { op: 'logic.sequence', steps: [] } },
   { id: 'logic.delay', zh: '等待指定时间', en: 'Wait for a duration', descriptionZh: '暂停任务若干秒或毫秒', descriptionEn: 'Pause the task for seconds or milliseconds.', example: { op: 'logic.delay', ms: 3000 } },
   { id: 'logic.if', zh: '条件判断', en: 'Conditional branch', descriptionZh: '根据两个值是否相等 包含或匹配来选择分支', descriptionEn: 'Choose a branch using equality, containment, or regular expressions.', example: { op: 'logic.if', condition: { left: '{{response.status}}', operator: 'equals', right: 200 }, then: [], else: [] } },
@@ -267,7 +267,7 @@ function isSupportedTaskSchema(task) { return !!task && (task.schemaVersion == n
 function normalizeTask(input) {
   const src = input && typeof input === 'object' ? input : {};
   if (!isSupportedTaskSchema(src)) return clone(src);
-  const { manualRunnable, compatible, ...preserved } = clone(src);
+  const { manualRunnable, compatible, scheduleState, ...preserved } = clone(src);
   const id = safeId(src.id) || ('task_' + crypto.randomBytes(5).toString('hex'));
   const steps = Array.isArray(src.steps) ? src.steps.slice(0, MAX_STEPS) : [];
   return {
@@ -283,7 +283,7 @@ function normalizeTask(input) {
     steps,
     onSuccess: Array.isArray(src.onSuccess) ? src.onSuccess.slice(0, 40) : [],
     onFailure: Array.isArray(src.onFailure) ? src.onFailure.slice(0, 40) : [],
-    updatedAt: Number(src.updatedAt) || Date.now(),
+    updatedAt: Number(src.updatedAt) || 0,
   };
 }
 
@@ -317,11 +317,15 @@ function taskMatchesEvent(task, type, detail = {}) {
 }
 
 function validateSchedule(schedule) {
-  if (!schedule || !['manual', 'interval', 'daily', 'weekly', 'monthly', 'once'].includes(schedule.type)) throw new Error('不支持的定时方式');
+  if (!schedule || !['manual', 'interval', 'daily', 'weekly', 'monthly', 'once', 'detect'].includes(schedule.type)) throw new Error('不支持的定时方式');
   if (schedule.type === 'interval' && (!Number.isInteger(schedule.minutes) || schedule.minutes < 1 || schedule.minutes > 10080)) throw new Error('定时间隔必须是 1–10080 分钟的整数');
   if (['daily', 'weekly', 'monthly'].includes(schedule.type) && !/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.time || '')) throw new Error('请选择有效的执行时间');
   if (schedule.type === 'weekly' && (!Array.isArray(schedule.days) || !schedule.days.length || schedule.days.some(d => !Number.isInteger(d) || d < 0 || d > 6))) throw new Error('请至少选择一个星期');
   if (schedule.type === 'monthly' && (!Number.isInteger(schedule.day) || schedule.day < 1 || schedule.day > 31)) throw new Error('每月日期必须是 1–31');
+  if (schedule.catchUp !== undefined) {
+    if (!['daily', 'weekly', 'monthly'].includes(schedule.type)) throw new Error('错过补跑只支持每天 每周 每月任务');
+    if (typeof schedule.catchUp !== 'boolean') throw new Error('补跑设置必须是布尔值');
+  }
   if (schedule.type === 'once') {
     const value = String(schedule.at || '');
     const date = new Date(value);
@@ -335,8 +339,45 @@ function localScheduleSlot(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+// 当天墙钟槽位：仅 daily/weekly/monthly；当天不匹配、非法时间或夏令时不存在的时间返回 null。
+function wallSlotForDay(schedule, now) {
+  if (!schedule || !['daily', 'weekly', 'monthly'].includes(schedule.type)) return null;
+  const time = String(schedule.time || '');
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return null;
+  const base = new Date(now);
+  const year = base.getFullYear(), month = base.getMonth(), date = base.getDate();
+  if (schedule.type === 'weekly' && !(Array.isArray(schedule.days) && schedule.days.includes(new Date(year, month, date).getDay()))) return null;
+  if (schedule.type === 'monthly' && schedule.day !== date) return null;
+  const [hour, minute] = time.split(':').map(Number);
+  const at = new Date(year, month, date, hour, minute, 0, 0);
+  const slot = localScheduleSlot(new Date(year, month, date)).slice(0, 10) + 'T' + time;
+  if (localScheduleSlot(at) !== slot) return null;
+  return { slot, at: at.getTime(), time };
+}
+function catchUpEnabled(schedule, task) {
+  if (!schedule || !['daily', 'weekly', 'monthly'].includes(schedule.type)) return false;
+  if (schedule.catchUp !== true) return false;
+  if (task && task['x-workbabby-no-catchup'] === true) return false;
+  if (schedule['x-workbabby-no-catchup'] === true) return false;
+  return true;
+}
+function missedWallClockState(task, now, marks) {
+  const schedule = task && task.schedule;
+  if (!task || !schedule || !['daily', 'weekly', 'monthly'].includes(schedule.type)) return null;
+  const ws = wallSlotForDay(schedule, now);
+  if (!ws) return null;
+  const nowSlot = localScheduleSlot(new Date(now));
+  if (nowSlot <= ws.slot) return null;
+  const marked = marks && typeof marks[task.id] === 'string' ? marks[task.id] : '';
+  if (marked && marked >= ws.slot) return null;
+  const updatedAt = Number(task.updatedAt) || 0;
+  if (updatedAt >= ws.at) return null;
+  const catchUp = catchUpEnabled(schedule, task);
+  return { state: catchUp ? 'pending' : 'missed', slot: ws.slot, at: ws.at, time: ws.time, catchUp };
+}
+
 // 下一次墙钟触发的本地时间戳（daily/weekly/monthly/once）。
-// 与 tick 使用同一套 localScheduleSlot 语义：只匹配分钟，错过的槽位不补跑。
+// 与 tick 使用同一套 localScheduleSlot 语义：过槽位后由 tick 的 catchUp 分支按需补跑。
 function nextWallClockDue(task, now, marks) {
   const schedule = task.schedule;
   const marked = marks[task.id] ? String(marks[task.id]) : '';
@@ -368,19 +409,64 @@ function nextWallClockDue(task, now, marks) {
   return Infinity;
 }
 
-function createScheduleTicker(dataDir) {
+// 检测触发的调度：任务把每个账号的下次检测时间写进自动化状态 detectNextAt，调度器在最早到期时唤醒；
+// 还没写过（新账号/刚升级）视为立即到期。同一任务两次检测启动至少间隔 10 秒，避免任务未写状态时忙等。
+const DETECT_MIN_REPEAT_MS = 10000;
+
+function createScheduleTicker(dataDir, options = {}) {
   const due = new Map();
+  const detectDispatchedAt = new Map();
+  const detectDue = typeof options.detectDue === 'function' ? options.detectDue : () => Infinity;
+  const canStartCatchUp = typeof options.canStartCatchUp === 'function' ? options.canStartCatchUp : () => true;
+  const catchUpRetryMs = Math.max(100, Number(options.catchUpRetryMs) || 1000);
+  const catchUpWriteRetryMs = Math.max(1000, Number(options.catchUpWriteRetryMs) || 60 * 1000);
   const stateFile = dataDir && path.join(dataDir, 'automation-schedule-state.json');
+  const reportStateError = (error) => { try { if (typeof options.onStateError === 'function') options.onStateError(error); } catch (_) {} };
   let marks = {};
-  try { if (stateFile) marks = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch (_) {}
+  try { if (stateFile) marks = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch (error) {
+    if (error && error.code !== 'ENOENT') reportStateError(error);
+  }
   if (!marks || typeof marks !== 'object' || Array.isArray(marks)) marks = {};
+  const cleanMarks = {};
+  for (const [key, value] of Object.entries(marks)) if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) cleanMarks[key] = value;
+  marks = cleanMarks;
+  const markOf = (id) => typeof marks[id] === 'string' ? marks[id] : '';
+  const persistMark = (id, slot) => {
+    const previous = Object.prototype.hasOwnProperty.call(marks, id) ? marks[id] : undefined;
+    marks[id] = slot;
+    if (!stateFile) return true;
+    try { atomicWriteText(stateFile, JSON.stringify(marks) + '\n'); return true; }
+    catch (error) {
+      if (previous === undefined) delete marks[id]; else marks[id] = previous;
+      reportStateError(error);
+      return false;
+    }
+  };
+  const activeCatchUps = new Set();
+  const catchUpBlockedUntil = new Map();
+  const detectReadyAt = (task, now) => {
+    const at = Number(detectDue(task, now));
+    const last = detectDispatchedAt.get(task.id) || 0;
+    return Math.max(Number.isFinite(at) ? at : Infinity, last + DETECT_MIN_REPEAT_MS);
+  };
   const tick = (tasks, start, isRunning, now = Date.now()) => {
     const ids = new Set();
+    const catchUps = [];
+    for (const id of [...activeCatchUps]) if (!isRunning(id)) activeCatchUps.delete(id);
+    for (const [id, until] of [...catchUpBlockedUntil]) if (until <= now) catchUpBlockedUntil.delete(id);
     for (const task of tasks) {
       const schedule = task.schedule;
       if (!isTaskCompatible(task) || !task.enabled || !schedule || schedule.type === 'manual') continue;
       try { validateSchedule(schedule); } catch (_) { continue; }
       ids.add(task.id);
+      if (schedule.type === 'detect') {
+        due.delete(task.id);
+        if (now < detectReadyAt(task, now)) continue;
+        if (isRunning(task.id)) continue;
+        detectDispatchedAt.set(task.id, now);
+        start(task, { type: 'schedule', source: 'detect' });
+        continue;
+      }
       if (schedule.type === 'interval') {
         const interval = schedule.minutes * 60000;
         let entry = due.get(task.id);
@@ -397,18 +483,44 @@ function createScheduleTicker(dataDir) {
         const matches = schedule.type === 'once' ? slot === schedule.at : time === schedule.time &&
           (schedule.type !== 'weekly' || schedule.days.includes(date.getDay())) &&
           (schedule.type !== 'monthly' || schedule.day === date.getDate());
-        if (!matches || marks[task.id] && marks[task.id] >= slot) continue;
-        // Persist before dispatch: restarts, DST fallback and a busy task must
-        // not repeat the same wall-clock slot. Missed slots are never replayed.
-        marks[task.id] = slot;
-        if (stateFile) {
-          try { atomicWriteText(stateFile, JSON.stringify(marks) + '\n'); }
-          catch (_) { continue; }
+        if (matches) {
+          if (markOf(task.id) && markOf(task.id) >= slot) continue;
+          // Persist before dispatch: restarts, DST fallback and a busy task must
+          // not repeat the same wall-clock slot.
+          if (!persistMark(task.id, slot)) continue;
+        } else {
+          const missed = missedWallClockState(task, now, marks);
+          if (missed && missed.state === 'pending') {
+            if (isRunning(task.id)) { persistMark(task.id, missed.slot); continue; }
+            if ((catchUpBlockedUntil.get(task.id) || 0) > now) continue;
+            catchUps.push({ task, schedule, missed });
+            continue;
+          }
+          continue;
         }
       }
       if (!isRunning(task.id)) start(task, { type: 'schedule', source: schedule.type });
     }
+    if (catchUps.length) {
+      catchUps.sort((a, b) => a.missed.at - b.missed.at || String(a.task.id).localeCompare(String(b.task.id)));
+      const previousRunning = activeCatchUps.size > 0;
+      if (!previousRunning && canStartCatchUp()) {
+        for (const item of catchUps) {
+          if (isRunning(item.task.id)) continue;
+          if (!persistMark(item.task.id, item.missed.slot)) {
+            // 写入失败时退避，避免 nextDueAt 每秒重试把调度器拖进忙等。
+            catchUpBlockedUntil.set(item.task.id, now + catchUpWriteRetryMs);
+            continue;
+          }
+          activeCatchUps.add(item.task.id);
+          start(item.task, { type: 'schedule', source: item.schedule.type, catchUp: true, scheduledSlot: item.missed.slot });
+          break;
+        }
+      }
+    }
     for (const id of due.keys()) if (!ids.has(id)) due.delete(id);
+    for (const id of detectDispatchedAt.keys()) if (!ids.has(id)) detectDispatchedAt.delete(id);
+    for (const id of catchUpBlockedUntil.keys()) if (!ids.has(id)) catchUpBlockedUntil.delete(id);
   };
   // 供事件驱动调度使用：返回所有可执行任务中最早的下一次触发时间（Infinity 表示无）。
   tick.nextDueAt = (tasks, now = Date.now()) => {
@@ -418,7 +530,11 @@ function createScheduleTicker(dataDir) {
       if (!isTaskCompatible(task) || !task.enabled || !schedule || schedule.type === 'manual') continue;
       try { validateSchedule(schedule); } catch (_) { continue; }
       let candidate;
-      if (schedule.type === 'interval') {
+      if (schedule.type === 'detect') {
+        candidate = detectReadyAt(task, now);
+        // tick 已经先执行过派发；仍为过去时间说明本次被运行中跳过，按最小重复间隔唤醒避免 250ms 空转。
+        if (candidate <= now) candidate = now + DETECT_MIN_REPEAT_MS;
+      } else if (schedule.type === 'interval') {
         const interval = schedule.minutes * 60000;
         const entry = due.get(task.id);
         candidate = entry && entry.interval === interval ? entry.next : now + interval;
@@ -427,7 +543,31 @@ function createScheduleTicker(dataDir) {
       }
       if (candidate < next) next = candidate;
     }
+    const states = tick.scheduleStates(tasks, now);
+    const pendingIds = Object.keys(states).filter((id) => states[id] && states[id].state === 'pending');
+    if (pendingIds.length) {
+      let earliest = Infinity;
+      for (const id of pendingIds) {
+        const until = Number(catchUpBlockedUntil.get(id) || 0);
+        if (until > now) { if (until < earliest) earliest = until; }
+        else { earliest = now + catchUpRetryMs; break; }
+      }
+      if (Number.isFinite(earliest)) next = Math.min(next, earliest);
+    }
     return next;
+  };
+  tick.scheduleStates = (tasks, now = Date.now()) => {
+    const states = {};
+    for (const task of tasks) {
+      if (!task || !task.id || !task.enabled) continue;
+      const schedule = task.schedule;
+      if (!schedule || !['daily', 'weekly', 'monthly'].includes(schedule.type)) continue;
+      if (!isTaskCompatible(task)) continue;
+      try { validateSchedule(schedule); } catch (_) { continue; }
+      const state = missedWallClockState(task, now, marks);
+      if (state) states[task.id] = state;
+    }
+    return states;
   };
   return tick;
 }
@@ -508,27 +648,45 @@ function isStandaloneHy3KeepAliveCreate(step) {
     && typeof step.model === 'string' && step.model.trim().toLowerCase() === 'hy3'
     && !Object.hasOwn(step, 'cwd') && !Object.hasOwn(step, 'workspace');
 }
-function findStandaloneHy3SendPair(value, switchLoop = null) {
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) {
-      const step = value[i];
+function analyzeStandaloneHy3Task(task) {
+  if (!task || typeof task !== 'object' || Array.isArray(task)) return null;
+  if (stepTreeHasCloudCreate([task.steps, task.onSuccess, task.onFailure])) return null;
+  const pairs = [];
+  let invalid = false;
+  const walkArray = (array, loop, blocked) => {
+    if (!Array.isArray(array)) return;
+    for (let i = 0; i < array.length; i++) {
+      const step = array[i];
       if (!step || typeof step !== 'object' || Array.isArray(step)) continue;
-      const nextLoop = step.op === 'account.forEach' && (step.switch === true || step.switchAccounts === true) ? step : switchLoop;
-      if (switchLoop && isStandaloneHy3KeepAliveCreate(step)) {
-        const wait = value[i + 1];
-        if (wait && typeof wait === 'object' && !Array.isArray(wait) && wait.op === 'session.wait' && !Object.hasOwn(wait, 'saveAs')) {
-          return { steps: value, index: i, create: step, wait, loop: switchLoop };
+      if (step.op === 'session.create') {
+        const wait = array[i + 1];
+        const createKeysOk = Object.keys(step).every((key) => ['op', 'message', 'model', 'saveAs', 'timeoutMs'].includes(key));
+        const waitKeysOk = wait && typeof wait === 'object' && !Array.isArray(wait) && Object.keys(wait).every((key) => ['op', 'timeoutMs', 'receipt'].includes(key));
+        const validWait = waitKeysOk && wait.op === 'session.wait';
+        if (blocked || !loop || !createKeysOk || !isStandaloneHy3KeepAliveCreate(step) || !validWait) { invalid = true; continue; }
+        pairs.push({ steps: array, index: i, create: step, wait, loop });
+        i++;
+        continue;
+      }
+      if (step.op === 'session.wait') { invalid = true; continue; }
+      // 只接受最外层且开启切换的 account.forEach 作为发送循环；嵌套账号循环会让
+      // 云端发送作用到错误的账号凭据上，一律不迁移。
+      const nestedLoop = step.op === 'account.forEach' ? ((!loop && (step.switch === true || step.switchAccounts === true)) ? step : null) : loop;
+      const nestedBlocked = blocked || step.op === 'logic.retry' || step.op === 'logic.waitUntil';
+      for (const [key, child] of Object.entries(step)) {
+        if (key === 'op' || key === 'locator' || key === 'condition') continue;
+        if (Array.isArray(child)) walkArray(child, nestedLoop, nestedBlocked);
+        else if (child && typeof child === 'object') {
+          for (const nested of Object.values(child)) if (Array.isArray(nested)) walkArray(nested, nestedLoop, nestedBlocked);
         }
       }
-      for (const child of Object.values(step)) {
-        const found = findStandaloneHy3SendPair(child, nextLoop);
-        if (found) return found;
-      }
     }
-  } else if (value && typeof value === 'object') {
-    return findStandaloneHy3SendPair([value], switchLoop);
-  }
-  return null;
+  };
+  walkArray(task.steps, null, false);
+  walkArray(task.onSuccess, null, false);
+  walkArray(task.onFailure, null, false);
+  if (invalid || !pairs.length) return null;
+  return { pairs };
 }
 function stepTreeHasCloudCreate(value) {
   if (Array.isArray(value)) return value.some(stepTreeHasCloudCreate);
@@ -543,20 +701,30 @@ function buildStandaloneCloudCreateStep(create, wait) {
   if (create.saveAs) step.saveAs = create.saveAs;
   return step;
 }
-function applyStandaloneCloudMigration(candidate, pair) {
-  pair.steps.splice(pair.index, 2, buildStandaloneCloudCreateStep(pair.create, pair.wait));
-  delete pair.loop.switchAccounts;
-  pair.loop.switch = false;
+function applyStandaloneCloudMigration(candidate) {
+  const analysis = analyzeStandaloneHy3Task(candidate);
+  if (!analysis) return false;
+  const byArray = new Map();
+  for (const pair of analysis.pairs) {
+    if (!byArray.has(pair.steps)) byArray.set(pair.steps, []);
+    byArray.get(pair.steps).push(pair);
+  }
+  for (const [array, list] of byArray) {
+    list.sort((a, b) => b.index - a.index);
+    for (const pair of list) array.splice(pair.index, 2, buildStandaloneCloudCreateStep(pair.create, pair.wait));
+  }
+  for (const pair of analysis.pairs) {
+    delete pair.loop.switchAccounts;
+    pair.loop.switch = false;
+  }
+  return true;
 }
 /** 判定任务是否严格匹配可升级为云端发送的 hy3 保活签名 已是云端发送或含其它阻断能力时返回 false */
 function isStandaloneHy3KeepAliveTask(task) {
   if (!task || typeof task !== 'object' || Array.isArray(task)) return false;
-  if (stepTreeHasCloudCreate([task.steps, task.onSuccess, task.onFailure])) return false;
-  if (!findStandaloneHy3SendPair(task.steps)) return false;
   const copy = JSON.parse(JSON.stringify(task));
-  const pair = findStandaloneHy3SendPair(copy.steps);
-  if (!pair) return false;
-  applyStandaloneCloudMigration(copy, pair);
+  if (!applyStandaloneCloudMigration(copy)) return false;
+  try { validateTask(copy); } catch (_) { return false; }
   return blockingOpsForStandalone(copy).length === 0;
 }
 /**
@@ -572,7 +740,7 @@ function migrateHy3TasksForStandalone(tasks) {
   for (const task of list) {
     const copy = task && typeof task === 'object' ? JSON.parse(JSON.stringify(task)) : task;
     if (isStandaloneHy3KeepAliveTask(copy)) {
-      applyStandaloneCloudMigration(copy, findStandaloneHy3SendPair(copy.steps));
+      applyStandaloneCloudMigration(copy);
       migrated.push(copy.id);
     }
     output.push(copy);
@@ -594,6 +762,43 @@ function builtinContentHash(task) {
   };
   return crypto.createHash('sha256').update(JSON.stringify(content)).digest('hex');
 }
+function builtinAuxHash(value) {
+  const stable = (item) => {
+    if (Array.isArray(item)) return item.map(stable);
+    if (!item || typeof item !== 'object') return item;
+    const out = {};
+    for (const key of Object.keys(item).sort()) out[key] = stable(item[key]);
+    return out;
+  };
+  return crypto.createHash('sha256').update(JSON.stringify(stable(value == null ? null : value))).digest('hex');
+}
+// 旧版内置模板用过的调度：升级时视为模板调度可以替换为新模板调度，其余保留用户调度。
+const LEGACY_TEMPLATE_SCHEDULES = {
+  'daily-growth-and-buddy': [{ type: 'interval', minutes: 10 }, { type: 'interval', minutes: 60 }, { type: 'detect' }],
+  'daily-account-checkin': [{ type: 'interval', minutes: 60 }, { type: 'detect' }],
+  'daily-growth-streak-claim': [{ type: 'interval', minutes: 60 }, { type: 'detect' }],
+  'daily-growth-buddy-claim': [{ type: 'detect' }],
+  'buddy-fuel-station-close-on-account-switch': [{ type: 'manual' }],
+  'keep-accounts-active-hy3-skip-active-today': [{ type: 'manual' }],
+};
+function isLegacyTemplateSchedule(id, schedule) {
+  const list = LEGACY_TEMPLATE_SCHEDULES[id];
+  if (!list || !schedule || typeof schedule !== 'object') return false;
+  const hash = builtinAuxHash(schedule);
+  return list.some((item) => builtinAuxHash(item) === hash);
+}
+function isManagedBuiltinMarker(marker) {
+  return marker === true || !!(marker && typeof marker === 'object' && marker.managed === true);
+}
+function readBuiltinMarkers(dataDir) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(dataDir, 'automation-builtins.json'), 'utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (_) { return {}; }
+}
+function writeBuiltinMarkers(dataDir, markers) {
+  atomicWriteText(path.join(dataDir, 'automation-builtins.json'), JSON.stringify(markers || {}) + '\n');
+}
 
 // 内置模板分发名单按能力项计算，不按产品 id 硬编码：
 // - 通用模板（关闭首页弹窗）跟随 builtinAutomations
@@ -605,10 +810,21 @@ function builtinAutomationPresetFiles(profile) {
   if (caps.builtinAutomations !== false) files.push('close-buddy-popups.json');
   if (caps.growthDaily === true) files.push('buddy-travel.json');
   if (caps.accounts !== false && caps.checkin === true) files.push('daily-account-checkin.json');
+  if (caps.growthDaily === true) files.push('daily-growth-buddy-claim.json');
   if (caps.growthDaily === true) files.push('daily-growth-streak-claim.json');
+  // 盲盒与抽奖从 5.2.0.26 起默认开启（revision 2），旧托管副本升级时一并打开。
+  if (caps.growthDaily === true) files.push('daily-growth-blind-box.json');
+  if (caps.growthDaily === true) files.push('daily-growth-lottery.json');
   if (caps.accounts !== false && caps.growthDaily === true) files.push('keep-accounts-active-hy3-skip-active-today.json');
   return files;
 }
+
+// 这些内置任务历史版本只以默认关闭分发过，升级到改为默认开启的版本时一次性打开
+// 历史托管副本（此时关闭态就是从未改过的默认态）；此后的开关状态仍由用户控制。
+const DEFAULT_ENABLED_UPGRADE_REVISIONS = {
+  'daily-growth-blind-box': 2,
+  'daily-growth-lottery': 2,
+};
 
 function installBuiltinTask(dataDir, file, profile) {
   const preset = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -637,33 +853,41 @@ function installBuiltinTask(dataDir, file, profile) {
   const knownHistoricalHashes = Array.isArray(task.upgradeFromContentHashes) ? task.upgradeFromContentHashes : [];
   const installedHash = index >= 0 ? builtinContentHash(tasks[index]) : '';
   const writeMarker = (value) => atomicWriteText(markerFile, JSON.stringify({ ...markers, [task.id]: value }) + '\n');
-  const managedMarker = () => ({ managed: true, revision: revision || 1, contentHash: builtinContentHash(task) });
+  const managedMarker = () => ({ managed: true, revision: revision || 1, contentHash: builtinContentHash(task), templateScheduleHash: builtinAuxHash(task.schedule), templateTriggerHash: builtinAuxHash(task.trigger) });
 
   if (index === -1) {
-    if (previous || tasks.length >= MAX_TASKS) return { status: 'skipped', revision };
+    // 入口统一规则（任务本体不存在时如何对待旧标记）：
+    // - 任务数已达上限：仍跳过，内置模板不挤占用户额度。
+    // - 无标记（automation-builtins.json 里没有该 id，previous 为 undefined）：新任务，照旧安装。
+    // - 标记是「程序托管标记」（isManagedBuiltinMarker：旧格式布尔 true 或 {managed:true,...}）：
+    //   这只是程序侧遗留标记（上一版本清场/下架或曾分发过但任务本体已丢失），不是用户的选择，
+    //   允许直接重新安装；下面的 writeMarker 会用新标记覆盖旧标记，等价于自动清旧标记再装。
+    //   这样分发名单变化（例如国内版补发曾被清场的模板）不再依赖调用方预先 reAdmit。
+    // - 其它任何已存在的标记（{managed:false} 删除墓碑/用户解除/用户所有，或 false、null 等脏值）：
+    //   不是程序托管标记，仍跳过，绝不复活用户删除、解除或接管的模板。
+    if (tasks.length >= MAX_TASKS) return { status: 'skipped', revision };
+    if (previous !== undefined && !isManagedBuiltinMarker(previous)) return { status: 'skipped', revision };
+    task.updatedAt = Date.now();
     writeAutomations(dataDir, tasks.concat(task));
     writeMarker(revision ? managedMarker() : true);
     return { status: 'installed', revision: revision || 1 };
   }
 
-  // An existing unmarked ID may be user-owned. Only an exact copy of a known
-  // historical preset (imported from the public task repository or shipped by
-  // an older release) or a preset that explicitly opts into adopting its
-  // legacy public copies (adoptUnmarked) is upgraded; anything else is marked
-  // managed:false so a later automatic replacement can never overwrite it.
+  // An existing unmarked ID is user-owned: never adopt or overwrite it
+  // automatically, even when its ID or content matches a shipped preset.
+  // Mark it managed:false so a later automatic replacement can never touch it.
   if (!previous) {
-    if (task.adoptUnmarked !== true && !knownHistoricalHashes.includes(installedHash)) {
-      writeMarker({ managed: false });
-      return { status: 'skipped', revision };
-    }
+    writeMarker({ managed: false });
+    return { status: 'skipped', revision };
   }
   if (!revision || previous && typeof previous === 'object' && previous.managed === false) return { status: 'skipped', revision };
 
   const previousRevision = previous === true ? 1 : previous ? Number(previous.revision) || 1 : 0;
   if (revision <= previousRevision) return { status: 'skipped', revision };
   const expectedHash = previous && typeof previous === 'object' ? String(previous.contentHash || '') : '';
-  // 旧版本 marker 只是 true，没有内容哈希；这类任务同样是程序安装的，允许升级。
-  const unchanged = !previous || previous === true || (expectedHash ? installedHash === expectedHash : knownHistoricalHashes.includes(installedHash));
+  // 旧版本 marker 只是 true 时没有内容哈希，只有当前内容命中历史模板哈希才允许升级，
+  // 否则按用户改动处理，转为 managed:false 且原任务保持不变。
+  const unchanged = expectedHash ? installedHash === expectedHash : knownHistoricalHashes.includes(installedHash);
   if (!unchanged) {
     writeMarker({ managed: false });
     return { status: 'skipped', revision };
@@ -671,9 +895,26 @@ function installBuiltinTask(dataDir, file, profile) {
 
   // 内置任务在界面里只允许开关，不允许编辑触发与定时；升级必须采用新版
   // 触发与定时，否则用户永远停留在旧版本的触发频次（例如 10 分钟轮询）。
+  // 但如果当前 schedule/trigger 既不是模板值也不是历史模板值，说明是用户自定义的，
+  // 升级只替换步骤内容并保留用户自定义字段与根级字段（如账号范围）。
+  const currentTask = tasks[index];
+  const currentScheduleHash = builtinAuxHash(currentTask.schedule);
+  const templateScheduleHash = builtinAuxHash(task.schedule);
+  const previousScheduleHash = previous && typeof previous === 'object' ? String(previous.templateScheduleHash || '') : '';
+  const scheduleIsTemplate = currentScheduleHash === templateScheduleHash || (previousScheduleHash && currentScheduleHash === previousScheduleHash) || isLegacyTemplateSchedule(task.id, currentTask.schedule);
+  const currentTriggerHash = builtinAuxHash(currentTask.trigger);
+  const templateTriggerHash = builtinAuxHash(task.trigger);
+  const previousTriggerHash = previous && typeof previous === 'object' ? String(previous.templateTriggerHash || '') : '';
+  const triggerIsTemplate = currentTriggerHash === templateTriggerHash || (previousTriggerHash && currentTriggerHash === previousTriggerHash);
+  const defaultEnabledSinceRevision = DEFAULT_ENABLED_UPGRADE_REVISIONS[task.id] || 0;
   const upgraded = {
+    ...currentTask,
     ...task,
-    enabled: tasks[index].enabled !== false,
+    enabled: previousRevision < defaultEnabledSinceRevision && revision >= defaultEnabledSinceRevision
+      ? true
+      : currentTask.enabled !== false,
+    schedule: scheduleIsTemplate || !currentTask.schedule || typeof currentTask.schedule !== 'object' ? task.schedule : currentTask.schedule,
+    trigger: triggerIsTemplate || !currentTask.trigger || typeof currentTask.trigger !== 'object' ? task.trigger : currentTask.trigger,
     updatedAt: Date.now(),
   };
   const next = tasks.slice();
@@ -686,15 +927,70 @@ function installBuiltinTask(dataDir, file, profile) {
 // Retire only presets installed by us. Keep imports with the same id and retain
 // markers so a removed preset cannot be reinstalled during a later migration.
 function removeBuiltinTasks(dataDir, ids) {
-  let markers;
-  try { markers = JSON.parse(fs.readFileSync(path.join(dataDir, 'automation-builtins.json'), 'utf8')); }
-  catch (_) { return; }
+  const markers = readBuiltinMarkers(dataDir);
+  if (!fs.existsSync(path.join(dataDir, 'automation-builtins.json'))) return;
   const tasks = readAutomations(dataDir);
+  const removed = [];
   const remaining = tasks.filter(task => {
     const marker = markers && markers[task.id];
-    return (ids && !ids.includes(task.id)) || !(marker === true || marker && marker.managed === true);
+    const managed = isManagedBuiltinMarker(marker);
+    if ((!ids || ids.includes(task.id)) && managed) { removed.push(task.id); return false; }
+    return true;
   });
-  if (remaining.length !== tasks.length) writeAutomations(dataDir, remaining);
+  if (remaining.length !== tasks.length) {
+    writeAutomations(dataDir, remaining);
+    tombstoneBuiltinTasks(dataDir, removed);
+  }
+}
+// 删除或卸载内置任务时写 managed:false 墓碑：任务不再显示为内置，后续启动也不会重装。
+function tombstoneBuiltinTasks(dataDir, ids) {
+  const list = Array.isArray(ids) ? ids.filter(Boolean) : [];
+  if (!list.length) return;
+  const markers = readBuiltinMarkers(dataDir);
+  let changed = false;
+  for (const id of list) {
+    if (isManagedBuiltinMarker(markers[id])) { markers[id] = { managed: false }; changed = true; }
+  }
+  if (changed) writeBuiltinMarkers(dataDir, markers);
+}
+// 用户主动解除内置任务：只改标记为 managed:false，保留任务本体、运行记录与原始 enabled，
+// 可选同时写回新 schedule；之后该任务成为普通用户任务，不再自动升级也不受内置只读限制。
+function detachBuiltinTask(dataDir, options = {}) {
+  const id = safeId(options && options.id);
+  if (!id) return { status: 'invalid' };
+  const markers = readBuiltinMarkers(dataDir);
+  const tasks = readAutomations(dataDir);
+  const index = tasks.findIndex((task) => task && task.id === id);
+  if (index < 0) return { status: 'not-found' };
+  if (!isManagedBuiltinMarker(markers[id])) return { status: 'not-managed' };
+  let updated = tasks[index];
+  if (options.schedule !== undefined && options.schedule !== null) {
+    validateSchedule(options.schedule);
+    updated = { ...updated, schedule: clone(options.schedule), updatedAt: Date.now() };
+    const next = tasks.slice();
+    next[index] = updated;
+    writeAutomations(dataDir, next);
+  }
+  markers[id] = { managed: false };
+  writeBuiltinMarkers(dataDir, markers);
+  return { status: 'detached', task: updated, changedSchedule: options.schedule !== undefined && options.schedule !== null };
+}
+// 用户主动修改了内置任务内容（例如手动升级 hy3 发送结构）后同步 marker，
+// 避免下次启动把内容哈希不符的内置任务误判成用户改动并降级。
+function syncBuiltinMarkerAfterManualChange(dataDir, updatedTask) {
+  if (!updatedTask || !updatedTask.id) return false;
+  const markers = readBuiltinMarkers(dataDir);
+  const marker = markers[updatedTask.id];
+  if (!isManagedBuiltinMarker(marker) || typeof marker !== 'object') return false;
+  markers[updatedTask.id] = {
+    ...marker,
+    managed: true,
+    contentHash: builtinContentHash(updatedTask),
+    ...(updatedTask.schedule ? { templateScheduleHash: builtinAuxHash(updatedTask.schedule) } : {}),
+    ...(updatedTask.trigger ? { templateTriggerHash: builtinAuxHash(updatedTask.trigger) } : {}),
+  };
+  writeBuiltinMarkers(dataDir, markers);
+  return true;
 }
 
 // 清理「程序装过、但当前版本已经不再分发」的内置任务。旧版本的内置任务只有
@@ -719,18 +1015,23 @@ function removeUnlistedBuiltinTasks(dataDir, keepIds) {
     removed.push(id);
     return false;
   });
-  if (removed.length) writeAutomations(dataDir, remaining);
+  if (removed.length) {
+    writeAutomations(dataDir, remaining);
+    tombstoneBuiltinTasks(dataDir, removed);
+  }
   return removed;
 }
 
-// 用户明确要求恢复某个曾下架的内置任务时使用：仅当任务本体不存在时移除旧标记，
-// 让 installBuiltinTask 能重新安装。任务仍存在（用户自己保留/改过）时完全不动。
+// 用户明确要求恢复某个曾下架的内置任务时可显式调用：仅当标记是程序托管标记且任务本体
+// 不存在时移除旧标记。注意常规启动流程已不需要它——installBuiltinTask 入口对「任务不存在 +
+// 托管标记」直接允许重装并覆盖标记；本函数仍保留给显式恢复调用方与测试。
+// managed:false 是用户所有/已解除/删除墓碑，不是可清掉的旧标记，绝不复活。
 function reAdmitBuiltinTask(dataDir, id) {
   const markerFile = path.join(dataDir, 'automation-builtins.json');
-  let markers;
-  try { markers = JSON.parse(fs.readFileSync(markerFile, 'utf8')); }
-  catch (_) { return false; }
-  if (!markers || !Object.prototype.hasOwnProperty.call(markers, id)) return false;
+  const markers = readBuiltinMarkers(dataDir);
+  if (!Object.prototype.hasOwnProperty.call(markers, id)) return false;
+  // managed:false 是用户所有/已解除/删除墓碑，不是可清掉的旧标记，绝不复活。
+  if (!isManagedBuiltinMarker(markers[id])) return false;
   const tasks = readAutomations(dataDir);
   if (tasks.some(task => task && task.id === id)) return false;
   delete markers[id];
@@ -810,7 +1111,7 @@ function validateSteps(steps, depth = 0, schemaVersion = 1, profileId) {
       if (step.timeoutMs != null && (!Number.isInteger(step.timeoutMs) || step.timeoutMs < 1000 || step.timeoutMs > 300000)) throw new Error('云端会话超时必须是 1000–300000 毫秒的整数');
     }
     if (op === 'session.create' && (Object.hasOwn(step, 'cwd') || Object.hasOwn(step, 'workspace'))) {
-      // 没有工作区分组选择器的宿主（CodeDaddy）只能落到默认目录：校验阶段就拒绝，
+      // 没有工作区分组选择器的宿主（CodeBabby）只能落到默认目录：校验阶段就拒绝，
       // 不能等到运行期 ensureCodeBuddyNewTask 才报错，否则 dry-run 会误报可用。
       if (!supportsAutomationWorkspaceTarget(profileId)) throw new Error('当前客户端不支持为自动化新会话指定工作目录或工作区');
       if (schemaVersion < 2) throw new Error('指定新会话工作目录需要自动化协议 V2');
@@ -987,10 +1288,10 @@ function capabilityText(language = 'zh', profileId) {
     '任务字段 schemaVersion 支持 1 2 3 新任务使用 3 id 在全部任务中唯一 name 必填 description 可空 enabled 控制生命周期触发 V2 concurrency.policy 支持 skip variables 是任务初始变量 steps 是主步骤 onSuccess/onFailure 分别在成功 失败后执行',
     '约束 最多 200 个任务 每组最多 200 个步骤 最多嵌套 12 层 单次重复最多 100 次 重试最多 10 次 单次等待最多 300 秒 任务中不要保存 Token Cookie 或密码',
     '触发器 manual 仅手动运行 pageReady 在首次打开 导航完成或账号切换后的页面刷新完成后运行 pageReady 默认同一次页面导航只触发一次 pageLoaded 同样覆盖页面加载 包括切换刷新 accountSwitched 仅账号切换 clientLoaded 仅 daemon 连接已加载客户端时触发 兼容名 不建议新任务使用 组合事件同一导航只执行一次',
-    '组合触发 trigger.types:["clientLoaded","panelOpened"] 可多选 存在时替代 trigger.type 空数组仅手动 schedule:{type:"interval",minutes:60} 每小时触发 1–10080 分钟 也支持 {type:"daily",time:"09:00"} {type:"weekly",days:[1,2,3,4,5],time:"09:00"} 0=周日 {type:"monthly",day:15,time:"09:00"} {type:"once",at:"2026-12-01T09:00"} 均为电脑本地时区 每月不存在的日期跳过 指定时间任务不会重复 可与事件组合 enabled:false 停止所有自动触发 自动任务不提供立即运行 需要测试时在编辑器清空自动触发条件并关闭定时 再手动运行 运行中的同一任务不会重入 错过的定时不会补跑 POST /api/automations/events {type:"panelOpened"} 在面板从关闭变为打开时调用 需标准本地 API 认证',
+    '组合触发 trigger.types:["clientLoaded","panelOpened"] 可多选 存在时替代 trigger.type 空数组仅手动 schedule:{type:"interval",minutes:60} 每小时触发 1–10080 分钟 也支持 {type:"daily",time:"09:00"} {type:"weekly",days:[1,2,3,4,5],time:"09:00"} 0=周日 {type:"monthly",day:15,time:"09:00"} {type:"once",at:"2026-12-01T09:00"} 均为电脑本地时区 每月不存在的日期跳过 指定时间任务不会重复 可与事件组合 enabled:false 停止所有自动触发 自动任务不提供立即运行 需要测试时在编辑器清空自动触发条件并关闭定时 再手动运行 运行中的同一任务不会重入 错过槽位默认不补跑 每天 每周 每月任务可设 schedule.catchUp:true 当天已过槽位且尚未运行且任务在槽位前已存在时开机后补跑一次 只补当天 POST /api/automations/events {type:"panelOpened"} 在面板从关闭变为打开时调用 需标准本地 API 认证',
     ...(checkinSupported ? ['签到 account.checkin 使用循环账号的 token 先检查本地今日已验证记录 成功则跳过 包括 token 刷新 失败返回 ok:false 单账号异常可用 logic.catch 捕获 无需 switch:true'] : []),
     '通用步骤字段 op 必填 saveAs 可把该步骤返回值保存到 {{vars.<name>}} 每个步骤的返回值也会覆盖 {{step.*}} 嵌套步骤仍按顺序执行',
-    '模板变量 V2 提供 {{runtime.time.iso}} {{runtime.time.epochMs}} {{runtime.time.localDate}} {{runtime.run.id}} {{runtime.trigger.type}} 并兼容 {{now}} {{event.type}} {{account.uid}} {{vars.name}} {{response.json}} {{step.*}} 对象与数组递归展开模板 完整字符串模板保留原始数值 对象 数组类型 混合文本模板会转成字符串',
+    '模板变量 V2 提供 {{runtime.time.iso}} {{runtime.time.epochMs}} {{runtime.time.localDate}} {{runtime.time.nextDayMs}} {{runtime.run.id}} {{runtime.trigger.type}} 并兼容 {{now}} {{event.type}} {{account.uid}} {{vars.name}} {{response.json}} {{step.*}} 对象与数组递归展开模板 完整字符串模板保留原始数值 对象 数组类型 混合文本模板会转成字符串',
     '条件运算符 equals notEquals contains matches truthy falsy gt gte lt lte matches 的 right 是正则表达式字符串',
     '账号作用域 account.forEach 默认只改变嵌套步骤的账号上下文 设置 switch:true 才会真实切换登录账号 等待会话同步成功后再执行步骤 并在循环结束后安全恢复原账号 V3 支持 prepare 只读准备与 condition 切换前筛选 account.status 和 http.requestAsAccount 使用当前上下文 DOM 与当前会话步骤操作切换后的可见 ' + currentClientName(profileId) + ' 页面',
     '元素定位 locator {kind,value} kind 支持 css xpath text role ariaLabel placeholder attribute coordinates 仅保留协议格式 当前不可用于 DOM 步骤',
@@ -1013,9 +1314,9 @@ function capabilityText(language = 'zh', profileId) {
     'Task fields: schemaVersion 1, 2 and 3 are supported; new tasks use 3. id is unique; name is required; description may be empty; enabled controls lifecycle triggers; V2 concurrency.policy supports skip; variables contains initial values; steps is the main sequence; onSuccess/onFailure run after success/failure.',
     'Limits: 200 tasks; 200 steps per group; nesting depth 12; 100 repeat iterations; 10 retry attempts; 300 seconds per wait. Never store tokens, cookies, or passwords in a task.',
     'Triggers: manual only runs on demand; pageReady runs after initial load, navigation, or the page refresh following an account switch. pageReady runs once per navigation by default; pageLoaded includes all page loads; accountSwitched only matches switches; clientLoaded is a legacy connection-only trigger. Combined events run once per navigation.',
-    'Combined triggers: trigger.types:["clientLoaded","panelOpened"] overrides trigger.type. Empty types means manual only. schedule:{type:"interval",minutes:60} adds an interval of 1–10080 minutes. Also supported: {type:"daily",time:"09:00"}, {type:"weekly",days:[1,2,3,4,5],time:"09:00"} (0=Sunday), {type:"monthly",day:15,time:"09:00"}, {type:"once",at:"2026-12-01T09:00"}. All use local computer time; nonexistent month dates and missed slots are skipped, and calendar slots are not repeated after restart. Only tasks without automatic triggers or a schedule can run manually. Disabled tasks do not auto-run; running tasks skip overlapping triggers. POST /api/automations/events {type:"panelOpened"} requires local API authentication.' + (checkinSupported ? ' account.checkin uses the context account token and skips all requests for a confirmed daily check-in; use logic.catch to handle individual account errors.' : ''),
+    'Combined triggers: trigger.types:["clientLoaded","panelOpened"] overrides trigger.type. Empty types means manual only. schedule:{type:"interval",minutes:60} adds an interval of 1–10080 minutes. Also supported: {type:"daily",time:"09:00"}, {type:"weekly",days:[1,2,3,4,5],time:"09:00"} (0=Sunday), {type:"monthly",day:15,time:"09:00"}, {type:"once",at:"2026-12-01T09:00"}. All use local computer time; nonexistent month dates are skipped, and calendar slots are not repeated after restart. Missed slots are skipped by default; daily, weekly and monthly tasks may set schedule.catchUp:true to run once after boot when today’s slot has passed and the task existed before that slot, only for the same day. Only tasks without automatic triggers or a schedule can run manually. Disabled tasks do not auto-run; running tasks skip overlapping triggers. POST /api/automations/events {type:"panelOpened"} requires local API authentication.' + (checkinSupported ? ' account.checkin uses the context account token and skips all requests for a confirmed daily check-in; use logic.catch to handle individual account errors.' : ''),
     'Common step fields: op is required; saveAs stores the returned value at {{vars.<name>}}; each result also replaces {{step.*}}. Nested steps execute sequentially.',
-    'Template values: V2 provides {{runtime.time.iso}}, {{runtime.time.epochMs}}, {{runtime.time.localDate}}, {{runtime.run.id}}, and {{runtime.trigger.type}}; {{now}}, {{event.type}}, {{account.uid}}, {{vars.name}}, {{response.json}}, and {{step.*}} remain compatible. Objects and arrays recursively resolve templates.',
+    'Template values: V2 provides {{runtime.time.iso}}, {{runtime.time.epochMs}}, {{runtime.time.localDate}}, {{runtime.time.nextDayMs}}, {{runtime.run.id}}, and {{runtime.trigger.type}}; {{now}}, {{event.type}}, {{account.uid}}, {{vars.name}}, {{response.json}}, and {{step.*}} remain compatible. Objects and arrays recursively resolve templates.',
     'Condition operators: equals, notEquals, contains, matches, truthy, falsy, gt, gte, lt, lte. matches treats right as a regular-expression string.',
     'Account scope: account.forEach only changes nested context by default. Set switch:true to physically switch the logged-in account and restore the original account after the loop. account.status and http.requestAsAccount use the current context; DOM and current-session steps operate the visible ' + currentClientName(profileId) + ' page after switching.',
     'Locator: {kind,value}. kind supports css, xpath, text, role, ariaLabel, placeholder, and attribute. coordinates is reserved and unavailable to current DOM steps.',
@@ -1072,7 +1373,7 @@ function capabilityText(language = 'zh', profileId) {
       : 'Account fields: ' + accountFieldNames.join(', ') + '. Returns ' + returnedNames.join(', ') + '. credits={total,unlimited,cycleResetTime}.' + (growthFields ? ' activity.streak={days,status}; null means unavailable. Streak means consecutive active days, not registration age.' : ''));
   }
   lines.push(zh ? '预检 POST /api/automations/validate 或 /api/automations/dry-run body={task} 需本地认证 仅静态校验并返回操作计划 弃用警告 executed:false 不发请求 不切账号 不发送消息 不保证运行时 DOM/API 可用 state.checkpoint 显式保存业务进度 state.get 读取 不会自动恢复或重放副作用 修改同一渲染器的任务排队串行 静默 API 任务可并发 restartOnNavigation 的只读 关闭按钮监听不占用整轮锁 但点击与输入仍互斥 避免关闭弹窗任务阻塞发送 取消不代表已发送消息或已完成服务器操作可撤销' : 'Preflight: authenticated POST /api/automations/validate or /api/automations/dry-run with {task}. Static validation and operation plan/deprecation warnings only; executed:false. No HTTP, switches or messages. Does not guarantee runtime DOM/API availability. state.checkpoint explicitly saves progress for state.get; never automatically resumes or replays side effects. Renderer tasks queue serially; silent API tasks can run concurrently. Navigation-scoped read/click-only observers share a short input lock so popup cleanup can run between sends. Cancellation cannot undo messages or completed server operations.');
-  lines.push(zh ? '共享任务兼容 本地任务支持 schemaVersion:1/2/3 新任务使用 3 可选 requires={minWorkDaddyVersion,taskSchemaVersion,capabilities,profiles?,platforms?} 不满足依赖时不会执行 外部分发使用独立的 workdaddy.automation-package 包 formatVersion:1 独立 id/version requires inputs task POST /api/automations/packages/preview {document,values?} 只预检 需检查 compatible:true 不会安装或执行 为本面板生成任务时仍输出本地任务 JSON 不要向 Agent 收件箱写入包或索引' : 'Sharing compatibility: local tasks support schemaVersion:1/2/3; use 3 for new tasks and may declare requires={minWorkDaddyVersion,taskSchemaVersion,capabilities,profiles?,platforms?}; incompatible tasks never execute. Distribution uses a separate workdaddy.automation-package envelope with formatVersion:1, independent id/version, requires, inputs and task. POST /api/automations/packages/preview {document,values?} is preview-only; check compatible:true. No installation or execution. When creating tasks for this panel, keep generating local task JSON, never a package or index in the Agent inbox.');
+  lines.push(zh ? '共享任务兼容 本地任务支持 schemaVersion:1/2/3 新任务使用 3 可选 requires={minWorkBabbyVersion,taskSchemaVersion,capabilities,profiles?,platforms?} 不满足依赖时不会执行 外部分发使用独立的 workbabby.automation-package 包 formatVersion:1 独立 id/version requires inputs task POST /api/automations/packages/preview {document,values?} 只预检 需检查 compatible:true 不会安装或执行 为本面板生成任务时仍输出本地任务 JSON 不要向 Agent 收件箱写入包或索引' : 'Sharing compatibility: local tasks support schemaVersion:1/2/3; use 3 for new tasks and may declare requires={minWorkBabbyVersion,taskSchemaVersion,capabilities,profiles?,platforms?}; incompatible tasks never execute. Distribution uses a separate workbabby.automation-package envelope with formatVersion:1, independent id/version, requires, inputs and task. POST /api/automations/packages/preview {document,values?} is preview-only; check compatible:true. No installation or execution. When creating tasks for this panel, keep generating local task JSON, never a package or index in the Agent inbox.');
   return lines.join('\n');
 }
 
@@ -1209,6 +1510,7 @@ function importAgentInbox(dataDir, options = {}) {
       const tasks = readAutomations(dataDir);
       if (tasks.some((item) => item.id === task.id)) throw new Error('自动化任务 ID 已存在 请使用新的 id');
       if (tasks.length >= MAX_TASKS) throw new Error('自动化任务数量已达到上限');
+      task.updatedAt = now;
       writeAutomations(dataDir, [task].concat(tasks));
       const result = { ok: true, requestId, taskId: task.id, importedAt: Date.now() };
       atomicWriteText(resultFile, JSON.stringify(result, null, 2) + '\n');
@@ -1264,8 +1566,9 @@ async function executeTask(taskInput, options = {}) {
   const startedDate = new Date(startedAt);
   const pad = (value) => String(value).padStart(2, '0');
   const localDate = `${startedDate.getFullYear()}-${pad(startedDate.getMonth() + 1)}-${pad(startedDate.getDate())}`;
+  const nextDayDate = new Date(startedDate.getFullYear(), startedDate.getMonth(), startedDate.getDate() + 1, 0, 0, 0, 0);
   const runtime = {
-    time: { iso: startedDate.toISOString(), epochMs: startedAt, localDate },
+    time: { iso: startedDate.toISOString(), epochMs: startedAt, localDate, nextDayMs: nextDayDate.getTime() },
     run: { id: String(options.runId || crypto.randomUUID()) },
     trigger: { type: String(options.event && options.event.type || 'manual') },
   };
@@ -1595,6 +1898,10 @@ module.exports = {
   removeBuiltinTasks,
   removeUnlistedBuiltinTasks,
   reAdmitBuiltinTask,
+  detachBuiltinTask,
+  tombstoneBuiltinTasks,
+  syncBuiltinMarkerAfterManualChange,
+  isManagedBuiltinMarker,
   SCHEMA_VERSION,
   CAPABILITIES,
   SUPPORTED_OPS,

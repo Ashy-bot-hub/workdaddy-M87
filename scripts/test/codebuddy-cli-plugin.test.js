@@ -1,5 +1,4 @@
 'use strict';
-
 // 官方 CodeBuddy CLI 插件：清单沙盒约束、安装更新、hooks 接线、桥接格式化与切号同步。
 const assert = require('node:assert/strict');
 const test = require('node:test');
@@ -18,11 +17,10 @@ function readPluginJson(relative) { return JSON.parse(fs.readFileSync(path.join(
 function tempDir(t, prefix) { const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => fs.rmSync(dir, { recursive: true, force: true })); return dir; }
 function sampleAccount(overrides = {}) { return Object.assign({ uid: 'u1', nickname: '小明', phone: '13800000001', credits: 15.75, creditUnlimited: false, creditsStale: false, creditSegments: [], modelRateLimits: [], authRejected: false }, overrides); }
 async function listen(server, t) { await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve)); t.after(() => new Promise((resolve) => server.close(resolve))); return server.address().port; }
-
 test('插件清单齐全，hooks 只用 $ host API 不依赖 Node 模块', () => {
   const pkg = readPluginJson('package.json');
   const manifest = readPluginJson('.codebuddy-plugin/plugin.json');
-  assert.equal(pkg.name, 'workdaddy'); assert.equal(manifest.version, pkg.version);
+  assert.equal(pkg.name, 'workbabby'); assert.equal(manifest.version, pkg.version);
   assert.deepEqual(readPluginJson('hooks/hooks.json').modules, ['./index.js']);
   for (const file of profiles.BUILD_PLUGIN_FILES) assert.ok(fs.existsSync(path.join(scriptsDir, file)), file);
   const source = fs.readFileSync(path.join(pluginDir, 'hooks', 'index.js'), 'utf8');
@@ -30,39 +28,39 @@ test('插件清单齐全，hooks 只用 $ host API 不依赖 Node 模块', () =>
   const code = source.split(/\r?\n/).filter((line) => { const t = line.trim(); return t && !/^(\/\/|\*|\/\*)/.test(t); }).join('\n');
   assert.doesNotMatch(code, /\brequire\s*\(|(^|\n)\s*import\s+|\bfrom\s+['"]|(^|[^.\w])(process|Buffer)\.|node:/);
   assert.match(code, /export function register\(on\)/); assert.match(code, /\$\.command\.register\(/);
-  assert.match(code, /WorkDaddy 命令注册失败/); assert.match(code, /WDD_AUTO_CHECKIN|WDD_AUTO_UPDATE/); assert.doesNotMatch(code, /--profile/);
+  assert.match(code, /WorkBabby 命令注册失败/); assert.match(code, /WDD_AUTO_CHECKIN|WDD_AUTO_UPDATE/); assert.doesNotMatch(code, /--profile/);
 });
 test('安装器：隔离配置目录安装、保留其它插件与设置、可重复安装与卸载', (t) => {
   const dir = tempDir(t, 'wdd-plugin-install-');
   const configDir = path.join(dir, 'cli-config');
   fs.mkdirSync(path.join(configDir, 'plugins'), { recursive: true });
-  const originalSettings = { theme: 'dark', enabledPlugins: { 'other@x': true, 'workdaddy@workdaddy': false } };
+  const originalSettings = { theme: 'dark', enabledPlugins: { 'other@x': true, 'workbabby@workbabby': false } };
   const originalRegistry = { version: 2, plugins: { 'other@x': [{ scope: 'user', installPath: '/tmp/other', version: '0.1.0' }] } };
   fs.writeFileSync(path.join(configDir, 'settings.json'), JSON.stringify(originalSettings, null, 2));
   fs.writeFileSync(path.join(configDir, 'plugins', 'installed_plugins.json'), JSON.stringify(originalRegistry, null, 2));
   const result = installer.installPlugin({ configDir, profile: 'codebuddy-cn', node: 'C:/fake/node.exe' });
-  assert.equal(result.ok, true); assert.equal(result.pluginKey, 'workdaddy@workdaddy');
+  assert.equal(result.ok, true); assert.equal(result.pluginKey, 'workbabby@workbabby');
   assert.ok(fs.existsSync(path.join(result.installPath, 'hooks', 'index.js')));
   const bridgeConfig = JSON.parse(fs.readFileSync(path.join(result.installPath, 'bridge-config.json'), 'utf8'));
   assert.equal(bridgeConfig.profile, 'codebuddy-cn');
   const settings = JSON.parse(fs.readFileSync(path.join(configDir, 'settings.json'), 'utf8'));
-  assert.equal(settings.enabledPlugins['other@x'], true); assert.equal(settings.enabledPlugins['workdaddy@workdaddy'], true);
+  assert.equal(settings.enabledPlugins['other@x'], true); assert.equal(settings.enabledPlugins['workbabby@workbabby'], true);
   const registry = JSON.parse(fs.readFileSync(path.join(configDir, 'plugins', 'installed_plugins.json'), 'utf8'));
-  assert.deepEqual(registry.plugins['other@x'], originalRegistry.plugins['other@x']); assert.equal(registry.plugins['workdaddy@workdaddy'].length, 1);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(configDir, 'settings.json.workdaddy.bak'), 'utf8')), originalSettings);
-  const firstInstalledAt = registry.plugins['workdaddy@workdaddy'][0].installedAt;
+  assert.deepEqual(registry.plugins['other@x'], originalRegistry.plugins['other@x']); assert.equal(registry.plugins['workbabby@workbabby'].length, 1);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(configDir, 'settings.json.workbabby.bak'), 'utf8')), originalSettings);
+  const firstInstalledAt = registry.plugins['workbabby@workbabby'][0].installedAt;
   const again = installer.installPlugin({ configDir, node: 'D:/node/node.exe', noAutoCheckin: true });
   const registryAgain = JSON.parse(fs.readFileSync(path.join(configDir, 'plugins', 'installed_plugins.json'), 'utf8'));
-  assert.equal(registryAgain.plugins['workdaddy@workdaddy'][0].installedAt, firstInstalledAt);
+  assert.equal(registryAgain.plugins['workbabby@workbabby'][0].installedAt, firstInstalledAt);
   assert.equal(JSON.parse(fs.readFileSync(path.join(again.installPath, 'bridge-config.json'), 'utf8')).node, 'D:/node/node.exe');
   assert.throws(() => installer.installPlugin({ configDir, profile: 'codebuddy-intl' }), /只支持国内版/);
   const removed = installer.uninstallPlugin({ configDir });
   assert.equal(removed.ok, true); assert.equal(removed.removedRegistry, true); assert.equal(removed.removedEnabled, true); assert.equal(removed.removedCache, true);
-  assert.equal(fs.existsSync(path.join(configDir, 'plugins', 'cache', 'workdaddy')), false);
+  assert.equal(fs.existsSync(path.join(configDir, 'plugins', 'cache', 'workbabby')), false);
   const settingsAfter = JSON.parse(fs.readFileSync(path.join(configDir, 'settings.json'), 'utf8'));
   const registryAfter = JSON.parse(fs.readFileSync(path.join(configDir, 'plugins', 'installed_plugins.json'), 'utf8'));
   assert.equal(settingsAfter.enabledPlugins['other@x'], true);
-  assert.equal(Object.prototype.hasOwnProperty.call(settingsAfter.enabledPlugins, 'workdaddy@workdaddy'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(settingsAfter.enabledPlugins, 'workbabby@workbabby'), false);
   assert.deepEqual(registryAfter.plugins['other@x'], originalRegistry.plugins['other@x']);
   assert.equal(installer.uninstallPlugin({ configDir }).removedRegistry, false);
 });
@@ -72,20 +70,20 @@ test('安装器：dry-run 不落盘、损坏配置与路径穿越拒绝', (t) =>
   const broken = path.join(dir, 'broken'); fs.mkdirSync(broken); fs.writeFileSync(path.join(broken, 'settings.json'), '{not json');
   assert.throws(() => installer.installPlugin({ configDir: broken }), /不是有效 JSON/); assert.equal(fs.readFileSync(path.join(broken, 'settings.json'), 'utf8'), '{not json');
   const evil = path.join(dir, 'evil'); fs.mkdirSync(path.join(evil, '.codebuddy-plugin'), { recursive: true });
-  fs.writeFileSync(path.join(evil, '.codebuddy-plugin', 'plugin.json'), JSON.stringify({ name: 'workdaddy', version: '1.0.0/../../../../escaped' }));
+  fs.writeFileSync(path.join(evil, '.codebuddy-plugin', 'plugin.json'), JSON.stringify({ name: 'workbabby', version: '1.0.0/../../../../escaped' }));
   assert.throws(() => installer.installPlugin({ configDir: path.join(dir, 'evil-config'), sourceDir: evil }), /版本号无效/); assert.equal(fs.existsSync(path.join(dir, 'escaped')), false);
 });
 test('桥接：HMAC 挑战通过后才在 ping 中发送 token', async (t) => {
   const token = 'secret-api-token'; const seen = [];
   const makeServer = (valid) => http.createServer((req, res) => {
-    seen.push({ url: req.url, tokenHeader: req.headers['x-workdaddy-token'] || '' });
+    seen.push({ url: req.url, tokenHeader: req.headers['x-workbabby-token'] || '' });
     res.setHeader('Content-Type', 'application/json');
     if (String(req.url).startsWith('/api/cli/challenge')) {
       const nonce = new URL(req.url, 'http://127.0.0.1').searchParams.get('nonce');
       const signature = valid ? crypto.createHmac('sha256', token).update(nonce).digest('hex') : '0'.repeat(64);
       res.end(JSON.stringify({ ok: true, cli: 1, profile: 'codebuddy-cn', nonce, signature })); return;
     }
-    if (valid && req.url === '/api/cli/ping' && req.headers['x-workdaddy-token'] === token) { res.end(JSON.stringify({ ok: true, cli: 1, profile: 'codebuddy-cn' })); return; }
+    if (valid && req.url === '/api/cli/ping' && req.headers['x-workbabby-token'] === token) { res.end(JSON.stringify({ ok: true, cli: 1, profile: 'codebuddy-cn' })); return; }
     res.statusCode = 401; res.end('{}');
   });
   const fakePort = await listen(makeServer(false), t);
@@ -101,7 +99,7 @@ test('桥接：随包插件同步与远端更新只升不降，离线不报错',
   const configDir = path.join(dir, 'cli');
   installer.installPlugin({ configDir, bridge: bridgePath, node: 'C:/node.exe' });
   const registryFile = path.join(configDir, 'plugins', 'installed_plugins.json');
-  const writeVersion = (version) => { const r = JSON.parse(fs.readFileSync(registryFile, 'utf8')); r.plugins['workdaddy@workdaddy'][0].version = version; fs.writeFileSync(registryFile, JSON.stringify(r, null, 2)); };
+  const writeVersion = (version) => { const r = JSON.parse(fs.readFileSync(registryFile, 'utf8')); r.plugins['workbabby@workbabby'][0].version = version; fs.writeFileSync(registryFile, JSON.stringify(r, null, 2)); };
   const currentVersion = installer.readPluginManifest().version;
   assert.equal(bridge.syncInstalledPluginFromLocal({ configDir: path.join(dir, 'untouched'), env: {} }).reason, 'not-installed');
   writeVersion('1.0.0');
@@ -110,10 +108,10 @@ test('桥接：随包插件同步与远端更新只升不降，离线不报错',
   assert.equal(bridge.syncInstalledPluginFromLocal({ configDir, bridge: bridgePath, env: {} }).reason, 'up-to-date');
   writeVersion('1.0.0');
   const sha = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
-  const remotePackage = JSON.stringify({ name: 'workdaddy', version: '9.9.9', type: 'module' });
+  const remotePackage = JSON.stringify({ name: 'workbabby', version: '9.9.9', type: 'module' });
   const remoteHooksJson = JSON.stringify({ modules: ['./index.js'] });
   const remoteHooksIndex = '// remote-hook-v999\n';
-  const remoteManifest = { name: 'workdaddy', version: '9.9.9', description: 'remote', files: { 'package.json': sha(remotePackage), 'hooks/hooks.json': sha(remoteHooksJson), 'hooks/index.js': sha(remoteHooksIndex) } };
+  const remoteManifest = { name: 'workbabby', version: '9.9.9', description: 'remote', files: { 'package.json': sha(remotePackage), 'hooks/hooks.json': sha(remoteHooksJson), 'hooks/index.js': sha(remoteHooksIndex) } };
   const remoteFiles = {
     'codebuddy-cli-plugin/.codebuddy-plugin/plugin.json': JSON.stringify(remoteManifest), 'codebuddy-cli-plugin/package.json': remotePackage,
     'codebuddy-cli-plugin/hooks/hooks.json': remoteHooksJson, 'codebuddy-cli-plugin/hooks/index.js': remoteHooksIndex,
@@ -130,8 +128,8 @@ test('桥接：随包插件同步与远端更新只升不降，离线不报错',
   assert.equal(remote.updated, true); assert.equal(remote.source, 'remote'); assert.equal(remote.toVersion, '9.9.9');
   assert.equal(requested.some((item) => item.includes('codebuddy-cli-plugin-install.js')), false);
   const registry = JSON.parse(fs.readFileSync(registryFile, 'utf8'));
-  const remotePath = registry.plugins['workdaddy@workdaddy'][0].installPath;
-  assert.equal(registry.plugins['workdaddy@workdaddy'][0].version, '9.9.9'); assert.equal(fs.readFileSync(path.join(remotePath, 'hooks', 'index.js'), 'utf8'), remoteHooksIndex);
+  const remotePath = registry.plugins['workbabby@workbabby'][0].installPath;
+  assert.equal(registry.plugins['workbabby@workbabby'][0].version, '9.9.9'); assert.equal(fs.readFileSync(path.join(remotePath, 'hooks', 'index.js'), 'utf8'), remoteHooksIndex);
   requested = [];
   const upToDate = await bridge.updateInstalledPlugin({ configDir, bridge: bridgePath, node: 'C:/node.exe', env });
   assert.equal(upToDate.updated, false); assert.equal(requested.some((item) => item.includes('hooks/index.js')), false);
@@ -161,10 +159,10 @@ test('插件 hooks：注册 5 条命令、每日检查更新并持久化状态',
   };
   const waitFor = async (predicate) => { for (let i = 0; i < 100 && !predicate(); i += 1) await new Promise((resolve) => setTimeout(resolve, 10)); };
   const env = makeEnv();
-  const next = { cwd: 'E:/WorkDaddy' };
+  const next = { cwd: 'E:/WorkBabby' };
   assert.equal(await handlers['session.start'](env.$, {}, async () => next), next);
   assert.deepEqual(env.registered.map((spec) => spec.name), ['check', 'switch', 'limits', 'history', 'wdd']);
-  for (const spec of env.registered) assert.ok(spec.description.startsWith('WorkDaddy：'), spec.name);
+  for (const spec of env.registered) assert.ok(spec.description.startsWith('WorkBabby：'), spec.name);
   assert.equal(env.registered.find((spec) => spec.name === 'check').argumentHint, '[账号]');
   assert.equal(env.store.get('commandRegistration').failed.length, 0);
   for (const [command, args] of [['check', '--data-dir=/tmp/x'], ['switch', '--auth-target=/tmp/x'], ['history', '--data-dir=/tmp/x']]) {
@@ -182,7 +180,7 @@ test('插件 hooks：注册 5 条命令、每日检查更新并持久化状态',
   const failedEnv = makeEnv(async (spec) => { if (spec.name === 'wdd') throw new Error('/wdd is a built-in command'); });
   await handlers['session.start'](failedEnv.$, {}, async () => ({}));
   assert.deepEqual(failedEnv.store.get('commandRegistration').failed, [{ name: 'wdd', error: '/wdd is a built-in command' }]);
-  assert.ok(failedEnv.logs.some((line) => line.includes('WorkDaddy 命令注册失败')));
+  assert.ok(failedEnv.logs.some((line) => line.includes('WorkBabby 命令注册失败')));
 });
 test('桥接：账号表格、历史报告、签到状态与参数解析', () => {
   const resetAt = Date.now() + 3600000;
@@ -217,7 +215,7 @@ test('桥接：账号表格、历史报告、签到状态与参数解析', () =>
   }, { days: 7 });
   assert.equal(history.totalUsed, 3.75); assert.equal(history.totalCalls, 9);
   assert.deepEqual(history.accounts.map((item) => [item.uid, item.used, item.count]), [['u1', 3.25, 7], ['u2', 0.5, 2]]);
-  assert.match(history.text, /## WorkDaddy 积分消耗/); assert.match(history.text, /\| 3\.75 \| 0\.54 \| 9 \| 12-20 · 2\.00 \|/);
+  assert.match(history.text, /## WorkBabby 积分消耗/); assert.match(history.text, /\| 3\.75 \| 0\.54 \| 9 \| 12-20 · 2\.00 \|/);
   assert.match(history.text, /> 查询失败 · \*\*过期号\*\*/);
   assert.match(bridge.renderBarChart({ rows: [{ label: '小明', value: 3, valueText: '3.00', share: '75.0%', suffix: '3 次' }], max: 3, barWidth: 8 }), /小明\s+3\.00\s+█{8}\s+75\.0%\s+3 次/);
   assert.equal(bridge.checkinResultStatus({ ok: true }).text, '签到成功'); assert.equal(bridge.checkinResultStatus({ reason: 'auth-expired', code: 401 }).text, '登录过期');
@@ -232,7 +230,7 @@ test('桥接：解析并同步官方 CLI 登录文件，切号保留 daemon 对�
   const dir = tempDir(t, 'wdd-cli-auth-');
   const authFile = 'Tencent-Cloud.coding-copilot.info';
   assert.equal(bridge.resolveCliAuthFile({ env: { CODEBUDDY_AUTH_FILE_PATH: '"E:/quoted/cli.info"' }, platform: 'win32' }), path.resolve('E:/quoted/cli.info'));
-  const source = path.join(dir, 'workdaddy', 'native-current.info'); const target = path.join(dir, 'cli', authFile);
+  const source = path.join(dir, 'workbabby', 'native-current.info'); const target = path.join(dir, 'cli', authFile);
   fs.mkdirSync(path.dirname(source), { recursive: true }); fs.mkdirSync(path.dirname(target), { recursive: true });
   const session = { account: { uid: 'u2', nickname: '小红' }, auth: { accessToken: 'a2', refreshToken: 'r2', expiresAt: Date.now() + 3600000 } };
   fs.writeFileSync(source, JSON.stringify(session)); fs.writeFileSync(target, JSON.stringify({ account: { uid: 'old' }, auth: { refreshToken: 'old' } }));
@@ -281,18 +279,18 @@ test('桥接：解析并同步官方 CLI 登录文件，切号保留 daemon 对�
 test('打包与接线：三平台携带插件目录，daemon 提供 CLI 端点', () => {
   const runtime = new Set(profiles.BUILD_RUNTIME_FILES);
   for (const file of ['codebuddy-cli-bridge.js', 'codebuddy-cli-plugin-install.js', 'daemon.js']) assert.equal(runtime.has(file), true, file);
-  assert.equal(runtime.has('workdaddy-cli.js'), false);
+  assert.equal(runtime.has('workbabby-cli.js'), false);
   for (const platform of ['windows', 'macos', 'linux']) assert.equal(profiles.validateBuildInputs(rootDir, platform), true);
   const win = fs.readFileSync(path.join(scriptsDir, 'build-win-zip.sh'), 'utf8');
-  assert.match(win, /codebuddy-cli-bridge\.js/); assert.doesNotMatch(win, /WorkDaddy-CLI\.cmd|workdaddy-cli\.js/);
+  assert.match(win, /codebuddy-cli-bridge\.js/); assert.doesNotMatch(win, /WorkBabby-CLI\.cmd|workbabby-cli\.js/);
   assert.match(fs.readFileSync(path.join(scriptsDir, 'build-mac-dmg.sh'), 'utf8'), /cp -R scripts\/codebuddy-cli-plugin/);
   assert.match(fs.readFileSync(path.join(scriptsDir, 'build-linux-deb.sh'), 'utf8'), /cp -R scripts\/codebuddy-cli-plugin/);
   const daemonSource = fs.readFileSync(path.join(scriptsDir, 'daemon.js'), 'utf8');
   for (const pattern of [/\/api\/cli\/ping/, /\/api\/cli\/switch/, /authFile: AUTH_FILE/]) assert.match(daemonSource, pattern);
   const readme = fs.readFileSync(path.join(rootDir, 'README.md'), 'utf8');
   for (const phrase of ['codebuddy-cli-plugin-install.js', '/check', '/switch', 'WDD_AUTO_UPDATE']) assert.ok(readme.includes(phrase), phrase);
-  assert.equal(fs.existsSync(path.join(rootDir, 'WorkDaddy-CLI.cmd')), false);
-  const cmdSource = fs.readFileSync(path.join(rootDir, 'Install-CodeBuddy-Plugin.cmd'), 'utf8');
+  assert.equal(fs.existsSync(path.join(rootDir, 'WorkBabby-CLI.cmd')), false);
+  const cmdSource = fs.readFileSync(path.join(rootDir, 'Install-CodeBabby-Plugin.cmd'), 'utf8');
   assert.doesNotMatch(cmdSource, /[^\x00-\x7F]/);
 });
 test('桥接：较新 CLI 登录文件与 daemon 切号失败都不得被旧链覆盖', async (t) => {
@@ -332,4 +330,69 @@ test('桥接：新版 daemon 明确 cliAuthSynced false 时不退回原始字节
   const out = await bridge.runSwitch(ctx, { uid: 'u1' });
   assert.equal(out.cliAuthSynced, false);
   assert.equal(fs.readFileSync(cliTarget, 'utf8'), original, '新 daemon 报未同步时不得用宿主镜像覆盖 CLI 登录文件');
+});
+test('插件清单 files 哈希与磁盘文件一致，hooks/hooks.json 存在', () => {
+  const manifest = readPluginJson('.codebuddy-plugin/plugin.json');
+  for (const [file, expected] of Object.entries(manifest.files)) {
+    const disk = path.join(pluginDir, file);
+    assert.ok(fs.existsSync(disk), file);
+    const actual = crypto.createHash('sha256').update(fs.readFileSync(disk)).digest('hex');
+    assert.equal(actual, expected, file + ' sha256 与清单一致');
+  }
+});
+test('安装器兼容旧插件：安装与卸载清理 workdaddy@workdaddy 注册、启用开关与缓存', (t) => {
+  const dir = tempDir(t, 'wdd-plugin-legacy-');
+  const configDir = path.join(dir, 'cli-config');
+  const pluginsDir = path.join(configDir, 'plugins');
+  fs.mkdirSync(pluginsDir, { recursive: true });
+  const legacyCache = path.join(pluginsDir, 'cache', 'workdaddy', 'workdaddy', '1.0.0');
+  fs.mkdirSync(path.join(legacyCache, 'hooks'), { recursive: true });
+  fs.writeFileSync(path.join(legacyCache, 'hooks', 'index.js'), '// old');
+  const otherCache = path.join(pluginsDir, 'cache', 'other', 'other', '0.1.0');
+  fs.mkdirSync(otherCache, { recursive: true });
+  fs.writeFileSync(path.join(configDir, 'settings.json'), JSON.stringify({
+    theme: 'dark', enabledPlugins: { 'other@x': true, 'workdaddy@workdaddy': true },
+  }, null, 2));
+  fs.writeFileSync(path.join(pluginsDir, 'installed_plugins.json'), JSON.stringify({
+    version: 2,
+    plugins: {
+      'other@x': [{ scope: 'user', installPath: '/tmp/other', version: '0.1.0' }],
+      'workdaddy@workdaddy': [{ scope: 'user', installPath: legacyCache, version: '1.0.0' }],
+    },
+  }, null, 2));
+  assert.equal(installer.readInstalledPlugin(configDir).legacy, true, '旧插件注册可被识别以便迁移');
+  const dry = installer.installPlugin({ configDir, dryRun: true });
+  assert.deepEqual([dry.dryRun, dry.removedLegacyRegistry, dry.removedLegacyEnabled, dry.removedLegacyCache], [true, true, true, true]);
+  assert.equal(fs.existsSync(legacyCache), true, 'dry-run 不改动旧缓存');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(pluginsDir, 'installed_plugins.json'), 'utf8')).plugins['workdaddy@workdaddy'].length, 1);
+  const result = installer.installPlugin({ configDir, profile: 'codebuddy-cn', node: 'C:/fake/node.exe' });
+  assert.equal(result.ok, true);
+  assert.deepEqual([result.removedLegacyRegistry, result.removedLegacyEnabled, result.removedLegacyCache], [true, true, true]);
+  const registry = JSON.parse(fs.readFileSync(path.join(pluginsDir, 'installed_plugins.json'), 'utf8'));
+  assert.equal(Object.prototype.hasOwnProperty.call(registry.plugins, 'workdaddy@workdaddy'), false);
+  assert.equal(registry.plugins['workbabby@workbabby'].length, 1);
+  assert.deepEqual(registry.plugins['other@x'], [{ scope: 'user', installPath: '/tmp/other', version: '0.1.0' }]);
+  const settings = JSON.parse(fs.readFileSync(path.join(configDir, 'settings.json'), 'utf8'));
+  assert.equal(Object.prototype.hasOwnProperty.call(settings.enabledPlugins, 'workdaddy@workdaddy'), false);
+  assert.equal(settings.enabledPlugins['workbabby@workbabby'], true);
+  assert.equal(settings.enabledPlugins['other@x'], true);
+  assert.equal(fs.existsSync(path.join(pluginsDir, 'cache', 'workdaddy')), false, '旧市场缓存清空后移除');
+  assert.equal(fs.existsSync(otherCache), true, '其它插件缓存保留');
+  // 卸载也能清理仅剩的旧插件状态。
+  const legacyOnly = path.join(dir, 'legacy-only');
+  fs.mkdirSync(path.join(legacyOnly, 'plugins', 'cache', 'workdaddy', 'workdaddy', '1.0.0'), { recursive: true });
+  fs.mkdirSync(path.join(legacyOnly, 'plugins'), { recursive: true });
+  fs.writeFileSync(path.join(legacyOnly, 'settings.json'), JSON.stringify({ enabledPlugins: { 'workdaddy@workdaddy': true, 'other@x': true } }));
+  fs.writeFileSync(path.join(legacyOnly, 'plugins', 'installed_plugins.json'), JSON.stringify({
+    version: 2, plugins: { 'workdaddy@workdaddy': [{ scope: 'user', installPath: 'old', version: '1.0.0' }] },
+  }));
+  const dryUninstall = installer.uninstallPlugin({ configDir: legacyOnly, dryRun: true });
+  assert.deepEqual([dryUninstall.removedRegistry, dryUninstall.removedLegacyRegistry, dryUninstall.removedLegacyEnabled, dryUninstall.removedLegacyCache], [false, true, true, true]);
+  const removed = installer.uninstallPlugin({ configDir: legacyOnly });
+  assert.deepEqual([removed.removedRegistry, removed.removedLegacyRegistry, removed.removedLegacyEnabled, removed.removedLegacyCache], [false, true, true, true]);
+  const legacyRegistry = JSON.parse(fs.readFileSync(path.join(legacyOnly, 'plugins', 'installed_plugins.json'), 'utf8'));
+  assert.equal(Object.prototype.hasOwnProperty.call(legacyRegistry.plugins, 'workdaddy@workdaddy'), false);
+  const legacySettings = JSON.parse(fs.readFileSync(path.join(legacyOnly, 'settings.json'), 'utf8'));
+  assert.deepEqual([Object.prototype.hasOwnProperty.call(legacySettings.enabledPlugins, 'workdaddy@workdaddy'), legacySettings.enabledPlugins['other@x']], [false, true]);
+  assert.equal(fs.existsSync(path.join(legacyOnly, 'plugins', 'cache', 'workdaddy')), false);
 });

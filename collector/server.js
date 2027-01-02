@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 'use strict';
 
-// WorkDaddy / CodeDaddy 匿名使用统计接收端（零第三方依赖，Node.js >= 22.5，使用内置 node:sqlite）。
+// WorkBabby / CodeBabby 匿名使用统计接收端（零第三方依赖，Node.js >= 22.5，使用内置 node:sqlite）。
 //
 // 启动：
 //   ADMIN_TOKEN=替换成你的管理令牌 PORT=8787 HOST=127.0.0.1 node collector/server.js
 // 看板：
 //   http://127.0.0.1:8787/admin?token=<ADMIN_TOKEN>
 // 客户端上报：
-//   POST /v1/events   成功返回 204 + X-WorkDaddy-Usage: 1
+//   POST /v1/events   成功返回 204 + X-WorkBabby-Usage: 1 + X-WorkDaddy-Usage: 1
+//   请求须带 X-WorkBabby-Usage: 1 或 X-WorkDaddy-Usage: 1（改名前后两代客户端各带其一），
+//   或 UA workbabby-usage/1 / workdaddy-usage/1；任一命中即可。
+//   非本客户端来源（扫描器 浏览器误触）直接 403 且不读取正文，不再白耗流量。
 //
 // 只保存匿名安装标识、产品、版本、系统与功能使用次数；不保存 IP、账号、会话或任何文件内容。
 // 旧版客户端继续上报的页签与偏好字段会被直接忽略，协议保持 v1 兼容。
@@ -19,6 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -32,6 +36,7 @@ const INGEST_FLUSH_DELAY_MS = 25;
 const MAX_RATE_BUCKETS = 200000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_STATS_DAYS = 366;
 
 // 与 scripts/usage-analytics.js 的白名单保持一致（collector.test.js 会校验两边不漂移）。
 const PRODUCTS = Object.freeze(['workbuddy-cn', 'workbuddy-ai', 'codebuddy-cn', 'codebuddy-intl']);
@@ -84,6 +89,14 @@ function tokenMatches(provided, expected) {
   const right = Buffer.from(String(expected), 'utf8');
   if (left.length !== right.length) return false;
   return crypto.timingSafeEqual(left, right);
+}
+
+// 上报协议标记：现网客户端分两代（2026-12-28 改名前后），请求头与 UA 各带新旧品牌之一。
+// 任一命中即视为本客户端 企业代理剥掉自定义头或 UA 之一时仍保证用户数据可上报。
+function looksLikeUsageClient(req) {
+  if (String(req.headers['x-workbabby-usage'] || '') === '1') return true;
+  if (String(req.headers['x-workdaddy-usage'] || '') === '1') return true;
+  return /^(workbabby|workdaddy)-usage\//i.test(String(req.headers['user-agent'] || ''));
 }
 
 function readJsonBody(req, limit) {
@@ -310,7 +323,7 @@ function createCollector(options = {}) {
   function computeStats(query = {}) {
     const product = query.product === undefined ? 'all' : String(query.product || 'all');
     if (product !== 'all' && !PRODUCTS.includes(product)) throw badRequest('invalid product');
-    const days = Math.max(1, Math.min(180, parseInt(query.days, 10) || 30));
+    const days = Math.max(1, Math.min(MAX_STATS_DAYS, parseInt(query.days, 10) || 30));
     const today = usageDay(now());
     const startDay = dayOffset(today, -(days - 1));
     const weekAgo = dayOffset(today, -6);
@@ -457,7 +470,7 @@ function createCollector(options = {}) {
   function getStats(query = {}) {
     const product = query.product === undefined ? 'all' : String(query.product || 'all');
     if (product !== 'all' && !PRODUCTS.includes(product)) throw badRequest('invalid product');
-    const days = Math.max(1, Math.min(180, parseInt(query.days, 10) || 30));
+    const days = Math.max(1, Math.min(MAX_STATS_DAYS, parseInt(query.days, 10) || 30));
     const key = product + '|' + days + '|' + usageDay(now()) + '|' + dataVersion;
     const cached = statsCache.get(key);
     if (cached) return cached;
@@ -522,10 +535,30 @@ function createCollector(options = {}) {
     return bucket.count <= RATE_MAX_REQUESTS;
   }
 
+  // 看板页面按 mtime 缓存并预生成 gzip：扫描器与探针反复抓取时不再每次读盘压缩。
+  let dashboardCache = null;
+  function loadDashboard() {
+    try {
+      const file = path.join(__dirname, 'dashboard.html');
+      const mtimeMs = fs.statSync(file).mtimeMs;
+      if (!dashboardCache || dashboardCache.mtimeMs !== mtimeMs) {
+        const html = fs.readFileSync(file);
+        dashboardCache = { mtimeMs, html, gzip: zlib.gzipSync(html, { level: 9 }) };
+      }
+      return dashboardCache;
+    } catch (_) {
+      return null;
+    }
+  }
+
   const server = http.createServer((req, res) => {
     let url;
     try { url = new URL(req.url, 'http://127.0.0.1'); } catch (_) { return sendJson(res, 400, { ok: false, error: 'bad url' }); }
     const pathname = url.pathname;
+    // 全局限流提到所有路由之前：扫描器刷看板 健康检查与上报共用同一限流桶。
+    if (!allowRequest(clientAddress(req))) {
+      return sendJson(res, 429, { ok: false, error: 'rate limited' }, { 'Retry-After': String(Math.ceil(RATE_WINDOW_MS / 1000)) });
+    }
     if (req.method === 'GET' && pathname === '/healthz') return sendJson(res, 200, { ok: true });
     // 客户端默认上报地址是 /usage/v1/events（反向代理按前缀转发时不剥前缀），
     // 同时保留 /v1/events 供直连与自托管使用。
@@ -534,8 +567,9 @@ function createCollector(options = {}) {
       if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
         return sendJson(res, 413, { ok: false, error: 'payload too large' });
       }
-      if (!allowRequest(clientAddress(req))) {
-        return sendJson(res, 429, { ok: false, error: 'rate limited' }, { 'Retry-After': String(Math.ceil(RATE_WINDOW_MS / 1000)) });
+      // 协议标记拦截：非本客户端来源直接 403 且不读取正文。
+      if (!looksLikeUsageClient(req)) {
+        return sendJson(res, 403, { ok: false, error: 'forbidden' });
       }
       return readJsonBody(req, MAX_BODY_BYTES).then((payload) => {
         let pending;
@@ -546,7 +580,8 @@ function createCollector(options = {}) {
         }
         return pending.then(() => {
           if (res.writableEnded) return;
-          res.writeHead(204, { 'X-WorkDaddy-Usage': '1', 'Cache-Control': 'no-store' });
+          // 新旧两代客户端各校验一个响应头 双头并发保证改名前的老客户端也能确认成功 不再无谓重试。
+          res.writeHead(204, { 'X-WorkBabby-Usage': '1', 'X-WorkDaddy-Usage': '1', 'Cache-Control': 'no-store' });
           res.end();
         }, (error) => sendJson(res, error.status || 500, { ok: false, error: error.message || 'write failed' }));
       }).catch((error) => sendJson(res, error.status || 400, { ok: false, error: error.message || 'invalid payload' }));
@@ -564,18 +599,26 @@ function createCollector(options = {}) {
       }
     }
     if (req.method === 'GET' && (pathname === '/' || pathname === '/admin' || pathname === '/admin/')) {
-      try {
-        const html = fs.readFileSync(path.join(__dirname, 'dashboard.html'));
-        res.writeHead(200, {
-          'Content-Type': 'text/html; charset=utf-8',
-          'Cache-Control': 'no-store',
-          'X-Content-Type-Options': 'nosniff',
-          'Referrer-Policy': 'no-referrer',
-        });
-        return res.end(html);
-      } catch (_) {
-        return sendJson(res, 500, { ok: false, error: 'dashboard missing' });
+      // 看板页 gzip 后约为原始体积的三分之一；X-Robots-Tag 防止被搜索引擎收录后引来爬虫。
+      const dashboard = loadDashboard();
+      if (!dashboard) return sendJson(res, 500, { ok: false, error: 'dashboard missing' });
+      const headers = {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Robots-Tag': 'noindex, nofollow',
+        'Referrer-Policy': 'no-referrer',
+        'Vary': 'Accept-Encoding',
+      };
+      if (/\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''))) {
+        headers['Content-Encoding'] = 'gzip';
+        headers['Content-Length'] = dashboard.gzip.length;
+        res.writeHead(200, headers);
+        return res.end(dashboard.gzip);
       }
+      headers['Content-Length'] = dashboard.html.length;
+      res.writeHead(200, headers);
+      return res.end(dashboard.html);
     }
     return sendJson(res, 404, { ok: false, error: 'not found' });
   });

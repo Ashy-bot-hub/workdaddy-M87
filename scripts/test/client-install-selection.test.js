@@ -23,7 +23,7 @@ function tempDir(t, prefix) {
 }
 
 function buildInstallLayout(t) {
-  const tmp = tempDir(t, 'workdaddy-owner-');
+  const tmp = tempDir(t, 'workbabby-owner-');
   const cnRoot = path.join(tmp, 'WorkBuddy');
   const aiRoot = path.join(tmp, 'WorkBuddyAI');
   const versionDir = (root) => path.join(root, 'versions', '5.13.0');
@@ -61,7 +61,7 @@ test('重新拉起使用安装根启动桩，便携布局没有启动桩时退�
 });
 
 test('写回的官方目标能被读取并保留 cdp 端口', (t) => {
-  const dataDir = tempDir(t, 'workdaddy-target-');
+  const dataDir = tempDir(t, 'workbabby-target-');
   const healed = targetFile.buildOfficialTargetFromBinary({ binary: STUB, profileId: 'workbuddy-cn', version: '', platform: 'win32' });
   healed.cdp = { mode: 'argument', port: 9260 };
   targetFile.writeWorkBuddyTarget({ dataDir, profileId: 'workbuddy-cn', target: healed, platform: 'win32' });
@@ -94,7 +94,7 @@ test('按安装归属排除国际版同名进程，只保留本产品运行安�
 });
 
 test('便携布局没有启动桩时不被判成外来安装', (t) => {
-  const portable = path.join(tempDir(t, 'workdaddy-portable-'), 'Portable', 'WorkBuddy-app.exe');
+  const portable = path.join(tempDir(t, 'workbabby-portable-'), 'Portable', 'WorkBuddy-app.exe');
   fs.mkdirSync(path.dirname(portable), { recursive: true });
   fs.writeFileSync(portable, '');
   assert.equal(boundary.isForeignProductInstall(portable, { profileId: 'workbuddy-cn', profiles: PROFILES }), false);

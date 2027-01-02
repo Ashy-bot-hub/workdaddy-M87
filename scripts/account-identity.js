@@ -1,7 +1,7 @@
 'use strict';
 const crypto = require('crypto');
 
-// WorkDaddy ids identify a login context; official auth/session uids stay intact.
+// WorkBabby ids identify a login context; official auth/session uids stay intact.
 function accountIdentity(account = {}) {
   const rawUid = String(account.rawUid || account.uid || '').trim();
   const type = String(account.type || '').trim();

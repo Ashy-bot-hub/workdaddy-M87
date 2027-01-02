@@ -22,7 +22,9 @@ function assertAccountRequestUrl(url, apiHost) {
     throw new Error('账号请求仅允许当前客户端的官方 HTTPS 接口');
   }
 }
-const STATE_V2_MARKER = '__workdaddyAutomationStateV2';
+const STATE_V2_MARKER = '__workbabbyAutomationStateV2';
+// 旧版本写入的状态条目仍按 v2 包装语义读取（过期同样删除），新写入统一用新 marker。
+const LEGACY_STATE_V2_MARKER = '__workdaddyAutomationStateV2';
 function createTaskState(taskId, read, write, now = Date.now) {
   const keyFor = (scope, uid, key) => {
     if (!['task','account'].includes(scope) || !String(key || '').trim()) throw new Error('状态 scope 或 key 无效');
@@ -34,7 +36,8 @@ function createTaskState(taskId, read, write, now = Date.now) {
       const storageKey = keyFor(scope,uid,key);
       const state = read();
       const stored = state[storageKey];
-      if (!stored || typeof stored !== 'object' || stored[STATE_V2_MARKER] !== true) return stored;
+      if (!stored || typeof stored !== 'object' ||
+          (stored[STATE_V2_MARKER] !== true && stored[LEGACY_STATE_V2_MARKER] !== true)) return stored;
       if (Number.isFinite(stored.expiresAt) && now() >= stored.expiresAt) {
         delete state[storageKey];
         write(state);
@@ -113,12 +116,12 @@ function probeSessionReceipt(expectedReceipt) {
     };
   } catch (_) { return null; }
 }
-// CodeDaddy 的 Agents 页面不向注入端暴露会话 controller（findConversationControllers
+// CodeBabby 的 Agents 页面不向注入端暴露会话 controller（findConversationControllers
 // 恒返回空），但消息节点带有稳定的 data-* 标识。这里只按这些标识读取当前会话、
 // 本轮用户消息、最后一条助手消息与「正在生成」指示器，不返回任何正文。
 // 消息必须限定在当前可见的 .agents-split-pane 内：同一个窗口会同时挂载多个会话，
 // 直接查 document 会把隐藏会话的消息混进来。
-// CodeDaddy 没有 per-request controller，complete 用「停止按钮可见」和助手正文
+// CodeBabby 没有 per-request controller，complete 用「停止按钮可见」和助手正文
 // 非空近似；调用方还需要连续两次读到同一快照才认作完成（避免首帧误判）。
 function probeCodeBuddySessionReceipt(expectedReceipt) {
   const container = document.querySelector('#codebuddy-agents-container');

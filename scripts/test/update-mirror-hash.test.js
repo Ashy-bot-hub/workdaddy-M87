@@ -16,11 +16,11 @@ const slice = (src, start, end) => {
 };
 const hashOf = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const tag = 'v5.2.0.22';
-const assetName = 'WorkDaddy-CN-Runtime-5.2.0.22.zip';
+const assetName = 'WorkBabby-CN-Runtime-5.2.0.22.zip';
 const urlOf = (host) => `https://${host}/o/r/releases/download/${tag}/${assetName}`;
 
 function temporaryDir(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-mirror-hash-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-mirror-hash-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }

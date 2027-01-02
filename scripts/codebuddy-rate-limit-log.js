@@ -1,6 +1,6 @@
 'use strict';
 
-// CodeDaddy 在 CodeBuddy IDE 里的限速数据源。
+// CodeBabby 在 CodeBuddy IDE 里的限速数据源。
 //
 // 注入脚本运行在 workbench（VS Code 主窗口），聊天界面是它的 webview，
 // 两个页面跨进程隔离：renderer 侧的模型限速观察器（依赖会话 controller）

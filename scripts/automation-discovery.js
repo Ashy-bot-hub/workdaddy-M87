@@ -8,7 +8,9 @@ const { previewPackage } = require('./automation-packages');
 const { SCHEMA_VERSION } = require('./automation');
 const { stableVersion } = require('./automation-compatibility');
 
-const DISCOVERY_MARKER = 'WorkDaddyAutomationRepository';
+const DISCOVERY_MARKER = 'WorkBabbyAutomationRepository';
+// 5.2.0.25 及更早发布指引要求仓库描述带旧关键词；默认同时检索两个关键词并去重合并。
+const LEGACY_DISCOVERY_MARKER = 'WorkDaddyAutomationRepository';
 const CACHE_VERSION = 3;
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const PAGE_SIZE = 100;
@@ -98,7 +100,7 @@ async function request(fetchImpl, url, options = {}) {
   for (let redirects = 0; redirects <= 3; redirects++) {
     if (!allowedHosts.includes(target.hostname) || options.validateUrl && !options.validateUrl(target)) throw new Error('不受信任的远程地址');
     const response = await fetchImpl(target.toString(), {
-      headers: { Accept: options.accept || 'application/json', 'User-Agent': 'WorkDaddy-Automation-Discovery' },
+      headers: { Accept: options.accept || 'application/json', 'User-Agent': 'WorkBabby-Automation-Discovery' },
       redirect: 'manual',
       signal: AbortSignal.timeout(options.timeoutMs || REQUEST_TIMEOUT_MS),
     });
@@ -149,6 +151,24 @@ async function searchGitHub(fetchImpl, marker, pageSize) {
     if (result.items.length < Math.min(100, pageSize) || page * Math.min(100, pageSize) >= Math.min(MAX_REPOSITORIES, Number(result.total_count) || 0)) break;
   }
   return repositories.slice(0, MAX_REPOSITORIES);
+}
+
+function mergeRepositories(lists) {
+  const merged = new Map();
+  for (const list of lists) {
+    for (const repository of list || []) {
+      if (repository && repository.key && !merged.has(repository.key)) merged.set(repository.key, repository);
+    }
+  }
+  return [...merged.values()].slice(0, MAX_REPOSITORIES);
+}
+
+/** 逐个关键词检索后按仓库 key 去重合并；任一关键词成功即可用，全失败才报错。 */
+async function searchWithMarkers(search, fetchImpl, markers, pageSize) {
+  const results = await Promise.allSettled(markers.map(marker => search(fetchImpl, marker, pageSize)));
+  const fulfilled = results.filter(result => result.status === 'fulfilled');
+  if (!fulfilled.length) throw (results[0] && results[0].reason) || new Error('搜索失败');
+  return mergeRepositories(fulfilled.map(result => result.value));
 }
 
 function giteeRepository(hit, marker) {
@@ -312,6 +332,8 @@ function createAutomationDiscovery(options) {
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const now = options.now || Date.now;
   const marker = options.marker || DISCOVERY_MARKER;
+  // 显式传入 marker 时只按该关键词检索（保持调用方/测试语义）；默认同时兼容新旧关键词。
+  const markers = options.marker ? [String(options.marker)] : [DISCOVERY_MARKER, LEGACY_DISCOVERY_MARKER];
   const pageSize = options.pageSize || PAGE_SIZE;
   const runtime = options.runtime || {};
   const cacheFile = path.join(dataDir, 'automation-discovery-cache.json');
@@ -339,7 +361,10 @@ function createAutomationDiscovery(options) {
   async function refresh() {
     adoptSharedCache();
     const errors = [];
-    const search = await Promise.allSettled([searchGitHub(fetchImpl, marker, pageSize), searchGitee(fetchImpl, marker, pageSize)]);
+    const search = await Promise.allSettled([
+      searchWithMarkers(searchGitHub, fetchImpl, markers, pageSize),
+      searchWithMarkers(searchGitee, fetchImpl, markers, pageSize),
+    ]);
     const providers = { github: state.providers.github || [], gitee: state.providers.gitee || [] };
     for (const [index, platform] of ['github', 'gitee'].entries()) {
       if (search[index].status === 'fulfilled') providers[platform] = search[index].value;
@@ -394,6 +419,7 @@ function createAutomationDiscovery(options) {
 
 module.exports = {
   DISCOVERY_MARKER,
+  LEGACY_DISCOVERY_MARKER,
   CACHE_TTL_MS,
   comparePackageVersions,
   createAutomationDiscovery,

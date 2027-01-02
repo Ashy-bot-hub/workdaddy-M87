@@ -107,6 +107,13 @@ static NSString *profileDefaultHostBin(NSString *profile) {
 @property (nonatomic, assign) BOOL panelShown;
 @property (nonatomic, assign) BOOL robotShown;
 @property (nonatomic, assign) BOOL robotShouldFloat;
+// 置顶状态缓存：level 与 orderFront 只在 (top/visible) 变化时应用 避免每 tick 重复置前。
+@property (nonatomic, assign) BOOL panelTop;
+@property (nonatomic, assign) BOOL panelTopApplied;
+@property (nonatomic, assign) BOOL panelTopShown;
+@property (nonatomic, assign) BOOL robotTop;
+@property (nonatomic, assign) BOOL robotTopApplied;
+@property (nonatomic, assign) BOOL robotTopShown;
 // 拖动状态：1 面板移动 2 面板缩放 3 机器人拖动
 @property (nonatomic, assign) NSInteger dragMode;
 @property (nonatomic, assign) NSPoint dragStartMouse;
@@ -153,6 +160,50 @@ static NSArray<NSRunningApplication *> *hostApplications(NSString *profile) {
     if (appMatchesHost(app, profile)) [result addObject:app];
   }
   return result;
+}
+
+// 宿主查询短缓存：一次 Tick 内 HostAlive / HostWindowRect / HostMinimized 会先后询问宿主，
+// 80ms 内复用宿主 PID 列表与全屏窗口列表遍历结果 不重复调用 CGWindowListCopyWindowInfo。
+#define WDD_HOST_CACHE_MAX 16
+#define WDD_HOST_CACHE_TTL 0.08
+static char g_host_cache_profile[128] = "";
+static double g_host_cache_at = 0;
+static int g_host_cache_pid_count = 0;
+static pid_t g_host_cache_pids[WDD_HOST_CACHE_MAX];
+static BOOL g_host_cache_rect_computed = NO;
+static BOOL g_host_cache_rect_valid = NO;
+static int g_host_cache_rect_x = 0, g_host_cache_rect_y = 0, g_host_cache_rect_w = 0, g_host_cache_rect_h = 0;
+
+// hostCacheRefresh 保证缓存属于当前产品且未超过短 TTL；刷新时清空窗口矩形结果。
+static void hostCacheRefresh(NSString *profile) {
+  const char *raw = profile.UTF8String;
+  if (!raw) raw = "";
+  char key[128];
+  size_t n = strlen(raw);
+  if (n >= sizeof(key)) n = sizeof(key) - 1;
+  memcpy(key, raw, n);
+  key[n] = '\0';
+  double now = CFAbsoluteTimeGetCurrent();
+  if (g_host_cache_at > 0 && strcmp(g_host_cache_profile, key) == 0 && now - g_host_cache_at < WDD_HOST_CACHE_TTL) return;
+  int count = 0;
+  for (NSRunningApplication *app in hostApplications(profile)) {
+    if (count < WDD_HOST_CACHE_MAX) g_host_cache_pids[count++] = (pid_t)app.processIdentifier;
+  }
+  g_host_cache_pid_count = count;
+  strncpy(g_host_cache_profile, key, sizeof(g_host_cache_profile) - 1);
+  g_host_cache_profile[sizeof(g_host_cache_profile) - 1] = '\0';
+  g_host_cache_at = now;
+  g_host_cache_rect_computed = NO;
+  g_host_cache_rect_valid = NO;
+}
+
+static int hostPidsCached(NSString *profile, pid_t *out, int max) {
+  hostCacheRefresh(profile);
+  int n = g_host_cache_pid_count < max ? g_host_cache_pid_count : max;
+  if (out) {
+    for (int i = 0; i < n; i++) out[i] = g_host_cache_pids[i];
+  }
+  return n;
 }
 
 static void showWindowTracked(WddShell *shell, BOOL panel, BOOL show) {
@@ -261,7 +312,7 @@ static void showWindowTracked(WddShell *shell, BOOL panel, BOOL show) {
   // 菜单栏托盘
   self.statusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
   NSString *shortTitle = appName.length > 12 ? [appName substringToIndex:12] : appName;
-  self.statusItem.button.title = shortTitle.length > 0 ? shortTitle : @"WorkDaddy";
+  self.statusItem.button.title = shortTitle.length > 0 ? shortTitle : @"WorkBabby";
   self.statusItem.button.font = [NSFont systemFontOfSize:12];
   NSMenu *menu = [[NSMenu alloc] init];
   menu.delegate = self;
@@ -421,7 +472,7 @@ int platform_main(const char* profile, const char* appName, const char* panelURL
   @autoreleasepool {
     [NSApplication sharedApplication];
     NSString *nsProfile = [NSString stringWithUTF8String:profile ? profile : ""];
-    NSString *nsAppName = [NSString stringWithUTF8String:appName ? appName : "WorkDaddy"];
+    NSString *nsAppName = [NSString stringWithUTF8String:appName ? appName : "WorkBabby"];
     NSString *nsPanelURL = [NSString stringWithUTF8String:panelURL ? panelURL : ""];
     NSString *nsRobotURL = [NSString stringWithUTF8String:robotURL ? robotURL : ""];
     NSString *nsPanelJS = [NSString stringWithUTF8String:panelJS ? panelJS : ""];
@@ -484,8 +535,14 @@ void platform_show_panel(int show) {
 void platform_panel_topmost(int top) {
   WddShell *shell = gShell;
   if (!shell) return;
-  shell.panelWindow.level = top ? NSFloatingWindowLevel : NSNormalWindowLevel;
-  if (shell.panelShown) [shell.panelWindow orderFrontRegardless];
+  BOOL wantTop = top != 0;
+  BOOL shown = shell.panelShown;
+  if (shell.panelTopApplied && shell.panelTop == wantTop && shell.panelTopShown == shown) return;
+  shell.panelTopApplied = YES;
+  shell.panelTop = wantTop;
+  shell.panelTopShown = shown;
+  shell.panelWindow.level = wantTop ? NSFloatingWindowLevel : NSNormalWindowLevel;
+  if (shown) [shell.panelWindow orderFrontRegardless];
 }
 
 void platform_focus_panel(void) {
@@ -514,8 +571,14 @@ void platform_show_robot(int show) {
 void platform_robot_topmost(int top) {
   WddShell *shell = gShell;
   if (!shell) return;
-  shell.robotWindow.level = top ? (NSFloatingWindowLevel + 1) : NSNormalWindowLevel;
-  if (shell.robotShown) [shell.robotWindow orderFrontRegardless];
+  BOOL wantTop = top != 0;
+  BOOL shown = shell.robotShown;
+  if (shell.robotTopApplied && shell.robotTop == wantTop && shell.robotTopShown == shown) return;
+  shell.robotTopApplied = YES;
+  shell.robotTop = wantTop;
+  shell.robotTopShown = shown;
+  shell.robotWindow.level = wantTop ? (NSFloatingWindowLevel + 1) : NSNormalWindowLevel;
+  if (shown) [shell.robotWindow orderFrontRegardless];
 }
 
 void platform_begin_panel_drag(void) {
@@ -563,43 +626,68 @@ int platform_host_foreground(const char* profile) {
 int platform_host_alive(const char* profile) {
   if (!profile) return 0;
   NSString *nsProfile = [NSString stringWithUTF8String:profile];
-  return hostApplications(nsProfile).count > 0 ? 1 : 0;
+  pid_t pids[WDD_HOST_CACHE_MAX];
+  return hostPidsCached(nsProfile, pids, WDD_HOST_CACHE_MAX) > 0 ? 1 : 0;
 }
 
 int platform_host_window_rect(const char* profile, int* x, int* y, int* w, int* h) {
   if (!profile || !x || !y || !w || !h) return 0;
   NSString *nsProfile = [NSString stringWithUTF8String:profile];
-  NSArray<NSRunningApplication *> *apps = hostApplications(nsProfile);
-  if (apps.count == 0) return 0;
-  NSMutableSet<NSNumber *> *pids = [NSMutableSet set];
-  for (NSRunningApplication *app in apps) [pids addObject:@(app.processIdentifier)];
-  CFArrayRef windows = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
-  if (!windows) return 0;
-  NSArray *list = (NSArray *)windows;
-  double bestArea = -1;
-  CGRect best = CGRectZero;
-  for (NSDictionary *dict in list) {
-    NSNumber *owner = dict[(id)kCGWindowOwnerPID];
-    if (!owner || ![pids containsObject:owner]) continue;
-    NSNumber *layer = dict[(id)kCGWindowLayer];
-    if (layer && layer.intValue != 0) continue;
-    CGRect bounds = CGRectZero;
-    NSDictionary *boundsDict = dict[(id)kCGWindowBounds];
-    if (!boundsDict || !CGRectMakeWithDictionaryRepresentation((CFDictionaryRef)boundsDict, &bounds)) continue;
-    if (bounds.size.width < 200 || bounds.size.height < 200) continue;
-    double area = bounds.size.width * bounds.size.height;
-    if (area > bestArea) {
-      bestArea = area;
-      best = bounds;
+  hostCacheRefresh(nsProfile);
+  if (!g_host_cache_rect_computed) {
+    g_host_cache_rect_computed = YES;
+    g_host_cache_rect_valid = NO;
+    if (g_host_cache_pid_count > 0) {
+      NSMutableSet<NSNumber *> *pids = [NSMutableSet set];
+      for (int i = 0; i < g_host_cache_pid_count; i++) [pids addObject:@(g_host_cache_pids[i])];
+      CFArrayRef windows = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+      if (windows) {
+        NSArray *list = (NSArray *)windows;
+        double bestArea = -1;
+        CGRect best = CGRectZero;
+        for (NSDictionary *dict in list) {
+          NSNumber *owner = dict[(id)kCGWindowOwnerPID];
+          if (!owner || ![pids containsObject:owner]) continue;
+          NSNumber *layer = dict[(id)kCGWindowLayer];
+          if (layer && layer.intValue != 0) continue;
+          CGRect bounds = CGRectZero;
+          NSDictionary *boundsDict = dict[(id)kCGWindowBounds];
+          if (!boundsDict || !CGRectMakeWithDictionaryRepresentation((CFDictionaryRef)boundsDict, &bounds)) continue;
+          if (bounds.size.width < 200 || bounds.size.height < 200) continue;
+          double area = bounds.size.width * bounds.size.height;
+          if (area > bestArea) {
+            bestArea = area;
+            best = bounds;
+          }
+        }
+        CFRelease(windows);
+        if (bestArea > 0) {
+          g_host_cache_rect_valid = YES;
+          g_host_cache_rect_x = (int)llround(best.origin.x);
+          g_host_cache_rect_y = (int)llround(best.origin.y);
+          g_host_cache_rect_w = (int)llround(best.size.width);
+          g_host_cache_rect_h = (int)llround(best.size.height);
+        }
+      }
     }
   }
-  CFRelease(windows);
-  if (bestArea <= 0) return 0;
-  *x = (int)llround(best.origin.x);
-  *y = (int)llround(best.origin.y);
-  *w = (int)llround(best.size.width);
-  *h = (int)llround(best.size.height);
+  if (!g_host_cache_rect_valid) return 0;
+  *x = g_host_cache_rect_x;
+  *y = g_host_cache_rect_y;
+  *w = g_host_cache_rect_w;
+  *h = g_host_cache_rect_h;
   return 1;
+}
+
+// 宿主进程仍在但主窗口已最小化或隐藏（不在屏窗口列表里）时返回 1；宿主未启动返回 0。
+int platform_host_minimized(const char* profile) {
+  if (!profile) return 0;
+  NSString *nsProfile = [NSString stringWithUTF8String:profile];
+  hostCacheRefresh(nsProfile);
+  if (g_host_cache_pid_count <= 0) return 0;
+  int x = 0, y = 0, w = 0, h = 0;
+  // platform_host_window_rect 命中同一 Tick 的短缓存 不再二次全窗口快照。
+  return platform_host_window_rect(profile, &x, &y, &w, &h) ? 0 : 1;
 }
 
 int platform_self_foreground(void) {

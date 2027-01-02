@@ -10,7 +10,7 @@ const journal = require('../shared-pool-journal.js');
 const atomic = require('../atomic-file-write.js');
 
 function traceWrites(t, run, failDir = false) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-journal-fsync-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-journal-fsync-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const events = [], kinds = new Map(), virtual = new Set();
   let nextFd = 0x7fffff00;

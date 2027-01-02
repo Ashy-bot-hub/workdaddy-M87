@@ -325,6 +325,37 @@ test('messageId 与 requestId 从 state_update 或 ack 透传，缺失时置空�
   assert.deepEqual([absent.conversationId, absent.sessionId], ['conv-1', 'sess-1']);
 });
 
+test('连登缓存清理后立即失效且丢弃在途旧结果 下次读取重新走官方接口', async () => {
+  const { createGrowthStreakCache } = require('../growth-active.js');
+  const nowValue = 1000;
+  let loads = 0;
+  const cache = createGrowthStreakCache((uid) => {
+    loads += 1;
+    return Promise.resolve({ days: uid === 'u1' ? 3 : 1 });
+  }, { now: () => nowValue });
+  assert.equal((await cache.get('u1')).days, 3);
+  assert.equal((await cache.get('u1')).days, 3);
+  assert.equal(loads, 1, '当日内命中缓存');
+  cache.clear('u1');
+  assert.equal(cache.peek('u1'), null, '清理后不再命中旧值');
+  assert.equal((await cache.get('u1')).days, 3);
+  assert.equal(loads, 2, '清理后重新读取');
+
+  let releaseStale = null;
+  let calls = 0;
+  const stale = createGrowthStreakCache(() => {
+    calls += 1;
+    if (calls === 1) return new Promise((resolve) => { releaseStale = () => resolve({ days: 4 }); });
+    return Promise.resolve({ days: 5 });
+  }, { now: () => nowValue });
+  const pending = stale.get('u1');
+  stale.clear('u1');
+  assert.equal((await stale.get('u1')).days, 5, '清理后新读取不被在途旧请求挡住');
+  releaseStale();
+  await pending;
+  assert.equal(stale.peek('u1').days, 5, '旧请求完成后不覆盖新值');
+});
+
 test('内置模板默认自动选免费模型并保持手动无定时', () => {
   const preset = JSON.parse(fs.readFileSync(
     path.join(scriptsDir, 'builtin', 'automations', 'keep-accounts-active-hy3-skip-active-today.json'), 'utf8'));

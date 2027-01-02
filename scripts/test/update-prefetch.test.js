@@ -142,7 +142,8 @@ test('每小时静态清单条件请求与统一状态载荷', () => {
   assert.match(daemon, /'If-Modified-Since'/);
   assert.match(daemon, /if \(res\.status === 304\)/, '304 复用清单缓存');
   assert.match(daemon, /async function collectStaticManifests\(order\)/);
-  assert.match(daemon, /if \(usableStatic\.length && \(!staticBest \|\| semverCompare\(staticBest\.version, DAEMON_VERSION\) <= 0\)\)/, '清单无更高版本时不请求 Release API');
+  assert.match(daemon, /const staticSourcesComplete = usableStatic\.length === order\.length &&/, '静态清单必须覆盖全部源才能短路');
+  assert.match(daemon, /if \(staticSourcesComplete && staticBest && semverCompare\(staticBest\.version, DAEMON_VERSION\) <= 0\)/, '清单无更高版本时不请求 Release API');
   assert.equal((daemon.match(/if \(!Array\.isArray\(candidates\)\) return candidates;/g) || []).length, 2, '静态清单提前返回 updateState 时不得继续进入候选数组解析');
   assert.match(daemon, /async function waitForApplyBarrier\(\)/, '降级到下一档前必须等待旧安装脚本退出与维护锁释放');
   assert.match(daemon, /await downloadUpdateWindowsInternal\(\);\n[\s\S]{0,120}await waitForApplyBarrier\(\);/, '下载完成进入下一档 apply 前调用屏障');

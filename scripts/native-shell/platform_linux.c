@@ -54,6 +54,24 @@ static int g_drag_start_x = 0, g_drag_start_y = 0, g_drag_start_w = 0, g_drag_st
 static guint g_drag_timer = 0;
 static gboolean g_robot_drag_moved = FALSE;
 
+// 上次已调用的窗口位置：位置未变化时跳过 gtk_window_move 减少无谓的 WM 往返。
+static int g_panel_move_x = INT_MIN, g_panel_move_y = INT_MIN;
+static int g_robot_move_x = INT_MIN, g_robot_move_y = INT_MIN;
+
+static void panel_move_if_needed(int x, int y) {
+  if (x == g_panel_move_x && y == g_panel_move_y) return;
+  g_panel_move_x = x;
+  g_panel_move_y = y;
+  gtk_window_move(GTK_WINDOW(g_panel), x, y);
+}
+
+static void robot_move_if_needed(int x, int y) {
+  if (x == g_robot_move_x && y == g_robot_move_y) return;
+  g_robot_move_x = x;
+  g_robot_move_y = y;
+  gtk_window_move(GTK_WINDOW(g_robot), x, y);
+}
+
 // ---------------- 基础工具 ----------------
 
 static int wdd_url_port(const char *url) {
@@ -196,7 +214,7 @@ static int read_proc_exe(int pid, char *out, size_t size) {
   return 1;
 }
 
-// 宿主进程缓存：每个 tick 会多次询问宿主状态，缓存 300ms 避免反复扫 /proc。
+// 宿主进程缓存：每个 tick 会多次询问宿主状态，缓存 500ms 避免反复扫 /proc。
 #define MAX_HOST_PIDS 16
 typedef struct {
   char profile[128];
@@ -208,7 +226,7 @@ static HostPidCache g_host_cache = {{0}, 0, {0}, 0};
 
 static int collect_host_pids(const char *profile, pid_t *out, int max) {
   gint64 now = g_get_monotonic_time() / 1000;
-  if (g_host_cache.at_ms > 0 && strcmp(g_host_cache.profile, profile) == 0 && now - g_host_cache.at_ms < 300) {
+  if (g_host_cache.at_ms > 0 && strcmp(g_host_cache.profile, profile) == 0 && now - g_host_cache.at_ms < 500) {
     int count = g_host_cache.count < max ? g_host_cache.count : max;
     for (int i = 0; i < count; i++) out[i] = g_host_cache.pids[i];
     return count;
@@ -253,8 +271,20 @@ static Display *x11_display(void) {
   return GDK_DISPLAY_XDISPLAY(display);
 }
 
-static unsigned char *x11_get_property(Display *dpy, Window win, const char *name, Atom req_type, int *format_out, unsigned long *nitems_out) {
-  Atom atom = XInternAtom(dpy, name, False);
+// X11 atom 缓存：避免每个窗口、每次属性查询都做 XInternAtom 往返。
+static Atom g_atom_active_window = None;
+static Atom g_atom_wm_pid = None;
+static Atom g_atom_client_list_stacking = None;
+static Atom g_atom_client_list = None;
+static Atom g_atom_wm_state = None;
+static Atom g_atom_wm_state_hidden = None;
+
+static Atom x11_atom(Display *dpy, Atom *slot, const char *name) {
+  if (*slot == None) *slot = XInternAtom(dpy, name, False);
+  return *slot;
+}
+
+static unsigned char *x11_get_property(Display *dpy, Window win, Atom atom, Atom req_type, int *format_out, unsigned long *nitems_out) {
   Atom actual_type = None;
   int actual_format = 0;
   unsigned long nitems = 0, bytes_after = 0;
@@ -268,7 +298,8 @@ static unsigned char *x11_get_property(Display *dpy, Window win, const char *nam
 
 static Window x11_active_window(Display *dpy) {
   unsigned long nitems = 0;
-  unsigned char *prop = x11_get_property(dpy, DefaultRootWindow(dpy), "_NET_ACTIVE_WINDOW", AnyPropertyType, NULL, &nitems);
+  Atom atom = x11_atom(dpy, &g_atom_active_window, "_NET_ACTIVE_WINDOW");
+  unsigned char *prop = x11_get_property(dpy, DefaultRootWindow(dpy), atom, AnyPropertyType, NULL, &nitems);
   if (!prop || nitems < 1) {
     if (prop) XFree(prop);
     return 0;
@@ -282,7 +313,8 @@ static pid_t x11_window_pid(Display *dpy, Window win) {
   if (!win) return 0;
   unsigned long nitems = 0;
   int format = 0;
-  unsigned char *prop = x11_get_property(dpy, win, "_NET_WM_PID", XA_CARDINAL, &format, &nitems);
+  Atom atom = x11_atom(dpy, &g_atom_wm_pid, "_NET_WM_PID");
+  unsigned char *prop = x11_get_property(dpy, win, atom, XA_CARDINAL, &format, &nitems);
   if (!prop || nitems < 1 || format != 32) {
     if (prop) XFree(prop);
     return 0;
@@ -295,8 +327,12 @@ static pid_t x11_window_pid(Display *dpy, Window win) {
 static Window *x11_client_windows(Display *dpy, unsigned long *count_out) {
   *count_out = 0;
   unsigned long nitems = 0;
-  unsigned char *prop = x11_get_property(dpy, DefaultRootWindow(dpy), "_NET_CLIENT_LIST_STACKING", XA_WINDOW, NULL, &nitems);
-  if (!prop) prop = x11_get_property(dpy, DefaultRootWindow(dpy), "_NET_CLIENT_LIST", XA_WINDOW, NULL, &nitems);
+  Atom stacking = x11_atom(dpy, &g_atom_client_list_stacking, "_NET_CLIENT_LIST_STACKING");
+  unsigned char *prop = x11_get_property(dpy, DefaultRootWindow(dpy), stacking, XA_WINDOW, NULL, &nitems);
+  if (!prop) {
+    Atom clients = x11_atom(dpy, &g_atom_client_list, "_NET_CLIENT_LIST");
+    prop = x11_get_property(dpy, DefaultRootWindow(dpy), clients, XA_WINDOW, NULL, &nitems);
+  }
   if (!prop || nitems == 0) {
     if (prop) XFree(prop);
     return NULL;
@@ -312,10 +348,28 @@ static Window *x11_client_windows(Display *dpy, unsigned long *count_out) {
   return wins;
 }
 
+static gboolean x11_window_hidden(Display *dpy, Window win) {
+  Atom netState = x11_atom(dpy, &g_atom_wm_state, "_NET_WM_STATE");
+  Atom hidden = x11_atom(dpy, &g_atom_wm_state_hidden, "_NET_WM_STATE_HIDDEN");
+  if (netState == None || hidden == None) return FALSE;
+  Atom type = None;
+  int format = 0;
+  unsigned long nitems = 0, after = 0;
+  unsigned char *prop = NULL;
+  if (XGetWindowProperty(dpy, win, netState, 0, 16, False, XA_ATOM, &type, &format, &nitems, &after, &prop) != Success || !prop) return FALSE;
+  gboolean result = FALSE;
+  Atom *states = (Atom *)prop;
+  for (unsigned long i = 0; i < nitems; i++) {
+    if (states[i] == hidden) { result = TRUE; break; }
+  }
+  XFree(prop);
+  return result;
+}
+
 static gboolean x11_window_rect(Display *dpy, Window win, int *x, int *y, int *w, int *h) {
   XWindowAttributes attr;
   if (!XGetWindowAttributes(dpy, win, &attr)) return FALSE;
-  if (attr.map_state == IsUnmapped) return FALSE;
+  if (attr.map_state == IsUnmapped || x11_window_hidden(dpy, win)) return FALSE;
   int rx = 0, ry = 0;
   Window child = 0;
   if (!XTranslateCoordinates(dpy, win, DefaultRootWindow(dpy), 0, 0, &rx, &ry, &child)) return FALSE;
@@ -325,37 +379,71 @@ static gboolean x11_window_rect(Display *dpy, Window win, int *x, int *y, int *w
   *h = attr.height;
   return TRUE;
 }
+
+// 宿主主窗口查询短缓存：同一 Tick 内 HostWindowRect 与 HostMinimized 先后询问 复用一次窗口栈遍历结果。
+typedef struct {
+  char profile[128];
+  gint64 at_ms;
+  gboolean cached;
+  unsigned long win;
+  int x, y, w, h;
+} HostWindowCache;
+static HostWindowCache g_host_win_cache = {{0}, 0, FALSE, 0, 0, 0, 0, 0};
 #endif
 
 // x11_host_window_for 返回宿主主窗口的 X11 窗口 id 与矩形（矩形出参均可为 NULL），找不到返回 0。
 static unsigned long x11_host_window_for(const char *profile, int *x, int *y, int *w, int *h) {
 #ifdef GDK_WINDOWING_X11
-  Display *dpy = x11_display();
-  if (!dpy) return 0;
-  pid_t pids[MAX_HOST_PIDS];
-  int count = collect_host_pids(profile, pids, MAX_HOST_PIDS);
-  if (count <= 0) return 0;
-  unsigned long total = 0;
-  Window *wins = x11_client_windows(dpy, &total);
-  if (!wins) return 0;
-  double best_area = -1;
+  gint64 now = g_get_monotonic_time() / 1000;
+  if (profile && g_host_win_cache.cached && strcmp(g_host_win_cache.profile, profile) == 0 &&
+      now - g_host_win_cache.at_ms < 80) {
+    if (x) *x = g_host_win_cache.x;
+    if (y) *y = g_host_win_cache.y;
+    if (w) *w = g_host_win_cache.w;
+    if (h) *h = g_host_win_cache.h;
+    return g_host_win_cache.win;
+  }
   Window best = 0;
   int bx = 0, by = 0, bw = 0, bh = 0;
-  for (unsigned long i = 0; i < total; i++) {
-    pid_t pid = x11_window_pid(dpy, wins[i]);
-    if (!pid || !pid_in_list(pid, pids, count)) continue;
-    int wx = 0, wy = 0, ww = 0, wh = 0;
-    if (!x11_window_rect(dpy, wins[i], &wx, &wy, &ww, &wh)) continue;
-    if (ww < 200 || wh < 200) continue;
-    double area = (double)ww * (double)wh;
-    if (area > best_area) {
-      best_area = area;
-      best = wins[i];
-      bx = wx; by = wy; bw = ww; bh = wh;
+  Display *dpy = x11_display();
+  if (dpy) {
+    pid_t pids[MAX_HOST_PIDS];
+    int count = collect_host_pids(profile, pids, MAX_HOST_PIDS);
+    if (count > 0) {
+      unsigned long total = 0;
+      Window *wins = x11_client_windows(dpy, &total);
+      if (wins) {
+        double best_area = -1;
+        for (unsigned long i = 0; i < total; i++) {
+          pid_t pid = x11_window_pid(dpy, wins[i]);
+          if (!pid || !pid_in_list(pid, pids, count)) continue;
+          int wx = 0, wy = 0, ww = 0, wh = 0;
+          if (!x11_window_rect(dpy, wins[i], &wx, &wy, &ww, &wh)) continue;
+          if (ww < 200 || wh < 200) continue;
+          double area = (double)ww * (double)wh;
+          if (area > best_area) {
+            best_area = area;
+            best = wins[i];
+            bx = wx; by = wy; bw = ww; bh = wh;
+          }
+        }
+        free(wins);
+        if (best_area <= 0) best = 0;
+      }
     }
   }
-  free(wins);
-  if (best_area <= 0 || !best) return 0;
+  if (profile) {
+    strncpy(g_host_win_cache.profile, profile, sizeof(g_host_win_cache.profile) - 1);
+    g_host_win_cache.profile[sizeof(g_host_win_cache.profile) - 1] = '\0';
+    g_host_win_cache.at_ms = now;
+    g_host_win_cache.cached = TRUE;
+    g_host_win_cache.win = (unsigned long)best;
+    g_host_win_cache.x = bx;
+    g_host_win_cache.y = by;
+    g_host_win_cache.w = bw;
+    g_host_win_cache.h = bh;
+  }
+  if (!best) return 0;
   if (x) *x = bx;
   if (y) *y = by;
   if (w) *w = bw;
@@ -450,7 +538,10 @@ static void set_panel_shown(gboolean show) {
   if (show) {
     if (g_panel_view) gtk_widget_show(GTK_WIDGET(g_panel_view));
     gtk_widget_show(g_panel);
-    gtk_window_move(GTK_WINDOW(g_panel), g_panel_x, g_panel_y);
+    // 显示时强制按记录位置摆放一次；隐藏期间的位置变化可能未被 WM 应用。
+    g_panel_move_x = INT_MIN;
+    g_panel_move_y = INT_MIN;
+    panel_move_if_needed(g_panel_x, g_panel_y);
   } else {
     gtk_widget_hide(g_panel);
   }
@@ -462,18 +553,21 @@ static void set_robot_shown(gboolean show) {
   if (show) {
     if (g_robot_view) gtk_widget_show(GTK_WIDGET(g_robot_view));
     gtk_widget_show(g_robot);
-    if (g_robot_has_pos) gtk_window_move(GTK_WINDOW(g_robot), g_robot_x, g_robot_y);
+    if (g_robot_has_pos) {
+      g_robot_move_x = INT_MIN;
+      g_robot_move_y = INT_MIN;
+      robot_move_if_needed(g_robot_x, g_robot_y);
+    }
     gtk_window_set_keep_above(GTK_WINDOW(g_robot), g_robot_top ? TRUE : FALSE);
+    // 每次显示时抬到同层级窗口之上一次；同状态不每 tick 重复 raise。
+    if (g_robot_top && gtk_widget_get_window(g_robot)) gdk_window_raise(gtk_widget_get_window(g_robot));
   } else {
     gtk_widget_hide(g_robot);
   }
 }
 
-static void apply_topmost(GtkWidget *win, gboolean *state, gboolean top, gboolean robot) {
-  if (*state == top) {
-    if (top && robot && gtk_widget_get_window(win)) gdk_window_raise(gtk_widget_get_window(win));
-    return;
-  }
+static void apply_topmost(GtkWidget *win, gboolean *state, gboolean top) {
+  if (*state == top) return;
   *state = top;
   gtk_window_set_keep_above(GTK_WINDOW(win), top ? TRUE : FALSE);
   if (top && gtk_widget_get_window(win)) gdk_window_raise(gtk_widget_get_window(win));
@@ -491,6 +585,8 @@ static gboolean on_panel_configure(GtkWidget *widget, GdkEventConfigure *event, 
   g_panel_y = event->y;
   g_panel_w = event->width;
   g_panel_h = event->height;
+  g_panel_move_x = event->x;
+  g_panel_move_y = event->y;
   return FALSE;
 }
 
@@ -500,6 +596,8 @@ static gboolean on_robot_configure(GtkWidget *widget, GdkEventConfigure *event, 
   g_robot_y = event->y;
   g_robot_w = event->width;
   g_robot_h = event->height;
+  g_robot_move_x = event->x;
+  g_robot_move_y = event->y;
   return FALSE;
 }
 
@@ -545,7 +643,7 @@ static gboolean on_drag_tick(gpointer data) {
     int dx = mx - g_drag_start_mouse_x;
     int dy = my - g_drag_start_mouse_y;
     if (g_drag_mode == 1 && !g_drag_native) {
-      gtk_window_move(GTK_WINDOW(g_panel), g_drag_start_x + dx, g_drag_start_y + dy);
+      panel_move_if_needed(g_drag_start_x + dx, g_drag_start_y + dy);
     } else if (g_drag_mode == 2 && !g_drag_native) {
       int x = g_drag_start_x, y = g_drag_start_y, w = g_drag_start_w, h = g_drag_start_h;
       if (g_drag_edge_mask & 1) { x += dx; w -= dx; }
@@ -554,12 +652,12 @@ static gboolean on_drag_tick(gpointer data) {
       if (g_drag_edge_mask & 8) { h += dy; }
       if (w < 520) { if (g_drag_edge_mask & 1) x = g_drag_start_x + g_drag_start_w - 520; w = 520; }
       if (h < 460) { if (g_drag_edge_mask & 4) y = g_drag_start_y + g_drag_start_h - 460; h = 460; }
-      gtk_window_move(GTK_WINDOW(g_panel), x, y);
+      panel_move_if_needed(x, y);
       gtk_window_resize(GTK_WINDOW(g_panel), w, h);
     } else if (g_drag_mode == 3) {
       if (!g_drag_native) {
         if (abs(dx) > 2 || abs(dy) > 2) g_robot_drag_moved = TRUE;
-        gtk_window_move(GTK_WINDOW(g_robot), g_drag_start_x + dx, g_drag_start_y + dy);
+        robot_move_if_needed(g_drag_start_x + dx, g_drag_start_y + dy);
       } else if (abs(g_robot_x - g_drag_start_x) > 2 || abs(g_robot_y - g_drag_start_y) > 2) {
         g_robot_drag_moved = TRUE;
       }
@@ -571,7 +669,7 @@ static gboolean on_drag_tick(gpointer data) {
     g_drag_mode = 0;
     if (mode == 3) {
       if (!g_robot_drag_moved) {
-        gtk_window_move(GTK_WINDOW(g_robot), g_drag_start_x, g_drag_start_y);
+        robot_move_if_needed(g_drag_start_x, g_drag_start_y);
         goShellRobotDragEnd(g_drag_start_x, g_drag_start_y, 0);
       } else if (!g_drag_native && has_pos) {
         int fx = g_drag_start_x + (mx - g_drag_start_mouse_x);
@@ -659,7 +757,7 @@ int platform_main(const char *profile, const char *appName, const char *panelURL
   g_allowed_port = wdd_url_port(panelURL);
   if (g_allowed_port <= 0) g_allowed_port = wdd_url_port(robotURL);
   int argc = 1;
-  char *argv[] = {(char *)"workdaddy-shell", NULL};
+  char *argv[] = {(char *)"workbabby-shell", NULL};
   char **argv_ptr = argv;
   gtk_init(&argc, &argv_ptr);
 
@@ -667,10 +765,16 @@ int platform_main(const char *profile, const char *appName, const char *panelURL
   g_panel = gtk_window_new(GTK_WINDOW_TOPLEVEL);
   gtk_window_set_decorated(GTK_WINDOW(g_panel), FALSE);
   gtk_window_set_resizable(GTK_WINDOW(g_panel), TRUE);
-  gtk_window_set_title(GTK_WINDOW(g_panel), appName ? appName : "WorkDaddy");
+  gtk_window_set_title(GTK_WINDOW(g_panel), appName ? appName : "WorkBabby");
   gtk_window_set_default_size(GTK_WINDOW(g_panel), g_panel_w, g_panel_h);
-  gtk_window_move(GTK_WINDOW(g_panel), g_panel_x, g_panel_y);
-  gtk_window_set_wmclass(GTK_WINDOW(g_panel), "workdaddy-panel", "workdaddy-panel");
+  panel_move_if_needed(g_panel_x, g_panel_y);
+  // WM_CLASS 必须与桌面入口 StartupWMClass 及浏览器回退窗口一致（workbabby-<profile>），
+  // 否则更新重启后任务栏/Dock 会分裂成两个图标。
+  char wm_class[96] = "workbabby";
+  if (g_profile[0]) {
+    snprintf(wm_class, sizeof(wm_class), "workbabby-%s", g_profile);
+  }
+  gtk_window_set_wmclass(GTK_WINDOW(g_panel), wm_class, wm_class);
   if (iconPath && *iconPath) {
     GError *icon_error = NULL;
     gtk_window_set_icon_from_file(GTK_WINDOW(g_panel), iconPath, &icon_error);
@@ -688,9 +792,9 @@ int platform_main(const char *profile, const char *appName, const char *panelURL
   gtk_window_set_skip_pager_hint(GTK_WINDOW(g_robot), TRUE);
   gtk_window_set_accept_focus(GTK_WINDOW(g_robot), FALSE);
   gtk_window_set_focus_on_map(GTK_WINDOW(g_robot), FALSE);
-  gtk_window_set_title(GTK_WINDOW(g_robot), appName ? appName : "WorkDaddy");
+  gtk_window_set_title(GTK_WINDOW(g_robot), appName ? appName : "WorkBabby");
   gtk_window_set_default_size(GTK_WINDOW(g_robot), 57, 57);
-  gtk_window_set_wmclass(GTK_WINDOW(g_robot), "workdaddy-robot", "workdaddy-robot");
+  gtk_window_set_wmclass(GTK_WINDOW(g_robot), "workbabby-robot", "workbabby-robot");
   enable_rgba(g_robot);
   apply_transparent_css(g_robot);
 
@@ -712,7 +816,7 @@ int platform_main(const char *profile, const char *appName, const char *panelURL
     g_tray = gtk_status_icon_new_from_icon_name("applications-system");
   }
   if (g_tray) {
-    gtk_status_icon_set_tooltip_text(g_tray, appName ? appName : "WorkDaddy");
+    gtk_status_icon_set_tooltip_text(g_tray, appName ? appName : "WorkBabby");
     gtk_status_icon_set_visible(g_tray, TRUE);
     g_signal_connect(g_tray, "activate", G_CALLBACK(on_tray_activate), NULL);
     g_signal_connect(g_tray, "popup-menu", G_CALLBACK(on_tray_popup), NULL);
@@ -734,9 +838,10 @@ void platform_set_panel_rect(int x, int y, int w, int h) {
   if (!g_panel) return;
   if (w < 1) w = 1;
   if (h < 1) h = 1;
+  gboolean resized = (w != g_panel_w || h != g_panel_h);
   g_panel_x = x; g_panel_y = y; g_panel_w = w; g_panel_h = h;
-  gtk_window_resize(GTK_WINDOW(g_panel), w, h);
-  gtk_window_move(GTK_WINDOW(g_panel), x, y);
+  if (resized) gtk_window_resize(GTK_WINDOW(g_panel), w, h);
+  panel_move_if_needed(x, y);
 }
 
 void platform_show_panel(int show) {
@@ -746,24 +851,24 @@ void platform_show_panel(int show) {
 
 void platform_panel_topmost(int top) {
   if (!g_panel) return;
-  apply_topmost(g_panel, &g_panel_top, top != 0, FALSE);
+  apply_topmost(g_panel, &g_panel_top, top != 0);
 }
 
 void platform_focus_panel(void) {
   if (!g_panel) return;
   if (!g_panel_shown) set_panel_shown(TRUE);
   gtk_window_present(GTK_WINDOW(g_panel));
-  gtk_window_move(GTK_WINDOW(g_panel), g_panel_x, g_panel_y);
 }
 
 void platform_set_robot_rect(int x, int y, int w, int h) {
   if (!g_robot) return;
   if (w < 1) w = 1;
   if (h < 1) h = 1;
+  gboolean resized = (w != g_robot_w || h != g_robot_h);
   g_robot_x = x; g_robot_y = y; g_robot_w = w; g_robot_h = h;
   g_robot_has_pos = TRUE;
-  gtk_window_resize(GTK_WINDOW(g_robot), w, h);
-  gtk_window_move(GTK_WINDOW(g_robot), x, y);
+  if (resized) gtk_window_resize(GTK_WINDOW(g_robot), w, h);
+  robot_move_if_needed(x, y);
 }
 
 void platform_show_robot(int show) {
@@ -773,7 +878,7 @@ void platform_show_robot(int show) {
 
 void platform_robot_topmost(int top) {
   if (!g_robot) return;
-  apply_topmost(g_robot, &g_robot_top, top != 0, TRUE);
+  apply_topmost(g_robot, &g_robot_top, top != 0);
 }
 
 void platform_begin_panel_drag(void) {
@@ -840,7 +945,7 @@ void platform_begin_robot_drag(void) {
   g_robot_drag_moved = FALSE;
   g_drag_start_x = g_robot_x;
   g_drag_start_y = g_robot_y;
-  if (g_robot_has_pos) gtk_window_move(GTK_WINDOW(g_robot), g_robot_x, g_robot_y);
+  if (g_robot_has_pos) robot_move_if_needed(g_robot_x, g_robot_y);
   gtk_window_begin_move_drag(GTK_WINDOW(g_robot), 1, mx, my, GDK_CURRENT_TIME);
   ensure_drag_timer();
 }
@@ -852,7 +957,7 @@ void platform_activate_host(const char *profile) {
   if (!dpy) return;
   Window target = (Window)x11_host_window_for(profile, NULL, NULL, NULL, NULL);
   if (!target) return;
-  Atom net_active = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", False);
+  Atom net_active = x11_atom(dpy, &g_atom_active_window, "_NET_ACTIVE_WINDOW");
   XEvent event;
   memset(&event, 0, sizeof(event));
   event.xclient.type = ClientMessage;
@@ -898,6 +1003,19 @@ int platform_host_alive(const char *profile) {
 int platform_host_window_rect(const char *profile, int *x, int *y, int *w, int *h) {
   if (!profile || !x || !y || !w || !h) return 0;
   return host_window_rect_for(profile, x, y, w, h) ? 1 : 0;
+}
+
+// 宿主进程仍在但主窗口已最小化或隐藏时返回 1；宿主未启动或 Wayland 下无法判定时返回 0。
+int platform_host_minimized(const char *profile) {
+  if (!profile) return 0;
+#ifdef GDK_WINDOWING_X11
+  if (platform_host_alive(profile) == 0) return 0;
+  int x = 0, y = 0, w = 0, h = 0;
+  return host_window_rect_for(profile, &x, &y, &w, &h) ? 0 : 1;
+#else
+  (void)profile;
+  return 0;
+#endif
 }
 
 int platform_self_foreground(void) {

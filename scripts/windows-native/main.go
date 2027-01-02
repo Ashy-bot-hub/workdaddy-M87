@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -25,14 +26,15 @@ const (
 	profileCodeCN   = "codebuddy-cn"
 	profileCodeIntl = "codebuddy-intl"
 
-	exitFailure           = 4
-	exitElevated          = 5
-	exitWorkBuddyRunning  = 10
-	exitAccessDenied      = 11
-	exitIdentityMismatch  = 12
-	exitPreserveLifecycle = 13
-	exitUsage             = 20
-	exitMaintenanceLock   = 21
+	exitFailure             = 4
+	exitElevated            = 5
+	exitWorkBuddyRunning    = 10
+	exitAccessDenied        = 11
+	exitIdentityMismatch    = 12
+	exitPreserveLifecycle   = 13
+	exitWorkBuddyWindowless = 16
+	exitUsage               = 20
+	exitMaintenanceLock     = 21
 
 	processTerminate               = 0x0001
 	processQueryLimitedInformation = 0x1000
@@ -449,7 +451,7 @@ func helperAppDir() string {
 }
 
 func acquireMutex(profile string) (syscall.Handle, bool, error) {
-	name := "Local\\WorkDaddyLauncher-" + profile
+	name := "Local\\WorkBabbyLauncher-" + profile
 	handle, _, callErr := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(utf16Ptr(name))))
 	if handle == 0 {
 		return 0, false, callErr
@@ -589,7 +591,7 @@ func normalizeProfile(profile string) string {
 
 // profileFromLauncherName 按启动器自身文件名判定产品。源码树里四个产品的启动器是
 // 同一份二进制的副本，scripts/profile-id.txt 恒为 workbuddy-cn，无法用它区分产品；
-// 用户直接双击 CodeDaddyCNLauncher.exe（不经 Start-*.cmd、不带 --profile）时，
+// 用户直接双击 CodeBabbyLauncher.exe 或 CodeBabbyAILauncher.exe（不经 Start-*.cmd、不带 --profile）时，
 // 只能靠 EXE 文件名认领自己的产品。发布包里文件名被改成 <fileBase>Launcher.exe，
 // 与 profile-id.txt 一致，文件名判定同样成立，且在读 profile-id.txt 之前优先。
 func profileFromLauncherName() string {
@@ -602,13 +604,13 @@ func profileFromLauncherName() string {
 
 func profileFromLauncherBaseName(exeName string) string {
 	switch strings.ToLower(exeName) {
-	case "workdaddylauncher.exe":
+	case "workbabbylauncher.exe":
 		return profileCN
-	case "workdaddyailauncher.exe":
+	case "workbabbyailauncher.exe":
 		return profileAI
-	case "codedaddycnlauncher.exe":
+	case "codebabbylauncher.exe":
 		return profileCodeCN
-	case "codedaddylauncher.exe":
+	case "codebabbyailauncher.exe":
 		return profileCodeIntl
 	}
 	return ""
@@ -661,16 +663,28 @@ func hasArgument(name string) bool {
 	return false
 }
 
-func dataDir(profile string) (string, error) {
+// launchDataDirOverride 是主启动流程解析出的“生效数据目录”（品牌改名迁移回退到旧目录、
+// 或显式设置 WBSWITCH_DATA_DIR 时与 JS 启动器 DATA_DIR 保持一致）；helper 子命令不经过
+// 解析流程，仍使用默认目录与各自的显式参数。
+var launchDataDirOverride string
+
+func defaultDataDir(profile string) (string, error) {
 	root := os.Getenv("APPDATA")
 	if root == "" {
 		return "", errors.New("APPDATA is not available")
 	}
-	root = filepath.Join(root, "WorkDaddy")
+	root = filepath.Join(root, "WorkBabby")
 	if profile != profileCN {
 		return filepath.Join(root, "profiles", profile), nil
 	}
 	return root, nil
+}
+
+func dataDir(profile string) (string, error) {
+	if launchDataDirOverride != "" {
+		return launchDataDirOverride, nil
+	}
+	return defaultDataDir(profile)
 }
 
 type maintenanceLockPayload struct {
@@ -750,6 +764,8 @@ const (
 	recoverOnlyWaitLimit      = 180 * time.Second
 	recoverOnlyPollInterval   = 500 * time.Millisecond
 	createNoWindowFlag        = 0x08000000
+	detachedProcessFlag       = 0x00000008
+	createProcessGroupFlag    = 0x00000200
 	manualRecoveryMessage     = "上次更新未完成 已保留恢复所需文件。请手动运行安装包完成恢复。"
 	manualRecoveryNoBackup    = "上次更新中断且没有可用备份。请手动运行安装包完成恢复。"
 	manualRecoveryUnsupported = "检测到未完成的更新备份 当前更新脚本不支持自动恢复。请手动运行安装包完成恢复。"
@@ -1143,23 +1159,54 @@ func maybeRecoverInterruptedUpdate(appDir, profile string) (bool, int) {
 
 func productName(profile string) string {
 	if profile == profileCodeCN {
-		return "CodeDaddy CN"
+		return "CodeBabby"
 	}
 	if profile == profileCodeIntl {
-		return "CodeDaddy"
+		return "CodeBabby AI"
 	}
 	if profile == profileAI {
-		return "WorkDaddy AI"
+		return "WorkBabby AI"
 	}
-	return "WorkDaddy"
+	return "WorkBabby"
 }
 
+// configuredTarget 读取 workbuddy-target.json：按文件 mtime 与大小做短缓存，
+// 避免每次前台轮询里每个窗口都重复读盘解析；文件变化后下一次调用立即重新读取。
 func configuredTarget(profile string) workBuddyTarget {
 	dir, err := dataDir(profile)
 	if err != nil {
 		return workBuddyTarget{}
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "workbuddy-target.json"))
+	file := filepath.Join(dir, "workbuddy-target.json")
+	fingerprint := "missing"
+	if info, statErr := os.Stat(file); statErr == nil && !info.IsDir() {
+		fingerprint = strconv.FormatInt(info.ModTime().UnixNano(), 10) + ":" + strconv.FormatInt(info.Size(), 10)
+	}
+	configuredTargetCacheMu.Lock()
+	if entry, ok := configuredTargetCache[profile]; ok && entry.fingerprint == fingerprint {
+		configuredTargetCacheMu.Unlock()
+		return entry.target
+	}
+	configuredTargetCacheMu.Unlock()
+	target := readConfiguredTarget(profile, file)
+	configuredTargetCacheMu.Lock()
+	configuredTargetCache[profile] = configuredTargetCacheEntry{fingerprint: fingerprint, target: target}
+	configuredTargetCacheMu.Unlock()
+	return target
+}
+
+type configuredTargetCacheEntry struct {
+	fingerprint string
+	target      workBuddyTarget
+}
+
+var (
+	configuredTargetCacheMu sync.Mutex
+	configuredTargetCache   = map[string]configuredTargetCacheEntry{}
+)
+
+func readConfiguredTarget(profile, file string) workBuddyTarget {
+	data, err := os.ReadFile(file)
 	if err != nil {
 		return workBuddyTarget{}
 	}
@@ -1440,12 +1487,32 @@ func queryProcessPath(pid uint32) string {
 		return ""
 	}
 	defer syscall.CloseHandle(handle)
-	buffer := make([]uint16, 32768)
+	// 常规可执行路径远小于 1024 个字符：先用小缓冲避免每次查询都分配 64KB，
+	// 极长路径返回所需大小时再按实际长度补一次查询。
+	buffer := make([]uint16, 1024)
 	size := uint32(len(buffer))
 	result, _, _ := procQueryFullProcessImageName.Call(
 		uintptr(handle), 0, uintptr(unsafe.Pointer(&buffer[0])), uintptr(unsafe.Pointer(&size)),
 	)
-	if result == 0 || size == 0 {
+	if result == 0 {
+		// 部分系统上失败时不会回写所需长度：直接按最大路径长度 32768 再试一次，
+		// 避免超长路径或缓冲不足把宿主进程误判成空路径。
+		retrySize := size
+		if retrySize < 32768 {
+			retrySize = 32768
+		}
+		if retrySize > uint32(len(buffer)) {
+			buffer = make([]uint16, retrySize)
+			size = retrySize
+			result, _, _ = procQueryFullProcessImageName.Call(
+				uintptr(handle), 0, uintptr(unsafe.Pointer(&buffer[0])), uintptr(unsafe.Pointer(&size)),
+			)
+		}
+		if result == 0 {
+			return ""
+		}
+	}
+	if size == 0 {
 		return ""
 	}
 	return syscall.UTF16ToString(buffer[:size])
@@ -1613,8 +1680,8 @@ func terminateExactNode(pid int, expectedNode string) (bool, int, error) {
 	return terminateExactProcess(pid, expectedNode, "node")
 }
 
-func stopInstalledLauncher(profile, appDir string, elevated bool) int {
-	// 启动器文件名跟随产品（WorkDaddyLauncher.exe / CodeDaddyCNLauncher.exe …），
+func stopInstalledLauncher(profile, appDir string, elevated bool, launcherNameOverride string) int {
+	// 启动器文件名跟随产品（WorkBabbyLauncher.exe / CodeBabbyLauncher.exe / CodeBabbyAILauncher.exe …），
 	// 用自身可执行文件推断。--stop-lifecycle 由安装器从临时目录解出的 helper 执行，
 	// helper 路径与被安装的启动器不同，因此比对目标必须是安装目录里的同名启动器，
 	// 否则覆盖安装时旧的启动器一直占着 EXE，文件替换失败。
@@ -1623,7 +1690,10 @@ func stopInstalledLauncher(profile, appDir string, elevated bool) int {
 		fmt.Fprintln(os.Stderr, selfErr)
 		return exitFailure
 	}
-	launcherName := filepath.Base(expectedLauncher)
+	launcherName := strings.TrimSpace(launcherNameOverride)
+	if launcherName == "" {
+		launcherName = filepath.Base(expectedLauncher)
+	}
 	targetLauncher := filepath.Join(appDir, launcherName)
 	records, err := enumerateProcesses()
 	if err != nil {
@@ -1650,7 +1720,7 @@ func stopInstalledLauncher(profile, appDir string, elevated bool) int {
 		return 0
 	}
 	if elevated && !elevatedSessionAllowed(profile, appDir) {
-		fmt.Fprintln(os.Stderr, "installed WorkDaddy launcher is still running; lifecycle stop requires standard user privilege")
+		fmt.Fprintln(os.Stderr, "installed WorkBabby launcher is still running; lifecycle stop requires standard user privilege")
 		return exitAccessDenied
 	}
 	_, code, stopErr := terminateExactProcess(int(matches[0].PID), targetLauncher, "launcher")
@@ -1763,8 +1833,15 @@ func recoverWatchdogPID(records []processRecord, expectedNode string, daemonPID 
 	return int(candidate.PID), nil
 }
 
-func stopLifecycle(profile, appDir string, elevated bool) int {
+// keepLauncher 为 true 时只停止 daemon/watchdog，不结束安装目录里的原生启动器：
+// 运行中的启动器在内部重启后台服务时不能把自己（连同承载它的窗口进程）一起结束。
+func stopLifecycle(profile, appDir string, elevated bool, dataDirOverride, launcherNameOverride string, keepLauncher bool) int {
 	dir, err := dataDir(profile)
+	if override := strings.TrimSpace(dataDirOverride); override != "" {
+		// 旧品牌（≤ 5.2.0.25）覆盖升级：旧 daemon 的锁与端口文件在旧数据目录，
+		// 安装器显式传入旧目录与旧启动器名，helper 不读新品牌目录的 pid 文件。
+		dir, err = override, nil
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return exitFailure
@@ -1832,7 +1909,7 @@ func stopLifecycle(profile, appDir string, elevated bool) int {
 			continue
 		}
 		if elevated && !elevatedSessionAllowed(profile, appDir) {
-			fmt.Fprintln(os.Stderr, "running WorkDaddy lifecycle requires standard user privilege")
+			fmt.Fprintln(os.Stderr, "running WorkBabby lifecycle requires standard user privilege")
 			return exitAccessDenied
 		}
 		_, code, stopErr := terminateExactNode(candidate.pid, expectedNode)
@@ -1846,7 +1923,10 @@ func stopLifecycle(profile, appDir string, elevated bool) int {
 			_ = os.Remove(candidate.path)
 		}
 	}
-	if code := stopInstalledLauncher(profile, appDir, elevated); code != 0 {
+	if keepLauncher {
+		return 0
+	}
+	if code := stopInstalledLauncher(profile, appDir, elevated, launcherNameOverride); code != 0 {
 		return code
 	}
 	return 0
@@ -1937,7 +2017,7 @@ func fetchDaemonStatus(port int, token string) (*daemonStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("X-WorkDaddy-Token", token)
+	request.Header.Set("X-WorkBabby-Token", token)
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
@@ -2080,17 +2160,73 @@ func appendLog(dir string, args ...any) *os.File {
 	return file
 }
 
+// writeHostRestartHold 与 scripts/daemon-exit.js 的 host-restart.json 格式一致：
+// 独立应用在宿主重启期间暂停「宿主退出后自动退出」，避免确认宿主进程的这几秒里窗口先被关掉。
+func writeHostRestartHold(dir string, hold time.Duration) {
+	if dir == "" || hold <= 0 {
+		return
+	}
+	payload := fmt.Sprintf(`{"pid":%d,"until":%d}`, os.Getpid(), time.Now().Add(hold).UnixMilli())
+	tmp := filepath.Join(dir, "host-restart.json.tmp."+strconv.Itoa(os.Getpid()))
+	if os.WriteFile(tmp, []byte(payload), 0600) != nil || os.Rename(tmp, filepath.Join(dir, "host-restart.json")) != nil {
+		_ = os.Remove(tmp)
+	}
+}
+
+// spawnHostClientEnsure 派发后台宿主启动任务（win-launcher.js --standalone-host-only）。
+// 重复点击启动器或激活独立应用面板时，即使后台服务与面板已经存在，也要确保宿主客户端打开；
+// 宿主只剩没有可见窗口的残留进程时由 JS 侧按产品规则收敛后重启。
+func spawnHostClientEnsure(appDir, profile string) bool {
+	dir, err := dataDir(profile)
+	if err != nil {
+		return false
+	}
+	launcher := filepath.Join(appDir, "scripts", "win-launcher.js")
+	if _, err := os.Stat(launcher); err != nil {
+		return false
+	}
+	node := filepath.Join(appDir, "scripts", "runtime", "node", "node.exe")
+	if _, err := os.Stat(node); err != nil {
+		fallback := sourceTreeFallbackNode(appDir)
+		if fallback == "" {
+			if file := appendLog(dir, "spawn host client ensure failed: node runtime not found"); file != nil {
+				file.Close()
+			}
+			return false
+		}
+		node = fallback
+	}
+	writeHostRestartHold(dir, 30*time.Second)
+	cmd := exec.Command(node, launcher, "--standalone-host-only")
+	cmd.Dir = filepath.Join(appDir, "scripts")
+	cmd.Env = append(os.Environ(), "WBSWITCH_NATIVE_LAUNCHER=1", "WBSWITCH_NATIVE_WINDOW=1",
+		"WBSWITCH_PROFILE="+profile, "WBSWITCH_APP_DIR="+appDir)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: detachedProcessFlag | createProcessGroupFlag}
+	if err := cmd.Start(); err != nil {
+		if file := appendLog(dir, "spawn host client ensure failed:", err); file != nil {
+			file.Close()
+		}
+		return false
+	}
+	pid := cmd.Process.Pid
+	_ = cmd.Process.Release()
+	if file := appendLog(dir, "spawn host client ensure", "profile="+profile, "pid="+strconv.Itoa(pid)); file != nil {
+		file.Close()
+	}
+	return true
+}
+
 func startupFailureMessage(code int) string {
 	var detail string
 	switch code {
 	case 3:
-		detail = "等待 WorkBuddy 调试端口超时。请确认官方更新已完成，并完全退出旧实例后从 WorkDaddy 重试。"
+		detail = "等待 WorkBuddy 调试端口超时。请确认官方更新已完成，并完全退出旧实例后从 WorkBabby 重试。"
 	case exitAccessDenied:
 		detail = "无法以当前权限检查或关闭旧 WorkBuddy 实例。请手动退出旧实例，检查 WorkBuddy 的兼容性设置，取消“以管理员身份运行”后重试。"
 	case exitIdentityMismatch:
 		detail = "无法验证旧进程的路径、账号或会话身份，已停止操作。请手动退出旧实例后重试；若仍失败，请重新选择客户端安装路径。"
 	case exitPreserveLifecycle:
-		detail = "无法安全确认当前组件的归属，已保留现有进程。请手动退出当前客户端及其 WorkDaddy 后重试。"
+		detail = "无法安全确认当前组件的归属，已保留现有进程。请手动退出当前客户端及其 WorkBabby 后重试。"
 	case 14:
 		detail = "WorkBuddy 启动进程异常退出。请等待官方更新完成后重试；具体退出码（含十六进制）见日志。"
 	case 15:
@@ -2104,7 +2240,7 @@ func startupFailureMessage(code int) string {
 func runNodeLauncher(appDir, profile string) int {
 	dir, err := dataDir(profile)
 	if err != nil {
-		messageBox(productName(profile), "无法确定 WorkDaddy 数据目录："+err.Error(), mbOK|mbIconError)
+		messageBox(productName(profile), "无法确定 WorkBabby 数据目录："+err.Error(), mbOK|mbIconError)
 		return exitFailure
 	}
 	logFile := appendLog(dir, "launch", "profile="+profile, "appDir="+appDir)
@@ -2162,7 +2298,7 @@ func runNodeLauncher(appDir, profile string) int {
 			}
 		}
 		if code == exitWorkBuddyRunning {
-			choice := messageBox(productName(profile), "WorkBuddy 已经打开，但没有启用 WorkDaddy 所需的调试端口。\n\n请完全退出 WorkBuddy，然后点击“重试”。", mbRetryCancel|mbIconWarning)
+			choice := messageBox(productName(profile), "WorkBuddy 已经打开，但没有启用 WorkBabby 所需的调试端口。\n\n请完全退出 WorkBuddy，然后点击“重试”。", mbRetryCancel|mbIconWarning)
 			if choice == idRetry {
 				continue
 			}
@@ -2177,6 +2313,87 @@ func runNodeLauncher(appDir, profile string) int {
 		}
 		return code
 	}
+}
+
+// parsePrintedDataDir 解析 data-dir-migration.js --print-data-dir 的输出（只取最后一行的绝对路径）。
+func parsePrintedDataDir(output string) string {
+	lines := strings.Split(strings.ReplaceAll(output, "\r\n", "\n"), "\n")
+	for index := len(lines) - 1; index >= 0; index-- {
+		line := strings.TrimSpace(lines[index])
+		if line == "" {
+			continue
+		}
+		if filepath.IsAbs(line) {
+			return filepath.Clean(line)
+		}
+		return ""
+	}
+	return ""
+}
+
+// configuredDataDir 返回 JS 启动器初始使用的数据目录：显式 WBSWITCH_DATA_DIR 优先，否则按 profile 默认。
+func configuredDataDir(profile string) (string, error) {
+	if override := strings.TrimSpace(os.Getenv("WBSWITCH_DATA_DIR")); override != "" {
+		return filepath.Clean(override), nil
+	}
+	return defaultDataDir(profile)
+}
+
+// needDataDirScript 判断是否需要调用迁移脚本拿生效目录：
+// 与 win-launcher.js 一致的输入是“显式 WBSWITCH_DATA_DIR”或“旧品牌 WorkDaddy 存在且新目录无迁移标记”。
+func needDataDirScript() bool {
+	if strings.TrimSpace(os.Getenv("WBSWITCH_DATA_DIR")) != "" {
+		return true
+	}
+	root := strings.TrimSpace(os.Getenv("APPDATA"))
+	if root == "" {
+		return false
+	}
+	if _, err := os.Stat(filepath.Join(root, "WorkDaddy")); err != nil {
+		return false
+	}
+	if _, err := os.Stat(filepath.Join(root, "WorkBabby", ".migrated-from-workdaddy.json")); err == nil {
+		return false
+	}
+	return true
+}
+
+// resolveLaunchDataDir 在读取任何数据目录状态前解析生效数据目录：
+// 品牌改名过渡（WorkDaddy → WorkBabby）时调用同一份 data-dir-migration.js，取得与
+// scripts/win-launcher.js 相同的 effectiveDataDir。迁移被跳过或失败时 JS 会继续使用旧目录，
+// Go 侧必须使用同一目录读写 ui-port.json / webview2 / 日志，否则会误报“无法确定本地服务端口”。
+func resolveLaunchDataDir(appDir, profile string) {
+	configured, err := configuredDataDir(profile)
+	if err != nil {
+		launchDataDirOverride = ""
+		return
+	}
+	if !needDataDirScript() {
+		launchDataDirOverride = configured
+		return
+	}
+	script := filepath.Join(appDir, "scripts", "data-dir-migration.js")
+	node := filepath.Join(appDir, "scripts", "runtime", "node", "node.exe")
+	if info, statErr := os.Stat(script); statErr != nil || info.IsDir() {
+		launchDataDirOverride = configured
+		return
+	}
+	if info, statErr := os.Stat(node); statErr != nil || info.IsDir() {
+		launchDataDirOverride = configured
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, script, "--print-data-dir", "--configured-data-dir", configured)
+	// 子进程 cwd 不能位于安装目录下的 scripts：更新构建产物时可能替换正在使用的脚本，
+	// 且启动目录会受相对路径/预加载模块解析影响；统一放到系统临时目录。
+	cmd.Dir = os.TempDir()
+	output, _ := cmd.Output()
+	resolved := parsePrintedDataDir(string(output))
+	if resolved == "" {
+		resolved = configured
+	}
+	launchDataDirOverride = resolved
 }
 
 func helperMain(appDir, profile string) (bool, int) {
@@ -2272,6 +2489,11 @@ func helperMain(appDir, profile string) (bool, int) {
 			return true, exitFailure
 		}
 		if len(matches) > 0 {
+			// --window 额外要求存在可见宿主主窗口：只有残留进程没有窗口时返回 16，
+			// 启动器据此结束残留进程并重新打开宿主客户端。
+			if hasArgument("--window") && standaloneHostWindow(profile) == 0 {
+				return true, exitWorkBuddyWindowless
+			}
 			return true, exitWorkBuddyRunning
 		}
 		return true, 0
@@ -2305,7 +2527,7 @@ func helperMain(appDir, profile string) (bool, int) {
 		if targetApp == "" {
 			targetApp = appDir
 		}
-		code := stopLifecycle(profile, targetApp, elevated)
+		code := stopLifecycle(profile, targetApp, elevated, argumentValue("--stop-data-dir"), argumentValue("--stop-launcher-name"), hasArgument("--keep-launcher"))
 		if code == exitAccessDenied && !elevated {
 			// A standard helper cannot terminate an elevated lifecycle. Before
 			// failing closed, prove with the per-profile API token that the
@@ -2342,6 +2564,9 @@ func main() {
 	if handled, code := helperMain(appDir, profile); handled {
 		os.Exit(code)
 	}
+	// 品牌改名过渡（WorkDaddy → WorkBabby）：在读取任何数据目录状态前解析生效数据目录；
+	// 旧数据目录存在且尚未迁移（或显式设置 WBSWITCH_DATA_DIR）时调用同一份 JS 迁移脚本。
+	resolveLaunchDataDir(appDir, profile)
 	// 维护锁在 helperMain 之后检查：--stop-lifecycle 等停止分支必须豁免。
 	// 死 PID 锁在拉起 daemon/宿主前先做恢复判定：能力满足时 detached 触发 -RecoverOnly，
 	// 恢复成功继续启动；需要手动恢复时提示并退出；正常维护期仍直接退出不占安装目录。
@@ -2405,7 +2630,7 @@ func main() {
 	}
 	if isStandaloneAppProfile(profile) {
 		// 独立应用：守护进程就绪后由启动器自己弹出原生应用窗口（内嵌 WebView2），
-		// 不再是额外的浏览器窗口，任务栏图标就是 WorkDaddyLauncher.exe 自己。
+		// 不再是额外的浏览器窗口，任务栏图标就是 WorkBabbyLauncher.exe 自己。
 		os.Exit(runStandaloneAppWindow(appDir, profile))
 	}
 	os.Exit(0)

@@ -26,7 +26,7 @@ workbuddy_default_auth() {
   if [ -e "$candidate" ] || [ -e "$candidate.migrated" ]; then printf '%s' "$candidate"; else printf '%s' "$legacy"; fi
 }
 case "$PROFILE" in
-  workbuddy-ai) APP_NAME="WorkBuddy AI"; APP_BIN="/Applications/WorkBuddy AI.app/Contents/MacOS/Electron"; DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkDaddy/profiles/workbuddy-ai"; DEFAULT_UI_PORT=47833; AUTH_DEFAULT="$(workbuddy_default_auth "$HOME/.workbuddy-ai" workbuddy-desktop-ai.info "$HOME/Library/Application Support/CodeBuddyExtension/Data/Public/auth/workbuddy-desktop-ai.info")" ;;
+  workbuddy-ai) APP_NAME="WorkBuddy AI"; APP_BIN="/Applications/WorkBuddy AI.app/Contents/MacOS/Electron"; DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkBabby/profiles/workbuddy-ai"; DEFAULT_UI_PORT=47833; AUTH_DEFAULT="$(workbuddy_default_auth "$HOME/.workbuddy-ai" workbuddy-desktop-ai.info "$HOME/Library/Application Support/CodeBuddyExtension/Data/Public/auth/workbuddy-desktop-ai.info")" ;;
   codebuddy-cn)
     APP_NAME="WorkBuddy Code CN"
     APP_BIN="/Applications/WorkBuddy Code CN.app/Contents/MacOS/Electron"
@@ -34,7 +34,7 @@ case "$PROFILE" in
       APP_NAME="CodeBuddy CN"
       APP_BIN="/Applications/CodeBuddy CN.app/Contents/MacOS/Electron"
     fi
-    DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkDaddy/profiles/codebuddy-cn"; DEFAULT_UI_PORT=47834; AUTH_DEFAULT="" ;;
+    DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkBabby/profiles/codebuddy-cn"; DEFAULT_UI_PORT=47834; AUTH_DEFAULT="" ;;
   codebuddy-intl)
     APP_NAME="WorkBuddy Code"
     APP_BIN="/Applications/WorkBuddy Code.app/Contents/MacOS/Electron"
@@ -42,8 +42,8 @@ case "$PROFILE" in
       APP_NAME="CodeBuddy"
       APP_BIN="/Applications/CodeBuddy.app/Contents/MacOS/Electron"
     fi
-    DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkDaddy/profiles/codebuddy-intl"; DEFAULT_UI_PORT=47835; AUTH_DEFAULT="" ;;
-  *) PROFILE="workbuddy-cn"; APP_NAME="WorkBuddy"; APP_BIN="/Applications/WorkBuddy.app/Contents/MacOS/Electron"; DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkDaddy"; DEFAULT_UI_PORT=47832; AUTH_DEFAULT="$(workbuddy_default_auth "$HOME/.workbuddy" workbuddy-desktop.info "$HOME/Library/Application Support/CodeBuddyExtension/Data/Public/auth/workbuddy-desktop.info")" ;;
+    DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkBabby/profiles/codebuddy-intl"; DEFAULT_UI_PORT=47835; AUTH_DEFAULT="" ;;
+  *) PROFILE="workbuddy-cn"; APP_NAME="WorkBuddy"; APP_BIN="/Applications/WorkBuddy.app/Contents/MacOS/Electron"; DEFAULT_DATA_DIR="$HOME/Library/Application Support/WorkBabby"; DEFAULT_UI_PORT=47832; AUTH_DEFAULT="$(workbuddy_default_auth "$HOME/.workbuddy" workbuddy-desktop.info "$HOME/Library/Application Support/CodeBuddyExtension/Data/Public/auth/workbuddy-desktop.info")" ;;
 esac
 
 # 企业版可能在 /Applications 下使用不同的 .app 名称。官方路径优先，
@@ -94,7 +94,7 @@ APP_DISCOVERY_ERROR=""
 APP_DISCOVERY_MULTIPLE=0
 discover_workbuddy_app || true
 export WBSWITCH_PROFILE="$PROFILE"
-LABEL="com.workbuddy.workdaddy.${PROFILE}"
+LABEL="com.workbuddy.workbabby.${PROFILE}"
 PLIST="$HOME/Library/LaunchAgents/${LABEL}.plist"
 LEGACY_LABEL="com.workbuddy.hellobuddy"
 LEGACY_PLIST="$HOME/Library/LaunchAgents/${LEGACY_LABEL}.plist"
@@ -134,7 +134,7 @@ trap on_relaunch_exit EXIT
 
 # 若用户通过 workbuddy-target.json 指定了企业客户端，配置优先于自动发现。
 if [ -f "$DIR/scripts/workbuddy-target.js" ]; then
-  TARGET_ERR="/tmp/workdaddy-target-$$.err"
+  TARGET_ERR="/tmp/workbabby-target-$$.err"
   TARGET_BIN="$("$NODE_BIN" "$DIR/scripts/workbuddy-target.js" --resolve --profile="$PROFILE" --data-dir="$DATA_DIR" 2>"$TARGET_ERR")" || {
     echo "错误：WorkBuddy 目标配置无效: $(tr '\n' ' ' <"$TARGET_ERR")"
     rm -f "$TARGET_ERR"
@@ -199,7 +199,7 @@ fi
 
 # 清理旧版常驻服务和旧 profile 自启项，但保留账号数据；daemon 仅由本次手动执行启动。
 for old_profile in "$PROFILE"; do
-  old_label="com.workbuddy.workdaddy.${old_profile}"
+  old_label="com.workbuddy.workbabby.${old_profile}"
   old_plist="$HOME/Library/LaunchAgents/${old_label}.plist"
   launchctl bootout "gui/$(id -u)" "$old_plist" 2>/dev/null || true
   launchctl remove "$old_label" 2>/dev/null || true
@@ -279,17 +279,17 @@ restore_login() {
 
 launch_plugin() {
   # ---------- 1. 手动启动 daemon（不注册 launchd，避免多个 profile 登录自启） ----------
-  if ! curl -s -m 1 "http://127.0.0.1:${UI_PORT}/api/status" >/dev/null 2>&1; then
-    echo "==> 手动启动 WorkDaddy 守护进程"
+  if ! curl -s --noproxy '*' -m 1 "http://127.0.0.1:${UI_PORT}/api/status" >/dev/null 2>&1; then
+    echo "==> 手动启动 WorkBabby 守护进程"
     mkdir -p "$DATA_DIR/accounts"
     WBSWITCH_PROFILE="$PROFILE" WBSWITCH_DATA_DIR="$DATA_DIR" WBSWITCH_PORT="$UI_PORT" nohup "$NODE_BIN" "$DIR/scripts/daemon.js" >> "$DATA_DIR/daemon.log" 2>&1 &
     disown 2>/dev/null || true
   else
-    echo "==> WorkDaddy 守护进程已运行，跳过启动"
+    echo "==> WorkBabby 守护进程已运行，跳过启动"
   fi
 
   for i in $(seq 1 30); do
-    curl -s -m 1 "http://127.0.0.1:${UI_PORT}/api/status" >/dev/null 2>&1 && { echo "==> 守护进程运行中"; break; }
+    curl -s --noproxy '*' -m 1 "http://127.0.0.1:${UI_PORT}/api/status" >/dev/null 2>&1 && { echo "==> 守护进程运行中"; break; }
     sleep 1
   done
 

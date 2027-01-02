@@ -9,7 +9,7 @@ const test = require('node:test');
 const { spawnSync } = require('node:child_process');
 const sessionSync = require('../session-sync');
 function tempRoot(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-sync-incremental-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-sync-incremental-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -146,4 +146,23 @@ test('提交后落盘前崩溃：启动恢复不得截断已提交追加', async
   assert.deepEqual([recovered.recovered, recovered.retained], [0, 1]);
   assert.deepEqual(fs.readFileSync(targetFile), expected, '已提交的追加不能被截断');
   assert.equal(JSON.parse(fs.readFileSync(journalFile, 'utf8')).status, 'recovery-needed');
+});
+
+test('会话体积缓存：含会话日志的叶子目录不缓存，原地追加后立即返回新大小', async (t) => {
+  const root = tempRoot(t);
+  const liveDir = path.join(root, 'workspace', 'sessions', 'live-1');
+  fs.mkdirSync(liveDir, { recursive: true });
+  const logFile = path.join(liveDir, 'transcript.jsonl');
+  fs.writeFileSync(logFile, 'abc');
+  const attDir = path.join(root, 'workspace', 'sessions', 'live-1', 'attachments');
+  fs.mkdirSync(attDir, { recursive: true });
+  fs.writeFileSync(path.join(attDir, 'image.png'), '12345');
+  sessionSync.clearSessionSizeDirectoryCache();
+  const first = await sessionSync.readSessionSizes(root, ['live-1']);
+  assert.equal(first.get('live-1'), 8, '日志 3 字节 + 附件 5 字节');
+  // 原地追加不改变目录 mtime/size，含日志的目录不缓存，第二次立即读到新大小。
+  fs.appendFileSync(logFile, 'defgh');
+  const second = await sessionSync.readSessionSizes(root, ['live-1']);
+  assert.equal(second.get('live-1'), 13, '追加 5 字节后立即反映实时大小');
+  sessionSync.clearSessionSizeDirectoryCache();
 });

@@ -12,7 +12,7 @@ const sharedPool = require('../shared-session-pool.js');
 const { getProfile } = require('../profiles.js');
 
 function tempDir(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-row-restore-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-row-restore-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -76,7 +76,7 @@ test('备份库多出的列不写主库，备份库缺失明确报错，空 ids 
   assert.deepEqual([noIds.error, rowRestore.applyRowRestore({ plan: noIds, liveDbPath: liveDb }).inserted], ['', 0], '没有 id 时不需要读库');
 });
 
-test('CodeDaddy 的 conversations 表同样能补回缺失行', (t) => {
+test('CodeBabby 的 conversations 表同样能补回缺失行', (t) => {
   const root = tempDir(t), backupDb = path.join(root, 'backup.db'), liveDb = path.join(root, 'live.db');
   const rows = [{ id: 'c-keep', user_id: 'uid-a', title: '保留', workspace: 'D:/proj', updated_at: 100 }, { id: 'c-gone', user_id: 'uid-b', title: '被删副本', workspace: 'D:/proj', updated_at: 90 }];
   for (const [file, list] of [[backupDb, rows], [liveDb, rows.filter((row) => row.id === 'c-keep')]]) {
@@ -140,7 +140,7 @@ test('主库缺失不创建空文件，写入失败整批回滚', (t) => {
   assert.deepEqual([rollbackPlan.error, rollbackPlan.rows.length, applied.inserted, /boom/.test(applied.error), sessionIds(rollbackLive)], ['', 3, 0, true, []], '事务必须整体回滚');
 });
 
-// 共享池备份/恢复必须走同一个会话库路径来源：CodeDaddy 的 catalog 库是
+// 共享池备份/恢复必须走同一个会话库路径来源：CodeBabby 的 catalog 库是
 // <dataRoot>/codebuddy.db，不能和 IDE 会话索引库（codebuddy-sessions.vscdb）混用。
 function readSource(...segments) {
   return fs.readFileSync(path.join(__dirname, '..', ...segments), 'utf8')
@@ -159,7 +159,7 @@ function sessionDbPathFor(profile) {
     PROFILE: profile,
     sharedPoolDbFileName: () => profile.capabilities.poolDbName,
     // 会话库路径在 daemon 里经过运行期解析（数据目录被迁移时会自动切换），
-    // 这里只需验证 WorkBuddy 走会话库、CodeDaddy 走 catalog 库的分支关系。
+    // 这里只需验证 WorkBuddy 走会话库、CodeBabby 走 catalog 库的分支关系。
     resolveSessionDbPath: () => profile.sessionDb,
   };
   vm.createContext(sandbox);
@@ -167,13 +167,13 @@ function sessionDbPathFor(profile) {
   return sandbox.pick();
 }
 
-test('CodeDaddy 备份/恢复指向 catalog 库，WorkBuddy 保持 sessionDb', () => {
+test('CodeBabby 备份/恢复指向 catalog 库，WorkBuddy 保持 sessionDb', () => {
   const codebuddy = getProfile('codebuddy-cn');
   assert.equal(codebuddy.capabilities.poolDbName, 'codebuddy.db');
   assert.equal(
     sessionDbPathFor(codebuddy),
     path.join(codebuddy.dataRoot, 'codebuddy.db'),
-    'CodeDaddy 必须备份 ~/.codebuddy/codebuddy.db'
+    'CodeBabby 必须备份 ~/.codebuddy/codebuddy.db'
   );
   assert.notEqual(sessionDbPathFor(codebuddy), codebuddy.sessionDb, '不能覆盖 IDE 会话索引库');
 

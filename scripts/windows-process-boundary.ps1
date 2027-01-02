@@ -103,14 +103,14 @@ function Test-StrictCommandTokenPath {
 # 本机 13 个 WorkBuddy 进程实测要 13 到 19 秒，超过进程枚举 10 秒超时，导致客户端
 # 安装目录解析失败、注入安装根退回默认路径，页面 URL 不在该目录下后被拒绝注入。
 # 改为进程令牌查询，返回格式与原先的 Domain\User 一致。
-if (-not ('WorkDaddyNativeProcessOwner' -as [type])) {
+if (-not ('WorkBabbyNativeProcessOwner' -as [type])) {
   Add-Type -TypeDefinition @'
 using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 
-public static class WorkDaddyNativeProcessOwner {
+public static class WorkBabbyNativeProcessOwner {
   private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
   private const uint TOKEN_QUERY = 0x0008;
   private const int TokenUser = 1;
@@ -128,7 +128,7 @@ public static class WorkDaddyNativeProcessOwner {
     IntPtr process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
     if (process == IntPtr.Zero) {
       int error = Marshal.GetLastWin32Error();
-      if (error == 87) throw new InvalidOperationException("WORKDADDY_PROCESS_GONE");
+      if (error == 87) throw new InvalidOperationException("WORKBABBY_PROCESS_GONE");
       throw new Win32Exception(error);
     }
     try {
@@ -158,15 +158,24 @@ public static class WorkDaddyNativeProcessOwner {
 '@
 }
 
-function ConvertTo-WorkDaddyProcessRecord {
+function ConvertTo-WorkBabbyProcessRecord {
   param([Parameter(Mandatory = $true)]$Process)
   $processId = 0
   if (-not [int]::TryParse([string]$Process.ProcessId, [ref]$processId) -or $processId -le 0 -or
-      [string]::IsNullOrWhiteSpace([string]$Process.Name) -or
-      [string]::IsNullOrWhiteSpace([string]$Process.ExecutablePath) -or
+      [string]::IsNullOrWhiteSpace([string]$Process.Name)) { throw 'CIM 进程身份字段不完整' }
+  # 进程刚创建或正在退出时 CIM 可能读不到可执行路径或命令行（任务运行中进程频繁起落）：
+  # 短暂重读，进程已消失按不存在处理，仍读不到才按不可验证失败关闭。
+  for ($attempt = 0; $attempt -lt 3 -and ([string]::IsNullOrWhiteSpace([string]$Process.ExecutablePath) -or
+      [string]::IsNullOrWhiteSpace([string]$Process.CommandLine)); $attempt++) {
+    Start-Sleep -Milliseconds 120
+    $refreshed = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$processId" -ErrorAction SilentlyContinue
+    if ($null -eq $refreshed) { return $null }
+    $Process = $refreshed
+  }
+  if ([string]::IsNullOrWhiteSpace([string]$Process.ExecutablePath) -or
       [string]::IsNullOrWhiteSpace([string]$Process.CommandLine)) { throw 'CIM 进程身份字段不完整' }
   try {
-    $owner = [WorkDaddyNativeProcessOwner]::GetOwner($processId)
+    $owner = [WorkBabbyNativeProcessOwner]::GetOwner($processId)
   } catch {
     if (Test-CimProcessDisappearedError $_) { return $null }
     throw
@@ -195,7 +204,7 @@ function ConvertTo-WorkDaddyProcessRecord {
 function Test-CimProcessDisappearedError {
   param([Parameter(Mandatory = $true)]$ErrorRecord)
   $text = ([string]$ErrorRecord.Exception + ' ' + [string]$ErrorRecord).Trim()
-  if ($text -match '(?i)(0x80041002|ObjectNotFound|not found|不存在|WORKDADDY_PROCESS_GONE)') { return $true }
+  if ($text -match '(?i)(0x80041002|ObjectNotFound|not found|不存在|WORKBABBY_PROCESS_GONE)') { return $true }
   # 中文 Windows 的 WMI ObjectNotFound 文本只有「找不到」，既没有 HRESULT 也没有
   # not found。按英文匹配会把它当成「进程行无法验证」，于是退出客户端、恢复备份
   # 永远失败关闭在「无法确认客户端进程状态」，而进程其实已经退掉。
@@ -203,9 +212,9 @@ function Test-CimProcessDisappearedError {
   return $text -match '(找不到|未找到)\s*$'
 }
 
-function ConvertTo-WorkDaddyProcessRecordIfPresent {
+function ConvertTo-WorkBabbyProcessRecordIfPresent {
   param([Parameter(Mandatory = $true)]$Process)
-  try { return ConvertTo-WorkDaddyProcessRecord -Process $Process }
+  try { return ConvertTo-WorkBabbyProcessRecord -Process $Process }
   catch {
     if (Test-CimProcessDisappearedError $_) { return $null }
     # 保留无法验证的匹配行作为错误标记，交给调用方标记枚举不完整；
@@ -214,7 +223,7 @@ function ConvertTo-WorkDaddyProcessRecordIfPresent {
     $parsedProcessId = 0
     if ([int]::TryParse([string]$Process.ProcessId, [ref]$parsedProcessId)) { $processId = $parsedProcessId }
     return [pscustomobject]@{
-      WorkDaddyProcessError = [pscustomobject]@{
+      WorkBabbyProcessError = [pscustomobject]@{
         Code = 'unreadable-process'
         Message = [string]$_.Exception.Message
         ProcessId = $processId
@@ -282,7 +291,7 @@ function Get-StrictProcessRecord {
   $rows = @(Get-CimInstance Win32_Process -Filter ("ProcessId = {0}" -f $ProcessId) -ErrorAction Stop)
   if ($rows.Count -eq 0) { return $null }
   if ($rows.Count -ne 1) { throw "PID $ProcessId 的 CIM 记录不唯一" }
-  $record = ConvertTo-WorkDaddyProcessRecord -Process $rows[0]
+  $record = ConvertTo-WorkBabbyProcessRecord -Process $rows[0]
   if ($null -eq $record) { return $null }
   if ([int]$record.ProcessId -ne $ProcessId) { throw "PID $ProcessId 的 CIM 记录不匹配" }
   return $record
@@ -413,7 +422,7 @@ function Get-UniqueListeningProcessId {
   return [int]$ids[0]
 }
 
-function Get-AuthenticatedWorkDaddyStatus {
+function Get-AuthenticatedWorkBabbyStatus {
   param(
     [Parameter(Mandatory = $true)][string]$DataDir,
     [Parameter(Mandatory = $true)][int]$Port,
@@ -431,34 +440,34 @@ function Get-AuthenticatedWorkDaddyStatus {
     $response = Invoke-WebRequest `
       -UseBasicParsing `
       -Uri ("http://127.0.0.1:$Port/api/status") `
-      -Headers @{ 'X-WorkDaddy-Token' = $token } `
+      -Headers @{ 'X-WorkBabby-Token' = $token } `
       -TimeoutSec 8 `
       -ErrorAction Stop
     $status = $response.Content | ConvertFrom-Json -ErrorAction Stop
   } catch {
-    throw ('无法通过本地身份凭证确认正在运行的 WorkDaddy: ' + $_.Exception.Message)
+    throw ('无法通过本地身份凭证确认正在运行的 WorkBabby: ' + $_.Exception.Message)
   }
   $statusPid = 0
   if ($null -eq $status -or $status.ok -ne $true -or
       -not [int]::TryParse([string]$status.pid, [ref]$statusPid) -or $statusPid -le 0) {
-    throw '本地 WorkDaddy 状态中的 PID 无效'
+    throw '本地 WorkBabby 状态中的 PID 无效'
   }
-  if ([string]$status.profile.id -cne $ExpectedProfile) { throw '本地 WorkDaddy profile 不匹配' }
+  if ([string]$status.profile.id -cne $ExpectedProfile) { throw '本地 WorkBabby profile 不匹配' }
   if (-not $AllowVersionMismatch -and [string]$status.version -cne $ExpectedVersion) {
-    throw '本地 WorkDaddy version 不匹配'
+    throw '本地 WorkBabby version 不匹配'
   }
-  if ([string]$status.privilege -cne 'elevated') { throw '本地 WorkDaddy 不是管理员权限进程' }
+  if ([string]$status.privilege -cne 'elevated') { throw '本地 WorkBabby 不是管理员权限进程' }
   if ([string]::IsNullOrWhiteSpace([string]$status.dataDir)) {
-    throw '本地 WorkDaddy 未接受当前 profile 身份凭证'
+    throw '本地 WorkBabby 未接受当前 profile 身份凭证'
   }
   $expectedDataDir = [IO.Path]::GetFullPath($DataDir).TrimEnd([IO.Path]::DirectorySeparatorChar)
   $actualDataDir = [IO.Path]::GetFullPath([string]$status.dataDir).TrimEnd([IO.Path]::DirectorySeparatorChar)
   if (-not [StringComparer]::OrdinalIgnoreCase.Equals($expectedDataDir, $actualDataDir)) {
-    throw '本地 WorkDaddy 数据目录不匹配'
+    throw '本地 WorkBabby 数据目录不匹配'
   }
   $listenerPid = Get-UniqueListeningProcessId -Port $Port
   if ($null -eq $listenerPid -or $listenerPid -ne $statusPid) {
-    throw '本地 WorkDaddy 状态 PID 与监听 PID 不匹配'
+    throw '本地 WorkBabby 状态 PID 与监听 PID 不匹配'
   }
   return $status
 }
@@ -504,23 +513,36 @@ function Resolve-ExpectedNativeLauncher {
     [Parameter(Mandatory = $true)][string]$Profile
   )
   $fileBase = @{
-    'workbuddy-cn' = 'WorkDaddy'
-    'workbuddy-ai' = 'WorkDaddyAI'
-    'codebuddy-cn' = 'CodeDaddyCN'
-    'codebuddy-intl' = 'CodeDaddy'
+    'workbuddy-cn' = 'WorkBabby'
+    'workbuddy-ai' = 'WorkBabbyAI'
+    'codebuddy-cn' = 'CodeBabby'
+    'codebuddy-intl' = 'CodeBabbyAI'
   }[$Profile]
   if ([string]::IsNullOrWhiteSpace($fileBase)) { throw "不支持的 profile: $Profile" }
   $primary = Join-Path $AppDir ($fileBase + 'Launcher.exe')
   if (Test-Path -LiteralPath $primary -PathType Leaf) { return $primary }
-  # 动态拼接旧名，避免打包脚本的品牌字符串替换把回退分支改写成产品专属名。
-  $legacyName = 'WorkDaddy' + 'Launcher.exe'
-  $legacy = Join-Path $AppDir $legacyName
+  # 旧品牌（≤ 5.2.0.25）启动器名按 profile 映射回退：WorkDaddy / WorkDaddyAI /
+  # CodeDaddyCN / CodeDaddy，另保留通用旧名 WorkDaddy 兜底（老开发目录/未知产品）。
+  # 动态分片拼接，避免打包脚本按产品替换品牌字符串时误改回退分支。
+  $legacyBase = @{
+    'workbuddy-cn' = ('Work' + 'Daddy')
+    'workbuddy-ai' = ('Work' + 'DaddyAI')
+    'codebuddy-cn' = ('Code' + 'DaddyCN')
+    'codebuddy-intl' = ('Code' + 'Daddy')
+  }[$Profile]
+  $legacyNames = New-Object 'System.Collections.Generic.List[string]'
+  if (-not [string]::IsNullOrWhiteSpace($legacyBase)) { $legacyNames.Add($legacyBase + 'Launcher.exe') }
+  $genericLegacy = ('Work' + 'Daddy') + 'Launcher.exe'
+  if (-not $legacyNames.Contains($genericLegacy)) { $legacyNames.Add($genericLegacy) }
   $profileIdFile = Join-Path $AppDir 'scripts\profile-id.txt'
   $profileId = if (Test-Path -LiteralPath $profileIdFile -PathType Leaf) {
     (Get-Content -LiteralPath $profileIdFile -Raw -ErrorAction Stop).Trim()
   } else { '' }
-  if (Test-Path -LiteralPath $legacy -PathType Leaf) {
-    if ([string]::IsNullOrWhiteSpace($profileId) -or $profileId -ieq $Profile) { return $legacy }
+  foreach ($legacyName in $legacyNames) {
+    $legacy = Join-Path $AppDir $legacyName
+    if (Test-Path -LiteralPath $legacy -PathType Leaf) {
+      if ([string]::IsNullOrWhiteSpace($profileId) -or $profileId -ieq $Profile) { return $legacy }
+    }
   }
   return $primary
 }
@@ -531,7 +553,11 @@ function Assert-ExpectedNativeLauncherPath {
     [Parameter(Mandatory = $true)][string]$AppDir
   )
   # 纯字符串路径比较：回滚时 $AppDir 可能已被移入 .old，不能要求文件当前存在。
-  $allowedNames = @('WorkDaddy', 'WorkDaddyAI', 'CodeDaddyCN', 'CodeDaddy') | ForEach-Object { $_ + 'Launcher.exe' }
+  # 新品牌四名 + 旧品牌四名（≤ 5.2.0.25 回滚/原地升级仍需校验）；旧名动态拼接避免被品牌替换误改。
+  $allowedNames = @(
+    'WorkBabby', 'WorkBabbyAI', 'CodeBabby', 'CodeBabbyAI',
+    ('Work' + 'Daddy'), ('Work' + 'DaddyAI'), ('Code' + 'DaddyCN'), ('Code' + 'Daddy')
+  ) | ForEach-Object { $_ + 'Launcher.exe' }
   $name = [IO.Path]::GetFileName($ExpectedLauncher)
   if ($name -notin $allowedNames) {
     throw "不允许的原生启动器镜像名: $name"
@@ -617,7 +643,7 @@ function Stop-VerifiedNativeLauncher {
   if ($left.Count -gt 0) { throw "原生启动器终止后复活: PID=$($left[0].ProcessId)" }
 }
 
-function Stop-VerifiedWorkDaddyLifecycle {
+function Stop-VerifiedWorkBabbyLifecycle {
   param(
     [Parameter(Mandatory = $true)][string]$DataDir,
     [Parameter(Mandatory = $true)][int]$Port,
@@ -719,7 +745,7 @@ function Stop-VerifiedWorkDaddyLifecycle {
     }
   }
 
-  # 所有候选先完成身份验证；外来监听进程不会导致任何 WorkDaddy 进程被提前终止。
+  # 所有候选先完成身份验证；外来监听进程不会导致任何 WorkBabby 进程被提前终止。
   if ($null -ne $daemon) {
     $currentListenerPid = Get-UniqueListeningProcessId -Port $Port
     # watchdog 退出后 daemon 可能自行退出并先释放端口；只有被其他 PID
@@ -883,7 +909,7 @@ function Get-WorkBuddyExclusiveBinaryNames {
   }
 }
 
-function Get-WorkDaddyInstallRoot {
+function Get-WorkBabbyInstallRoot {
   param([Parameter(Mandatory = $true)][string]$BinaryPath)
   $full = [IO.Path]::GetFullPath($BinaryPath)
   $dir = [IO.Path]::GetDirectoryName($full)
@@ -916,7 +942,7 @@ function Test-WorkBuddyProcessOwnedByInstall {
       return $true
     }
   }
-  $installRoot = Get-WorkDaddyInstallRoot -BinaryPath $exe
+  $installRoot = Get-WorkBabbyInstallRoot -BinaryPath $exe
   $exclusive = Get-WorkBuddyExclusiveBinaryNames
   $owners = 0
   $belongs = $false

@@ -177,7 +177,7 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
   }
   // 工作区目录里的 .json 既可能是单个 JSON 文档，也可能是逐行 JSON（JSONL）。
   // 例如 modify_backup_v2 的 commit.json：header 行 + 多条索引数组 + 收尾行。
-  // 统一按单文档 JSON.parse 会让 CodeDaddy 自己导出的归档无法再导入。
+  // 统一按单文档 JSON.parse 会让 CodeBabby 自己导出的归档无法再导入。
   function parseWorkspaceJsonText(text) {
     try { return { kind: 'single', value: JSON.parse(text) }; } catch (_) {}
     const lines = String(text).split('\n');
@@ -354,7 +354,7 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
     }
     return result;
   }
-  // CodeDaddy keeps each conversation's request log inside the owning account's
+  // CodeBabby keeps each conversation's request log inside the owning account's
   // history tree. Statistics read that tree instead of the live session
   // registry: a conversation deleted in the client keeps its files, and history
   // left by an older install has no session record at all — both still hold real
@@ -700,14 +700,19 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
     try { replaceFileWithRetry(indexFile, stripIndexEntry(indexFile,id).after, 0o600); }
     finally { releaseIndexLock(lock); }
   }
-  const archiveRoot = '.codedaddy-pool-conflicts';
+  const archiveRoot = '.codebabby-pool-conflicts';
+  // 改名前的冲突归档目录仍需被识别与回收，避免旧归档残留。
+  const LEGACY_ARCHIVE_ROOT = '.codedaddy-pool-conflicts';
   function conflictArchivePath() {
-    const dir = safe(archiveRoot);
-    return fs.existsSync(dir) && fs.statSync(dir).isDirectory() ? dir : '';
+    for (const rootName of [archiveRoot, LEGACY_ARCHIVE_ROOT]) {
+      const dir = safe(rootName);
+      if (fs.existsSync(dir) && fs.statSync(dir).isDirectory()) return dir;
+    }
+    return '';
   }
   // 只回收已全部回滚的空批次。旧版完整路径和仍含用户文件的目录都保留。
   function discardEmptyArchive(relative) {
-    if (!/^\.codedaddy-pool-conflicts\/batch-[a-zA-Z0-9_-]{6}$/.test(relative)) return;
+    if (!/^\.(?:codebabby|codedaddy)-pool-conflicts\/batch-[a-zA-Z0-9_-]{6}$/.test(relative)) return;
     try {
       const dir = safe(relative);
       const files = fs.readdirSync(dir);
@@ -716,33 +721,46 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
       fs.rmdirSync(dir);
     } catch (_) { /* 目录仍被占用时保留 */ }
   }
-  const journalPath = configuredJournalPath ? path.resolve(configuredJournalPath) : path.join(root, '.codedaddy-migration.json');
+  // 迁移 journal 先兼容旧文件名：旧 journal 存在时继续读写旧文件，恢复/清理完成后再自然切到新文件。
+  const configuredJournalPathResolved = configuredJournalPath ? path.resolve(configuredJournalPath) : '';
+  const journalPathNew = path.join(root, '.codebabby-migration.json');
+  const journalPathLegacy = path.join(root, '.codedaddy-migration.json');
+  function resolveJournalPath() {
+    if (configuredJournalPathResolved) return configuredJournalPathResolved;
+    if (fs.existsSync(journalPathNew)) return journalPathNew;
+    if (fs.existsSync(journalPathLegacy)) return journalPathLegacy;
+    return journalPathNew;
+  }
   async function saveJournal(journal) {
     if (!journal) return;
+    const target = resolveJournalPath();
     journal.updatedAt = Date.now();
-    fs.mkdirSync(path.dirname(journalPath), {recursive:true, mode:0o700});
-    await writeMigrationFile(journalPath, JSON.stringify(journal), true);
+    fs.mkdirSync(path.dirname(target), {recursive:true, mode:0o700});
+    await writeMigrationFile(target, JSON.stringify(journal), true);
   }
   async function clearMigrationJournal() {
-    await currentMigration().retryFile(() => fs.unlinkSync(journalPath));
+    const target = resolveJournalPath();
+    await currentMigration().retryFile(() => fs.unlinkSync(target));
   }
   function readJournal() {
-    if (!fs.existsSync(journalPath)) return null;
-    return parseIndex(fs.readFileSync(journalPath, 'utf8'));
+    const target = resolveJournalPath();
+    if (!fs.existsSync(target)) return null;
+    return parseIndex(fs.readFileSync(target, 'utf8'));
   }
   function recoveryError(message, journal) {
     const error = new Error(message + '；迁移状态已保存，请先恢复');
     error.code = 'CODEBUDDY_MIGRATION_RECOVERY_REQUIRED';
-    error.journalPath = journalPath;
+    error.journalPath = resolveJournalPath();
     error.outcomes = journal.records.map(record=>({id:record.id, status:record.outcome || 'unknown'}));
     return error;
   }
   function inspectMigration() {
-    if (!fs.existsSync(journalPath)) return {recoveryRequired:false, outcomes:[]};
+    const target = resolveJournalPath();
+    if (!fs.existsSync(target)) return {recoveryRequired:false, outcomes:[]};
     const journal = readJournal();
     const outcomes = journal.records.map(record=>({id:record.id, status:record.outcome || 'unknown'}));
     const recoveryRequired = journal.records.some(record=>!record.outcome || record.outcome==='unknown');
-    return {recoveryRequired, outcomes, journalPath,
+    return {recoveryRequired, outcomes, journalPath:target,
       reason:recoveryRequired ? 'catalog 提交结果未知，等待核对' : '迁移恢复未完成'};
   }
   // 同一个 ID 在两个账号下都可能有历史文件。以 catalog 原归属为准，目标端
@@ -828,7 +846,7 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
   }
   async function commitBatch(changes,write,options) {
     const moving = changes.filter(change=>change.before && change.after && change.before.userId!==change.after.userId);
-    if (moving.length && fs.existsSync(journalPath)) throw recoveryError('存在未恢复的会话迁移', readJournal());
+    if (moving.length && fs.existsSync(resolveJournalPath())) throw recoveryError('存在未恢复的会话迁移', readJournal());
     const undo=[];
     const journal = moving.length ? {version:1, records:moving.map(change=>({
       id:change.id, before:{...change.before,id:change.id,user_id:change.before.userId,cwd:change.before.cwd},
@@ -972,11 +990,11 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
       // Only a proven not-committed catalog can be rolled back blindly. Unknown
       // outcomes keep the moved files and journal for explicit reconciliation.
       const proven = !writeStarted || (error.migrationOutcomes && error.migrationOutcomes.every(item=>item.status==='not_committed'));
-      if (journal && fs.existsSync(journalPath) && !proven && error.code !== 'CODEBUDDY_MIGRATION_RECOVERY_REQUIRED') throw recoveryError('迁移未完成，禁止盲目回滚', journal);
+      if (journal && fs.existsSync(resolveJournalPath()) && !proven && error.code !== 'CODEBUDDY_MIGRATION_RECOVERY_REQUIRED') throw recoveryError('迁移未完成，禁止盲目回滚', journal);
       let failed=false;
       for(const restore of undo.reverse()) {try {await restore();}catch(_){failed=true;}}
       if (failed) throw recoveryError('迁移回滚未确认', journal);
-      if (journal && fs.existsSync(journalPath)) await clearMigrationJournal();
+      if (journal && fs.existsSync(resolveJournalPath())) await clearMigrationJournal();
       if (archive) discardEmptyArchive(archive);
       throw error;
     }
@@ -991,7 +1009,7 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
           for(const relative of relatives) {
             const original=resolve(relative);
             if(!fs.existsSync(original))continue;
-            const temporary=original+'.codedaddy-delete-'+crypto.randomUUID();
+            const temporary=original+'.codebabby-delete-'+crypto.randomUUID();
             fs.renameSync(original,temporary);staged.push(temporary);
             undo.push(()=>fs.renameSync(temporary,original));
           }
@@ -1021,7 +1039,7 @@ function createCodeBuddyFiles({root, dataRoot, sync, resolveAccountUid = uid => 
   }
   return {conflictArchivePath,register,collect,locateSessionRecordFiles,tokenOptions,restore,remove,snapshot,publish,commit,deleteSessions,recoverMigrations,inspectMigration,hasContent,
     sessionSizes:contentSizes,
-    get journalPath(){return journalPath;},
+    get journalPath(){return resolveJournalPath();},
     sync:{...sync,readSnapshot:snapshot,readSnapshotAsync:async(...args)=>snapshot(...args),
       readSessionSizes:async(_root,ids)=>contentSizes(ids),
       readSessionFingerprintAsync:async(_root,id)=>(await sessionFingerprint(id)).fingerprint,

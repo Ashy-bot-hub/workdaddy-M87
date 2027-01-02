@@ -54,7 +54,7 @@ function makeHoverSandbox(initialStore = {}) {
     },
     store, popover, popoverCalls, accountsPane, summaryBtn,
     setCards: (next) => { cards = next; },
-    WBS_MODEL_RATE_LIMIT_HOVER_KEY: 'workdaddy.account.modelRateLimitHover.workbuddy-cn',
+    WBS_MODEL_RATE_LIMIT_HOVER_KEY: 'workbabby.account.modelRateLimitHover.workbuddy-cn',
     state: { accounts: [{ uid: 'u1', modelRateLimits: [{ modelId: 'glm-4.7' }] }], open: true, accountsRevision: 1 },
     accountsPaneEl: accountsPane,
     root: null,
@@ -63,35 +63,57 @@ function makeHoverSandbox(initialStore = {}) {
   vm.createContext(sandbox);
   const hoverFn = sliceBetween(injectSource, 'function modelRateLimitHoverEnabled() {', 'var closeModelRateLimitHover = null;') +
     'var closeModelRateLimitHover = null;\nvar refreshModelRateLimitPopoverIfOpen = null;';
-  vm.runInContext('var WBS_MODEL_RATE_LIMIT_HOVER_KEY = "workdaddy.account.modelRateLimitHover.workbuddy-cn";\n' + hoverFn, sandbox);
+  vm.runInContext('var WBS_MODEL_RATE_LIMIT_HOVER_KEY = "workbabby.account.modelRateLimitHover.workbuddy-cn";\n' + hoverFn, sandbox);
   return sandbox;
 }
 
-function runPopoverSetup(sandbox) {
+function runPopoverSetup(sandbox, options = {}) {
   const body = sliceBetween(injectSource, '    function setupModelRateLimitPopover() {', '\n    function closeSecureTransferModal(mask) {');
   const disposers = [];
   const listeners = [];
   const globalStub = stubNode();
+  const popovers = {};
+  const externalCalls = [];
+  const externalOn = !!options.external;
+  sandbox.popovers = popovers;
+  sandbox.externalCalls = externalCalls;
+  function slotNode(slot) {
+    if (!popovers[slot]) popovers[slot] = stubNode({ hidden: true });
+    return popovers[slot];
+  }
+  sandbox.popover = slotNode('ratelimit');
   Object.assign(sandbox, {
-    document: globalStub, window: globalStub, statusPopover: sandbox.popover,
+    document: globalStub, window: globalStub,
     listen: (target, type, fn) => { target.addEventListener(type, fn); listeners.push(fn); },
-    ensureStatusPopover: () => sandbox.popover,
-    showStatusPopover: (badge, html) => {
-      sandbox.popover.hidden = false;
-      sandbox.popoverCalls.push({ badge, html, hiddenAfter: false });
-      return sandbox.popover;
+    ensureStatusPopover: (slot) => slotNode(slot || 'default'),
+    showStatusPopover: (badge, html, kind, placement, slot) => {
+      const node = slotNode(slot || kind);
+      const pinned = slot === 'ratelimit-summary' ? !!sandbox.summaryPinned : !!sandbox.cardPinned;
+      node.hidden = false;
+      node.innerHTML = html;
+      sandbox.popoverCalls.push({ badge, html, slot, pinned });
+      return node;
     },
     hideStatusPopover: (owner) => {
-      sandbox.popover.hidden = true;
+      Object.keys(popovers).forEach((key) => { if (!owner || popovers[key].__wbsOwner === owner) popovers[key].hidden = true; });
       sandbox.popoverCalls.push({ hidden: true, owner });
     },
+    setPopoverPinned: (popup, value) => { popup.__pinned = !!value; sandbox.pinned = !!value; },
+    registerFloatingOverlay: (entry) => entry,
+    unregisterFloatingOverlay: () => {},
+    closeTransientFloatingOverlays: () => {},
+    externalTipBridge: () => (externalOn ? {} : null), externalTipMultiBridge: () => (externalOn ? {} : null),
+    externalTipShow: (payload) => { externalCalls.push({ name: 'show', payload: JSON.parse(JSON.stringify(payload)) }); },
+    externalTipHide: (slot) => { externalCalls.push({ name: 'hide', slot: String(slot || '') }); },
+    externalTipAnchorRect: () => ({ anchorLeft: 12, anchorTop: 34, anchorWidth: 56, anchorHeight: 18 }),
+    externalTipEventHandlers: {}, externalTipEventHandler: null,
     modelRateLimitPopoverHtml: (account) => 'POPOVER-' + (account ? account.uid : 'none'),
     modelRateLimitSummaryPopoverHtml: () => 'SUMMARY',
     setBuildTimeout: (fn, ms) => setTimeout(fn, ms),
     registerDisposer: (fn) => disposers.push(fn),
   });
   vm.runInContext(body + '\nsetupModelRateLimitPopover();', sandbox);
-  return { disposers, listeners };
+  return { disposers, listeners, popovers };
 }
 
 function makeBadge(uid = 'u1') {
@@ -112,7 +134,7 @@ test('模型限流悬浮开关默认开启，显式 0 关闭，存储异常回�
 });
 
 test('关闭悬浮开关后不弹悬浮层但保留点击固定，关闭动作收起已显示浮层并换绑新徽标', () => {
-  const sandbox = makeHoverSandbox({ 'workdaddy.account.modelRateLimitHover.workbuddy-cn': '0' });
+  const sandbox = makeHoverSandbox({ 'workbabby.account.modelRateLimitHover.workbuddy-cn': '0' });
   runPopoverSetup(sandbox);
   const badge = makeBadge('u1');
   badge.classList = { contains: (name) => name === 'wbs-health-model-limit' };
@@ -124,13 +146,18 @@ test('关闭悬浮开关后不弹悬浮层但保留点击固定，关闭动作�
   sandbox.accountsPane.fire('click', { target: badge, preventDefault() {}, stopPropagation() {} });
   assert.equal(sandbox.popover.hidden, false, '关闭悬浮开关仍允许点击徽标固定查看');
   assert.equal(badge.getAttribute('aria-expanded'), 'true');
+  assert.equal(sandbox.popovers.ratelimit.__pinned, true, '点击固定时打开主题色描边标记');
+  sandbox.popovers.ratelimit.__wbsForceClose();
+  assert.equal(sandbox.popover.hidden, true, '点浮层与触发徽标以外的地方收起固定浮层');
+  assert.equal(badge.getAttribute('aria-expanded'), 'false');
+  sandbox.accountsPane.fire('click', { target: badge, preventDefault() {}, stopPropagation() {} });
+  assert.equal(sandbox.popover.hidden, false);
 
   sandbox.closeModelRateLimitHover();
   assert.equal(sandbox.popover.hidden, true, 'closeModelRateLimitHover 立即收起已显示浮层');
   assert.equal(badge.getAttribute('aria-expanded'), 'false');
-
   // 开启后悬浮弹出，随后局部刷新替换徽标 DOM，浮层重新绑定到新徽标
-  sandbox.localStorage.setItem('workdaddy.account.modelRateLimitHover.workbuddy-cn', '1');
+  sandbox.localStorage.setItem('workbabby.account.modelRateLimitHover.workbuddy-cn', '1');
   sandbox.accountsPane.fire('mouseover', { target: badge });
   assert.equal(sandbox.popover.hidden, false);
   const nextBadge = makeBadge('u1');
@@ -145,14 +172,42 @@ test('关闭悬浮开关后不弹悬浮层但保留点击固定，关闭动作�
   assert.equal(nextBadge.getAttribute('aria-expanded'), 'true', '卡片重绘后新徽标接管浮层展开态');
   assert.equal(badge.getAttribute('aria-expanded'), 'false');
   assert.equal(sandbox.popover.hidden, false);
-
   // 限流解除卡片徽标消失时关闭浮层
   nextBadge.isConnected = false;
   sandbox.setCards([]);
   sandbox.refreshModelRateLimitPopoverIfOpen();
   assert.equal(sandbox.popover.hidden, true, '限流徽标消失后自动收起孤儿浮层');
 });
-
+test('独立应用模型限流徽标外挂贴边，汇总按钮仍在面板内向下展开', () => {
+  const sandbox = makeHoverSandbox(); runPopoverSetup(sandbox, { external: true });
+  const badge = makeBadge('u1'); badge.classList = { contains: (name) => name === 'wbs-health-model-limit' };
+  const otherBadge = makeBadge('u2'); otherBadge.classList = badge.classList;
+  const pick = (p, keys) => keys.reduce((o, k) => { o[k] = p[k]; return o; }, {});
+  const lastPayload = () => sandbox.externalCalls[sandbox.externalCalls.length - 1].payload;
+  sandbox.accountsPane.fire('mouseover', { target: badge });
+  assert.equal(sandbox.externalCalls.length, 1, '悬浮徽标直接显示外挂预览窗 不需要点击');
+  assert.deepEqual(pick(lastPayload(), ['slot', 'kind', 'uid', 'pinned', 'width', 'anchorTop']), { slot: 'ratelimit', kind: 'rate-limit', uid: 'u1', pinned: false, width: 420, anchorTop: 34 }, '外挂预览携带槽位 账号 锚点与预览态');
+  assert.equal(sandbox.popoverCalls.length, 0, '有外挂桥时徽标不再走窗口内浮层');
+  sandbox.accountsPane.fire('mouseout', { target: badge, relatedTarget: null });
+  assert.equal(sandbox.externalCalls.length, 1, '预览收起交给原生壳安全死区 不额外发收起');
+  sandbox.accountsPane.fire('click', { target: badge, preventDefault() {}, stopPropagation() {} });
+  assert.equal(lastPayload().pinned, true, '点击固定');
+  assert.equal(badge.getAttribute('aria-expanded'), 'true');
+  assert.equal(typeof sandbox.externalTipEventHandlers.ratelimit, 'function', '登记该槽位外挂事件处理');
+  sandbox.accountsPane.fire('mouseover', { target: otherBadge });
+  sandbox.externalTipEventHandlers.ratelimit('autohide');
+  assert.equal(sandbox.externalCalls.length, 2, '固定后悬停其它徽标与 autohide 都不替换不收起固定外挂浮窗');
+  sandbox.summaryBtn.fire('mouseenter', {});
+  assert.equal(sandbox.externalCalls.length, 2, '汇总按钮不发外挂预览 仍在面板内显示');
+  const summaryPopover = sandbox.popovers['ratelimit-summary'];
+  assert.deepEqual([summaryPopover.hidden, summaryPopover.innerHTML], [false, 'SUMMARY'], '汇总浮层在面板内向下展开');
+  assert.deepEqual(pick(sandbox.popoverCalls[sandbox.popoverCalls.length - 1], ['slot', 'pinned']), { slot: 'ratelimit-summary', pinned: false }, '汇总浮层走窗口内状态浮层');
+  sandbox.summaryBtn.fire('click', { preventDefault() {}, stopPropagation() {} });
+  assert.deepEqual([summaryPopover.__pinned, sandbox.externalCalls.length], [true, 2], '汇总点击固定在面板内浮层且不触发外挂槽位');
+  sandbox.closeModelRateLimitHover();
+  assert.deepEqual(sandbox.externalCalls.slice(-1).map((c) => c.name + ':' + c.slot), ['hide:ratelimit'], '关闭动作只收起徽标外挂槽位');
+  assert.equal(summaryPopover.hidden, true, '关闭动作同时收起面板内汇总浮层');
+});
 test('模型限流悬浮开关导出导入与白名单一致，导入 false 立即收起浮层', () => {
   const prefsCode = sliceBetween(injectSource, 'function readAccountExportPreferences() {', 'function accountExportScopeCopy(');
   let closed = 0;
@@ -180,7 +235,6 @@ test('模型限流悬浮开关导出导入与白名单一致，导入 false 立�
   sandbox.applyImportedSyncPreferences({ modelRateLimitHover: false });
   assert.equal(store.mrl, '0');
   assert.equal(closed, 1, '导入关闭偏好后立即收起已打开的模型限流浮层');
-
   assert.deepEqual(lib.normalizeSyncPreferences({ modelRateLimitHover: false, bad: 1 }), { modelRateLimitHover: false });
   assert.deepEqual(lib.normalizeSyncPreferences({ modelRateLimitHover: '0' }), {});
 });
@@ -209,7 +263,7 @@ test('设置二级页展示模型限流开关并在切换时立即落盘收起�
   const closeSection = makeEl('section');
   closeSection.hidden = true;
   const closeBtn = makeEl('button');
-  const toggleKeys = ['data-account-note-hover', 'data-growth-plan-hover', 'data-credit-detail-hover', 'data-token-detail-hover', 'data-model-rate-limit-hover'];
+  const toggleKeys = ['data-account-note-hover', 'data-growth-plan-hover', 'data-credit-detail-hover', 'data-token-detail-hover', 'data-model-rate-limit-hover', 'data-today-flow-hover', 'data-flow-summary-hover'];
   toggleKeys.forEach((k) => { nodes['[' + k + ']'] = Object.assign(makeEl('input'), { checked: true }); });
   Object.assign(nodes, {
     '[data-close-action-settings]': closeSection, '[data-order-close]': closeBtn, '[role="alert"]': makeEl('div'),
@@ -229,12 +283,15 @@ test('设置二级页展示模型限流开关并在切换时立即落盘收起�
     accountNoteHoverEnabled: () => true, growthPlanHoverEnabled: () => true,
     creditDetailHoverEnabled: () => true, tokenDetailHoverEnabled: () => true,
     modelRateLimitHoverEnabled: () => true, closeModelRateLimitHover: () => { closed++; },
+    todayFlowHoverEnabled: () => true, flowSummaryHoverEnabled: () => true,
+    closeTodayFlowPopover() {}, closeFlowSummaryPopover() {},
     applyAccountNoteHoverState() {}, applyTokenHoverState() {}, closeAccountNotePopover() {},
     closeDailyProgressPopover() {}, hideCreditTooltip() {}, hideTokenTooltip() {}, refresh() {},
     localStorage: { setItem: (k, v) => { saved[k] = String(v); } },
     WBS_ACCOUNT_NOTE_HOVER_KEY: 'note', WBS_GROWTH_PLAN_HOVER_KEY: 'growth',
     WBS_CREDIT_DETAIL_HOVER_KEY: 'credit', WBS_TOKEN_DETAIL_HOVER_KEY: 'token',
     WBS_MODEL_RATE_LIMIT_HOVER_KEY: 'mrl',
+    WBS_TODAY_FLOW_HOVER_KEY: 'todayFlow', WBS_FLOW_SUMMARY_HOVER_KEY: 'flowSummary',
     CAPS: {}, Promise, Array, Object, String, Error, PROFILE_ID: 'workbuddy-cn',
   };
   vm.createContext(sandbox);
@@ -281,7 +338,6 @@ test('/api/accounts/watch 长轮询立即响应版本差异，并在 notifyAccou
   assert.equal(first.status, 200);
   assert.equal(first.body.changed, false);
   assert.equal(first.body.revision, '1');
-
   const pending = callWatch('since=1&timeout=5000');
   await new Promise((r) => setImmediate(r));
   assert.equal(vm.runInContext('accountsWatchWaiters.size', ctx), 1, '挂起期间登记 waiter');
@@ -290,17 +346,14 @@ test('/api/accounts/watch 长轮询立即响应版本差异，并在 notifyAccou
   assert.equal(pushed.body.changed, true, 'notifyAccountsUpdated 立即唤醒长轮询');
   assert.equal(pushed.body.revision, '2');
   assert.equal(vm.runInContext('accountsWatchWaiters.size', ctx), 0, '唤醒后清理 waiter');
-
   const mismatch = await callWatch('since=1');
   assert.equal(mismatch.body.changed, true, '客户端修订号落后时立即返回 changed');
-
   callWatch('since=2');
   await new Promise((r) => setImmediate(r));
   assert.equal(vm.runInContext('accountsWatchWaiters.size', ctx), 1);
   lastRes.onClose();
   assert.equal(vm.runInContext('accountsWatchWaiters.size', ctx), 0, '客户端断开连接时清理挂起 waiter');
 });
-
 test('POST /api/model-rate-limit 非重复限流落库触发通知，跨账号重复落库不通知', async () => {
   const start = daemonSource.indexOf("if (req.method === 'POST' && p === '/api/model-rate-limit') {");
   const endMarker = daemonSource.indexOf("if (req.method === 'POST' && p === '/api/model-rate-limit/clear') {", start);
@@ -326,9 +379,22 @@ test('POST /api/model-rate-limit 非重复限流落库触发通知，跨账号�
   await ctx.__postRoute({ method: 'POST', body }, {}, '/api/model-rate-limit', (r, status, payload) => ({ status, body: payload }));
   assert.equal(state.saved, 1);
   assert.equal(state.notified, 1, '模型限流上报落库立即通知账号页');
-
   state.duplicate = true;
   await ctx.__postRoute({ method: 'POST', body }, {}, '/api/model-rate-limit', (r, status, payload) => ({ status, body: payload }));
   assert.equal(state.saved, 1, '跨账号重复限流不重复写库');
   assert.equal(state.notified, 1, '跨账号重复上报不重复推送');
+});
+test('模型限流浮窗与汇总浮窗贴边显示：按触发点半区吸附最近面板边缘', () => {
+  const fn = sliceBetween(injectSource, '    function positionStatusPopover(anchor, placement, popup) {', '    function showStatusPopover(anchor, html, kind, placement, slot) {');
+  function place(anchorRect, width, viewWidth) {
+    const ctx = vm.createContext({ Math, Number, window: { innerWidth: viewWidth, innerHeight: 760 } });
+    vm.runInContext(fn + '\nthis.place = positionStatusPopover;', ctx);
+    const popup = { style: {}, getBoundingClientRect: () => ({ width, height: 90 }) };
+    ctx.place({ getBoundingClientRect: () => anchorRect }, 'below', popup);
+    return popup.style;
+  }
+  const badge = { left: 231, right: 287, top: 200, bottom: 216, width: 56 };
+  assert.deepEqual(place(badge, 420, 900), { left: '8px', top: '224px' }, '触发点在左半区贴左边缘');
+  assert.deepEqual(place({ left: 600, right: 656, top: 200, bottom: 216, width: 56 }, 420, 900), { left: '472px', top: '224px' }, '触发点在右半区贴右边缘');
+  assert.deepEqual(place(badge, 420, 480), { left: '52px', top: '224px' }, '窄窗口右半区贴右边缘');
 });

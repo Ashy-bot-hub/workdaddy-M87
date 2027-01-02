@@ -16,7 +16,7 @@ const {
 const { CHECKSUM_ASSET } = require('../gitee-release-sync.js');
 
 const VERSION = '5.2.0.10'; const TAG = 'v' + VERSION;
-const PRODUCTS = ['WorkDaddy-CN', 'WorkDaddy-AI', 'CodeDaddy-CN', 'CodeDaddy-AI'];
+const PRODUCTS = ['WorkBabby-CN', 'WorkBabby-AI', 'CodeBabby-CN', 'CodeBabby-AI'];
 const ASSETS = [
   ...PRODUCTS.flatMap((p) => [`${p}-Setup-${VERSION}.exe`, `${p}-Portable-${VERSION}.zip`, `${p}-Runtime-${VERSION}.zip`]),
   ...PRODUCTS.flatMap((p) => [`${p}_${VERSION}_amd64.deb`, `${p}_${VERSION}_arm64.deb`]),
@@ -25,7 +25,7 @@ const ASSETS = [
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 function tempDir(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-gitee-local-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-gitee-local-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true })); return dir;
 }
 
@@ -39,7 +39,7 @@ function fakeRelease(overrides = {}) {
 
 test('参数解析与令牌来源', () => {
   const defaults = parseArgs([], {});
-  assert.deepEqual([defaults.version, defaults.repo, defaults.keep, defaults.verify, defaults.dryRun], ['', 'M87monster/workdaddy-M87', '1', true, false]);
+  assert.deepEqual([defaults.version, defaults.repo, defaults.keep, defaults.verify, defaults.dryRun], ['', 'M87monster/WorkBabby', '1', true, false]);
   const parsed = parseArgs([
     '--version', VERSION, '--replace-existing', '--from-github',
     '--asset-dir', 'a', '--asset-dir', 'b', '--skip-refs', '--no-verify', '--dry-run',
@@ -56,12 +56,12 @@ test('参数解析与令牌来源', () => {
 test('GitHub Release 资产按构建矩阵核对齐全', () => {
   const ok = planGiteeAssets({ release: fakeRelease(), version: VERSION, platforms: 'windows,macos' });
   assert.equal(ok.names.length, 16, 'Windows 12 个 + macOS 4 个');
-  assert.ok(ok.names.includes('WorkDaddy-AI-Setup-5.2.0.10.exe') && ok.names.includes('WorkDaddy-CN-Setup-5.2.0.10.exe'));
-  assert.ok(ok.names.includes('workdaddy-cn-5.2.0.10.dmg'));
+  assert.ok(ok.names.includes('WorkBabby-AI-Setup-5.2.0.10.exe') && ok.names.includes('WorkBabby-CN-Setup-5.2.0.10.exe'));
+  assert.ok(ok.names.includes('workbabby-cn-5.2.0.10.dmg'));
   assert.ok(!ok.names.some((name) => name.endsWith('.deb')), 'Linux deb 不进 Gitee');
   assert.ok(!ok.names.includes(CHECKSUM_ASSET) && !ok.names.includes('update-manifest.json'));
   assert.throws(() => planGiteeAssets({ release: fakeRelease({ draft: true }), version: VERSION, platforms: 'windows,macos' }), /仍是草稿/);
-  for (const missing of ['workdaddy-cn-5.2.0.10.dmg', 'update-manifest.json']) {
+  for (const missing of ['workbabby-cn-5.2.0.10.dmg', 'update-manifest.json']) {
     const release = fakeRelease();
     release.assets = release.assets.filter((asset) => asset.name !== missing);
     assert.throws(() => planGiteeAssets({ release, version: VERSION, platforms: 'windows,macos' }), new RegExp('资产不完整.*' + missing.replace(/\./g, '\\.')));
@@ -72,7 +72,7 @@ test('本地资产摘要一致才复用，不一致回退下载并重算校验',
   const dir = tempDir(t);
   const localDir = path.join(dir, 'local');
   fs.mkdirSync(localDir);
-  const names = ['workdaddy-Setup-5.2.0.10.exe', 'workdaddy-Portable-5.2.0.10.zip', 'WorkDaddy-AI-Setup-5.2.0.10.exe'];
+  const names = ['workbabby-Setup-5.2.0.10.exe', 'workbabby-Portable-5.2.0.10.zip', 'WorkBabby-AI-Setup-5.2.0.10.exe'];
   const payloads = { [names[0]]: Buffer.from('official-setup'), [names[1]]: Buffer.from('official-portable'), [names[2]]: Buffer.from('official-alias') };
   fs.writeFileSync(path.join(localDir, names[0]), payloads[names[0]]);
   fs.writeFileSync(path.join(localDir, names[1]), Buffer.from('stale-local-build'));
@@ -118,15 +118,15 @@ test('Gitee 镜像按实际上传文件重建 update-manifest.json 并最后上�
   const manifest = JSON.parse(fs.readFileSync(result.manifestPath, 'utf8'));
   const cnSetup = manifest.products['workbuddy-cn'].windows.setup;
   assert.equal(manifest.version, VERSION);
-  assert.equal(cnSetup.asset, 'WorkDaddy-CN-Setup-5.2.0.10.exe');
+  assert.equal(cnSetup.asset, 'WorkBabby-CN-Setup-5.2.0.10.exe');
   assert.equal(cnSetup.sha256, sha256(payloads.get(cnSetup.asset)), '清单摘要按实际上传字节计算');
-  assert.equal(manifest.products['codebuddy-intl'].macos.dmg.asset, 'codedaddy-ai-5.2.0.10.dmg');
+  assert.equal(manifest.products['codebuddy-intl'].macos.dmg.asset, 'codebabby-ai-5.2.0.10.dmg');
   assert.equal(manifest.products['workbuddy-cn'].linux, undefined, '镜像不含 Linux deb，清单不能编造条目');
 });
 
 test('预演模式不下载也不创建缓存目录', async (t) => {
   const cacheDir = path.join(tempDir(t), 'cache');
-  const name = 'workdaddy-Setup-5.2.0.10.exe';
+  const name = 'workbabby-Setup-5.2.0.10.exe';
   const result = await resolvePublishAssets({
     options: { assetDirs: [], fromGithub: true, dryRun: true },
     plan: { names: [name], assetsByName: new Map([[name, { name, size: 10, digest: '', browser_download_url: 'https://example.test/' + name }]]) },
@@ -230,7 +230,7 @@ test('远端校验：Gitee 令牌属主与 GitHub Release 错误', async () => {
     /Gitee 令牌校验失败，HTTP 401/
   );
   await assert.rejects(
-    fetchGithubRelease({ tag: TAG, env: {}, fetchImpl: async () => new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 }) }),
+    fetchGithubRelease({ tag: TAG, env: {}, githubToken: '', fetchImpl: async () => new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 }) }),
     /读取 GitHub Release v5\.2\.0\.10 失败，HTTP 404: Not Found/
   );
 });
@@ -239,14 +239,14 @@ test('入口：预演不要求令牌，缺少令牌时给出配置路径', async
   const logs = [];
   const errors = [];
   const code = await main(['--version', VERSION, '--dry-run'], {
-    log: (line) => logs.push(line), errorLog: (line) => errors.push(line), env: {},
+    log: (line) => logs.push(line), errorLog: (line) => errors.push(line), env: {}, githubToken: '',
     fetchImpl: async (url) => {
-      assert.match(url, /api\.github\.com\/repos\/M87shaonv\/workdaddy-M87\/releases\/tags\/v5\.2\.0\.10$/);
+      assert.match(url, /api\.github\.com\/repos\/M87shaonv\/WorkBabby\/releases\/tags\/v5\.2\.0\.10$/);
       return new Response(JSON.stringify(fakeRelease()), { status: 200 });
     },
   });
   assert.equal(code, 0, errors.join('\n'));
-  assert.ok(logs.some((line) => line.includes('预演 tag=' + TAG)) && logs.some((line) => line.includes('需从 GitHub 下载 16 个')));
+  assert.ok(logs.some((line) => line.includes('预演 tag=' + TAG)) && logs.some((line) => line.includes('需从 GitHub 下载 12 个')));
   const missingErrors = [];
   const missingCode = await main(['--version', VERSION], {
     log: () => {}, errorLog: (line) => missingErrors.push(line), env: {}, tokenFiles: [],
@@ -374,7 +374,7 @@ test('Delta 资产：来源校验 0/4、预算在清单前裁剪全部 delta、�
 });
 test('--from-github 镜像 4 个 Delta 资产：字节原样下载，Gitee 清单保留 from 并重算摘要', async (t) => {
   const dir = tempDir(t);
-  const setup = `WorkDaddy-CN-Setup-${VERSION}.exe`;
+  const setup = `WorkBabby-CN-Setup-${VERSION}.exe`;
   const deltaNames = PRODUCTS.map((p) => `${p}-Delta-${VERSION}.zip`);
   const names = [setup].concat(deltaNames);
   const payloads = new Map(names.map((name) => [name, Buffer.from('github-mirror:' + name)]));

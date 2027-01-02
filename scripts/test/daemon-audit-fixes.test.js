@@ -1,6 +1,6 @@
 'use strict';
 
-// daemon 关键行为锁：恢复会话结算、CodeDaddy 读取容错、官方删除核对、切号复核与稳定窗、正文对齐。
+// daemon 关键行为锁：恢复会话结算、CodeBabby 读取容错、官方删除核对、切号复核与稳定窗、正文对齐。
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
 const test = require('node:test'), vm = require('node:vm');
@@ -38,7 +38,7 @@ function restoreSandbox(options = {}) {
   return { sandbox, state, run: async (body) => { await sandbox.handle({ method: 'POST' }, {}, '/api/sessions/restore', async () => body); return state.responses[state.responses.length - 1]; } };
 }
 
-test('恢复会话按真实影响行数结算，正文已清理的 CodeDaddy 会话拒绝恢复', async () => {
+test('恢复会话按真实影响行数结算，正文已清理的 CodeBabby 会话拒绝恢复', async () => {
   const ok = restoreSandbox({ changes: 1 });
   const success = await ok.run({ ids: ['sess-a'] });
   assert.equal(success.code, 200);
@@ -87,7 +87,7 @@ function readItemsSandbox(items) {
   return { sandbox, state };
 }
 
-test('CodeDaddy 会话列表逐条容错，坏 JSON 跳过而整体失败上抛', async () => {
+test('CodeBabby 会话列表逐条容错，坏 JSON 跳过而整体失败上抛', async () => {
   const items = [
     { id: 'good', value: JSON.stringify({ conversationId: 'c-1', userId: 'uid-a', cwd: '/workspace/a' }) },
     { id: 'broken', value: '{"conversationId":"c-2","userId":' },
@@ -275,6 +275,7 @@ function watchSandbox(updateState, expired) {
     updateState,
     updatePlan: null,
     getUpdateAttemptTiming: () => ({ expired }),
+    isUpdateAttemptActive: () => false,
     sanitizeUpdateReceipt: () => { throw new Error('到期分支不应解析回执'); },
     parseUpdateAttemptReceipts: () => { throw new Error('到期分支不应解析回执'); },
     updateDebug() {}, log() {},

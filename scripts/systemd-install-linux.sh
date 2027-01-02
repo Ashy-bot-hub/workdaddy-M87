@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 为当前 profile 安装 systemd 用户服务（可选，用于开机自启 WorkDaddy 守护进程）
+# 为当前 profile 安装 systemd 用户服务（可选，用于开机自启 WorkBabby 守护进程）
 #
 # 上游 macOS 版本故意不做登录自启（多 profile 会互相干扰），Linux 同理：
 # 默认不装。确实需要常驻时用本脚本，它会按当前 node / 目录生成正确的 unit。
@@ -20,13 +20,16 @@ DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PROFILE="${WBSWITCH_PROFILE:-workbuddy-cn}"
 XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 case "$PROFILE" in
-  workbuddy-ai)   DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkDaddy/profiles/workbuddy-ai"; DEFAULT_UI_PORT=47833 ;;
-  codebuddy-cn)   DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkDaddy/profiles/codebuddy-cn"; DEFAULT_UI_PORT=47834 ;;
-  codebuddy-intl) DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkDaddy/profiles/codebuddy-intl"; DEFAULT_UI_PORT=47835 ;;
-  *)              PROFILE="workbuddy-cn"; DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkDaddy"; DEFAULT_UI_PORT=47832 ;;
+  workbuddy-ai)   DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkBabby/profiles/workbuddy-ai"; DEFAULT_UI_PORT=47833 ;;
+  codebuddy-cn)   DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkBabby/profiles/codebuddy-cn"; DEFAULT_UI_PORT=47834 ;;
+  codebuddy-intl) DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkBabby/profiles/codebuddy-intl"; DEFAULT_UI_PORT=47835 ;;
+  *)              PROFILE="workbuddy-cn"; DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkBabby"; DEFAULT_UI_PORT=47832 ;;
 esac
 DATA_DIR="${WBSWITCH_DATA_DIR:-$DEFAULT_DATA_DIR}"
-UNIT="workdaddy-${PROFILE}.service"
+UNIT="workbabby-${PROFILE}.service"
+# 5.2.0.26 品牌改名过渡：旧版（≤ 5.2.0.25）安装过的旧名用户服务在首次安装新服务时清理，
+# 避免新旧两个 unit 抢同一个 UI 端口。
+OLD_UNIT="workdaddy-${PROFILE}.service"
 
 # 真实家目录（隔离 HOME 场景下 $HOME 不是它）：以「存在海外版应用副本或 .workbuddy」为准
 REAL_HOME="${WBSWITCH_LAUNCH_HOME:-}"
@@ -42,6 +45,7 @@ fi
 [ -n "$REAL_HOME" ] || REAL_HOME="$HOME"
 UNIT_DIR="$REAL_HOME/.config/systemd/user"
 UNIT_PATH="$UNIT_DIR/$UNIT"
+OLD_UNIT_PATH="$UNIT_DIR/$OLD_UNIT"
 
 if ! command -v systemctl >/dev/null 2>&1; then
   echo "错误: 未找到 systemctl，本机可能不是 systemd 环境" >&2
@@ -51,6 +55,10 @@ fi
 if [ "${1:-}" = "--remove" ]; then
   systemctl --user disable --now "$UNIT" 2>/dev/null || true
   rm -f "$UNIT_PATH"
+  if [ -f "$OLD_UNIT_PATH" ]; then
+    systemctl --user disable --now "$OLD_UNIT" 2>/dev/null || true
+    rm -f "$OLD_UNIT_PATH"
+  fi
   systemctl --user daemon-reload 2>/dev/null || true
   echo "==> 已卸载 $UNIT"
   exit 0
@@ -77,11 +85,16 @@ if [ -z "$LAUNCHER" ]; then
 fi
 
 mkdir -p "$UNIT_DIR" "$DATA_DIR"
+if [ -f "$OLD_UNIT_PATH" ]; then
+  systemctl --user disable --now "$OLD_UNIT" 2>/dev/null || true
+  rm -f "$OLD_UNIT_PATH"
+  echo "==> 已清理旧品牌服务 $OLD_UNIT"
+fi
 {
   cat <<EOF
 [Unit]
-Description=WorkDaddy daemon (${PROFILE})
-Documentation=https://github.com/M87shaonv/workdaddy-M87
+Description=WorkBabby daemon (${PROFILE})
+Documentation=https://github.com/M87shaonv/WorkBabby
 # 图形会话起来后再启动：守护进程打开独立应用窗口需要图形会话环境
 After=graphical-session.target
 PartOf=graphical-session.target

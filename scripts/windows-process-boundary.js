@@ -57,15 +57,15 @@ function detectWindowsPrivilege(run = spawnSync) {
 
 // Native children inherit the real Windows token. Ask the installed helper to
 // verify it (including saved consent for elevated sessions), never an env flag.
-// 原生启动器文件名跟随产品（WorkDaddyLauncher.exe / CodeDaddyCNLauncher.exe …）；
-// 写死旧名会让 CodeDaddy 包启动时直接报「无法验证 Windows 启动权限」。
+// 原生启动器文件名跟随产品（WorkBabbyLauncher.exe / CodeBabbyLauncher.exe / CodeBabbyAILauncher.exe …）；
+// 写死旧名会让 CodeBabby 包启动时直接报「无法验证 Windows 启动权限」。
 function nativeLauncherFileName(profile) {
   // 延迟 require：本模块被 daemon / 安装器脚本共用，保持加载期无额外依赖。
   let base = '';
   try {
     base = require('./profiles.js').productFileBaseFor(profile) || '';
   } catch (_) { /* 老安装包可能没有 profiles.js，退回旧名 */ }
-  return base ? `${base}Launcher.exe` : 'WorkDaddyLauncher.exe';
+  return base ? `${base}Launcher.exe` : 'WorkBabbyLauncher.exe';
 }
 
 function readStagedProfileId(appDir) {
@@ -76,14 +76,27 @@ function readStagedProfileId(appDir) {
   }
 }
 
+// 旧品牌（≤ 5.2.0.25）原生启动器名：WorkDaddy / WorkDaddyAI / CodeDaddyCN / CodeDaddy。
+// 改名后新版包用 profiles.js 的 fileBase；旧包/回滚目录只有旧品牌名，需要按 profile 回退。
+const LEGACY_LAUNCHER_BASES = Object.freeze({
+  'workbuddy-cn': 'WorkDaddy',
+  'workbuddy-ai': 'WorkDaddyAI',
+  'codebuddy-cn': 'CodeDaddyCN',
+  'codebuddy-intl': 'CodeDaddy',
+});
+
 function resolveNativeLauncher(appDir, profile) {
   const preferred = nativeLauncherFileName(profile);
-  // 旧包没有按产品改名的启动器，允许回退到 WorkDaddyLauncher.exe。
+  // 候选顺序：新产品专属名 → 本产品旧品牌名 → 通用兜底名（老开发目录/改名过渡包）。
   const candidates = [preferred];
-  if (preferred !== 'WorkDaddyLauncher.exe') candidates.push('WorkDaddyLauncher.exe');
-  // 便携版常被解压到同一个目录，那里可能同时存在另一个产品的启动器。
-  // 用 scripts/profile-id.txt 确认目录归属：不属于当前 profile 就不许回退，
-  // 否则 CodeDaddy 会执行 WorkDaddy 的启动器，--launch-context 回来的是别人的身份。
+  const legacyBase = LEGACY_LAUNCHER_BASES[String(profile || '').trim()];
+  if (legacyBase && legacyBase + 'Launcher.exe' !== preferred) {
+    candidates.push(legacyBase + 'Launcher.exe');
+  }
+  // 保留 WorkBabbyLauncher.exe 兜底（无 profile 信息的旧开发目录/过渡包）。
+  if (!candidates.includes('WorkBabbyLauncher.exe')) candidates.push('WorkBabbyLauncher.exe');
+  // 便携版/旧目录常同时存在另一个产品的启动器：非首选候选都必须经 scripts/profile-id.txt
+  // 确认目录归属（文件不存在或 profile 不匹配时拒绝），避免跨产品执行别人的启动器。
   const stagedProfile = readStagedProfileId(appDir);
   for (const name of candidates) {
     const candidate = path.join(appDir, name);
@@ -316,8 +329,8 @@ function parseCimProcessResultDetailed(result, options = {}) {
   const errors = [];
   for (const row of rows) {
     // PowerShell 侧对不可读行输出错误标记，而不是让整个查询失败或丢弃该行。
-    if (row && typeof row === 'object' && row.WorkDaddyProcessError) {
-      const detail = row.WorkDaddyProcessError;
+    if (row && typeof row === 'object' && row.WorkBabbyProcessError) {
+      const detail = row.WorkBabbyProcessError;
       const pid = Number.isSafeInteger(detail.ProcessId) && detail.ProcessId > 0 ? detail.ProcessId : null;
       const name = typeof detail.Name === 'string' && detail.Name.trim() ? detail.Name.trim() : '';
       const message = String(detail.Message || '进程记录无法验证');
@@ -517,7 +530,7 @@ function buildNativeProcessQuery(helperPath, processSource) {
   // 装在中文目录（如 D:\工具\WorkBuddy）的客户端路径会被 Node 侧按 UTF-8 解码成
   // 替换字符，realpath 随之 ENOENT，整条进程解析链误判为「没有客户端在运行」，
   // 注入安装根也跟着退回不存在的默认路径。
-  return `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; . '${quotedHelper}'; ${source} | ForEach-Object { ConvertTo-WorkDaddyProcessRecordIfPresent -Process $_ } | Where-Object { $null -ne $_ } | ConvertTo-Json -Compress -Depth 4`;
+  return `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; . '${quotedHelper}'; ${source} | ForEach-Object { ConvertTo-WorkBabbyProcessRecordIfPresent -Process $_ } | Where-Object { $null -ne $_ } | ConvertTo-Json -Compress -Depth 4`;
 }
 
 function sameWindowsFilePath(a, b) {

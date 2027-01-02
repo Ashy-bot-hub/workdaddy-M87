@@ -54,7 +54,7 @@ test('导出弹窗：默认迁移导出并提示多设备，切换导出设置�
   assert.equal(sentSettings.includeAutomations, true);
   assert.deepEqual(sentSettings.preferences,
     { language: 'zh', accountMask: false, accountNoteHover: false, growthPlanHover: true, creditDetailHover: true, tokenDetailHover: true });
-  assert.equal(calls.downloads[0].fallback, 'WorkDaddy-account-settings.json');
+  assert.equal(calls.downloads[0].fallback, 'WorkBabby-account-settings.json');
   assert.equal(calls.toasts[0].msg, '已导出 2 个账号设置 含 2 个自动化任务 已加密');
 
   sandbox.onExportAccounts();
@@ -71,7 +71,7 @@ test('导出弹窗：默认迁移导出并提示多设备，切换导出设置�
   assert.equal(sentMigration.mode, 'migration');
   assert.equal(sentMigration.preferences, undefined);
   assert.equal(sentMigration.includeAutomations, undefined);
-  assert.equal(calls.downloads[2].fallback, 'WorkDaddy-accounts.json');
+  assert.equal(calls.downloads[2].fallback, 'WorkBabby-accounts.json');
   assert.equal(calls.toasts[2].msg, '已导出 2 个账号 已加密');
 });
 
@@ -113,11 +113,11 @@ function importSandbox(content, response, options = {}) {
   const dom = fakeImportDom();
   const sandbox = {
     Promise, JSON, String, accountImportMode: 'encrypted', WBS_LANGUAGE: 'zh',
-    WBS_ACCOUNT_MASK_KEY: 'workdaddy.account.mask.workbuddy-cn',
-    WBS_ACCOUNT_NOTE_HOVER_KEY: 'workdaddy.account.noteHover.workbuddy-cn',
-    WBS_GROWTH_PLAN_HOVER_KEY: 'workdaddy.account.growthPlanHover.workbuddy-cn',
-    WBS_CREDIT_DETAIL_HOVER_KEY: 'workdaddy.account.creditDetailHover.workbuddy-cn',
-    WBS_TOKEN_DETAIL_HOVER_KEY: 'workdaddy.account.tokenDetailHover.workbuddy-cn',
+    WBS_ACCOUNT_MASK_KEY: 'workbabby.account.mask.workbuddy-cn',
+    WBS_ACCOUNT_NOTE_HOVER_KEY: 'workbabby.account.noteHover.workbuddy-cn',
+    WBS_GROWTH_PLAN_HOVER_KEY: 'workbabby.account.growthPlanHover.workbuddy-cn',
+    WBS_CREDIT_DETAIL_HOVER_KEY: 'workbabby.account.creditDetailHover.workbuddy-cn',
+    WBS_TOKEN_DETAIL_HOVER_KEY: 'workbabby.account.tokenDetailHover.workbuddy-cn',
     localStorage: {
       setItem: (key, value) => { store[key] = String(value); },
       getItem: (key) => (Object.prototype.hasOwnProperty.call(store, key) ? store[key] : null),
@@ -165,9 +165,9 @@ test('导入弹窗：识别导出设置文件并应用本地偏好，凭据导�
   assert.equal(settingsCtx.calls.language, 'en');
   assert.equal(settingsCtx.calls.masked, 1);
   assert.equal(settingsCtx.sandbox.state.mask, true);
-  assert.equal(settingsCtx.store['workdaddy.account.mask.workbuddy-cn'], '1');
-  assert.equal(settingsCtx.store['workdaddy.account.creditDetailHover.workbuddy-cn'], '0');
-  assert.equal(settingsCtx.store['workdaddy.account.tokenDetailHover.workbuddy-cn'], '0');
+  assert.equal(settingsCtx.store['workbabby.account.mask.workbuddy-cn'], '1');
+  assert.equal(settingsCtx.store['workbabby.account.creditDetailHover.workbuddy-cn'], '0');
+  assert.equal(settingsCtx.store['workbabby.account.tokenDetailHover.workbuddy-cn'], '0');
   assert.equal(settingsCtx.calls.tokenHoverApplied, 1);
   assert.equal(settingsCtx.calls.refreshed, 1);
 

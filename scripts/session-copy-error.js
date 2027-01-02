@@ -3,7 +3,7 @@ const { AMBIGUOUS_SESSION_ACCOUNT } = require('./account-identity');
 const { PROFILES } = require('./profiles.js');
 
 // 产品显示名的唯一来源是 PROFILES[id].appName；同步失败提示必须叫出当前产品，
-// 否则 CodeDaddy 用户会被要求去更新 WorkDaddy。优先级：显式 profileId →
+// 否则 CodeBabby 用户会被要求去更新 WorkBabby。优先级：显式 profileId →
 // WBSWITCH_PROFILE → workbuddy-cn（未知 profile 回退到缺省产品）。
 function currentAppName(profileId) {
   const id = String(profileId || process.env.WBSWITCH_PROFILE || '').trim();

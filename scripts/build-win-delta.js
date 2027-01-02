@@ -74,6 +74,9 @@ function isProtectedDeltaPath(filePath) {
   if (lower.startsWith('scripts/win/')) return true;
   if (/^scripts\/launcher/i.test(lower)) return true;
   const rest = lower.startsWith('scripts/') ? lower.slice('scripts/'.length) : lower;
+  // 与客户端 Test-ApplySafeScriptRelativePath 对齐：scripts 根下 apply-update* 与
+  // launcher* 一律属于更新/启动保留脚本，不能进 delta 的 files 或 removed。
+  if (!rest.includes('/') && /^(apply-update|launcher)/i.test(rest)) return true;
   if (!rest.includes('/') && ROOT_RESERVED_EXTENSION.test(rest)) return true;
   return false;
 }
@@ -82,7 +85,7 @@ function assertDeltaFileEntry(entryName) {
   validateDeltaPath(entryName);
   const lower = entryName.toLowerCase();
   if (lower.startsWith('scripts/runtime/')) throw new Error('轻量包不能包含 scripts/runtime/: ' + entryName);
-  // scripts/win/ 下的文件（如 workdaddy.iss）随 Runtime 打包，变更时可进 files，
+  // scripts/win/ 下的文件（如 workbabby.iss）随 Runtime 打包，变更时可进 files，
   // 但绝不会出现在 removed；这里只拦截根目录保留脚本扩展名与启动器保留名。
   if (/^scripts\/launcher/i.test(lower)) throw new Error('Runtime 包包含启动器保留文件，拒绝生成 delta: ' + entryName);
   const rest = lower.slice('scripts/'.length);
@@ -133,6 +136,8 @@ function computeProductDelta({ profileId, from, to, currentEntries, previousEntr
   const previous = mapScriptEntries(previousEntries, profileId + ' 上一版');
   const files = [];
   for (const [filePath, data] of current.entries()) {
+    // 更新/启动保留脚本不随 delta 更新（客户端预检会拒收），由 runtime/full 包承接。
+    if (isProtectedDeltaPath(filePath)) continue;
     const old = previous.get(filePath);
     const hash = sha256Hex(data);
     if (old === undefined || sha256Hex(old) !== hash) files.push({ path: filePath, sha256: hash });

@@ -11,7 +11,7 @@ const audit = require('../auto-copy-audit.js');
 const lib = require('../lib.js');
 
 function tempDataDir(t, autoCopy) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-auto-copy-audit-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-auto-copy-audit-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const meta = {
     accounts: {},

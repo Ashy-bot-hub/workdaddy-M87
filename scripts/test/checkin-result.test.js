@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
   classifyCheckinResult,
+  isTransientCheckinFailure,
   tokenIssuerOrigin,
   checkinEndpointsForToken,
   resolveCheckinIdentity,
@@ -104,4 +105,24 @@ test('卡片只展示当日已确认签到，未签到、失败与跨天记录�
 test('未带日期的旧缓存记录不能直接显示为今日已签到', () => {
   assert.equal(checkinDisplayValue({ ok: true, code: 0, message: 'ok' }, '2026-12-08'), null);
   assert.equal(checkinDisplayValue({ ok: true, inactive: true, date: '2026-12-08' }, '2026-12-08'), null);
+});
+
+test('只有网络未就绪、超时与服务端暂时性错误算可重试失败，凭据与活动失败不算', () => {
+  for (const result of [
+    { ok: false, code: -1, message: 'fetch failed' },
+    { ok: false, code: -1, message: '请求超时 15 秒' },
+    { ok: false, status: 500, code: null, message: 'HTTP 500' },
+    { ok: false, status: 503, code: 0, message: 'ok' },
+    { ok: false, status: 429, message: 'too many requests' },
+    { ok: false, status: 408, message: 'request timeout' },
+    { ok: false, code: 7, message: 'getaddrinfo ENOTFOUND www.workbuddy.cn' },
+  ]) assert.equal(isTransientCheckinFailure(result), true, JSON.stringify(result));
+  for (const result of [
+    { ok: true, code: 0, message: 'ok' },
+    { ok: false, code: 401, status: 401, message: '登录身份过期' },
+    { ok: false, code: 1002, message: '活动未开启' },
+    { ok: false, inactive: true, status: 500, message: 'Event ended' },
+    { ok: false, code: 400, status: 400, message: '参数无效' },
+    null,
+  ]) assert.equal(isTransientCheckinFailure(result), false, JSON.stringify(result));
 });

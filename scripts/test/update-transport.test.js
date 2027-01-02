@@ -23,7 +23,7 @@ const hashOf = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const certError = () => Object.assign(new Error('unable to verify the first certificate'), { code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' });
 
 function temporaryDir(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-update-transport-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-update-transport-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -146,16 +146,16 @@ test('PowerShell 下载子进程停滞被 JS 看门狗掐断，保留 .part 并�
 
 test('手动下载发布页地址校验与回退：只认官方 /releases 路径，默认给国内可达的 Gitee', () => {
   const fnSrc = slice(daemon, 'function releasePageUrlOf', 'function httpsGetPowerShell');
-  const sb = { URL, UPDATE_REPO: 'M87shaonv/workdaddy-M87', UPDATE_GITEE_REPO: 'M87monster/workdaddy-M87' };
+  const sb = { URL, UPDATE_REPO: 'M87shaonv/WorkBabby', UPDATE_GITEE_REPO: 'M87monster/WorkBabby' };
   vm.createContext(sb);
   vm.runInContext(fnSrc + '\nthis.f = releasePageUrlOf;', sb);
-  assert.equal(sb.f('https://github.com/M87shaonv/workdaddy-M87/releases/tag/v5.2.0.21', 'github'),
-    'https://github.com/M87shaonv/workdaddy-M87/releases/tag/v5.2.0.21');
-  assert.equal(sb.f('https://gitee.com/M87monster/workdaddy-M87/repository/archive/v5.2.0.21.zip', 'gitee'),
-    'https://gitee.com/M87monster/workdaddy-M87/releases', '源码包地址不能当发布页');
-  assert.equal(sb.f('https://evil.example.com/releases', 'gitee'), 'https://gitee.com/M87monster/workdaddy-M87/releases');
-  assert.equal(sb.f(null, null), 'https://gitee.com/M87monster/workdaddy-M87/releases');
-  assert.equal(sb.f('http://gitee.com/M87monster/workdaddy-M87/releases', 'github'), 'https://github.com/M87shaonv/workdaddy-M87/releases');
+  assert.equal(sb.f('https://github.com/M87shaonv/WorkBabby/releases/tag/v5.2.0.21', 'github'),
+    'https://github.com/M87shaonv/WorkBabby/releases/tag/v5.2.0.21');
+  assert.equal(sb.f('https://gitee.com/M87monster/WorkBabby/repository/archive/v5.2.0.21.zip', 'gitee'),
+    'https://gitee.com/M87monster/WorkBabby/releases', '源码包地址不能当发布页');
+  assert.equal(sb.f('https://evil.example.com/releases', 'gitee'), 'https://gitee.com/M87monster/WorkBabby/releases');
+  assert.equal(sb.f(null, null), 'https://gitee.com/M87monster/WorkBabby/releases');
+  assert.equal(sb.f('http://gitee.com/M87monster/WorkBabby/releases', 'github'), 'https://github.com/M87shaonv/WorkBabby/releases');
 });
 
 const MOCK_CS = `
@@ -269,7 +269,7 @@ function downloadInternalSandbox(dir, assetName, goodBytes, behavior) {
 
 test('某镜像返回 302 HTML 导致 SHA-256 不符时删脏卷并换下一个镜像，不终结整次更新', async (t) => {
   const dir = temporaryDir(t);
-  const assetName = 'WorkDaddy-CN-Setup-5.2.0.21.exe';
+  const assetName = 'WorkBabby-CN-Setup-5.2.0.21.exe';
   const good = Buffer.from('VALID-INSTALLER-BYTES-FOR-5.2.0.21');
   const htmlPart = '<html><body>You are being redirected</body></html>';
   const first = downloadInternalSandbox(dir, assetName, good, async (url, dest, attempt) => {
@@ -307,15 +307,15 @@ test('更新面板手动下载入口只打开官方 Release 页，直接失败�
   vm.runInContext(uiSrc + '\nthis.ui = { rememberUpdateReleaseUrl, showUpdateManualButton, openUpdateReleasePage };', sandbox);
   // 未拿到任何 releaseUrl 时直接点手动下载：默认打开国内可达的 Gitee 发布页。
   sandbox.ui.openUpdateReleasePage();
-  assert.equal(opened[0].body.url, 'https://gitee.com/M87monster/workdaddy-M87/releases');
+  assert.equal(opened[0].body.url, 'https://gitee.com/M87monster/WorkBabby/releases');
   sandbox.ui.showUpdateManualButton(true);
   assert.equal(manualBtn.style.display, '');
-  sandbox.ui.rememberUpdateReleaseUrl('https://gitee.com/M87monster/workdaddy-M87/releases/tag/v5.2.0.21');
+  sandbox.ui.rememberUpdateReleaseUrl('https://gitee.com/M87monster/WorkBabby/releases/tag/v5.2.0.21');
   sandbox.ui.rememberUpdateReleaseUrl('https://evil.example.com/release');
-  sandbox.ui.rememberUpdateReleaseUrl('https://github.com/M87shaonv/workdaddy-M87/archive/refs/tags/v5.2.0.21.zip');
+  sandbox.ui.rememberUpdateReleaseUrl('https://github.com/M87shaonv/WorkBabby/archive/refs/tags/v5.2.0.21.zip');
   sandbox.ui.openUpdateReleasePage();
   assert.equal(opened[1].endpoint, '/api/open-url');
-  assert.equal(opened[1].body.url, 'https://gitee.com/M87monster/workdaddy-M87/releases/tag/v5.2.0.21');
+  assert.equal(opened[1].body.url, 'https://gitee.com/M87monster/WorkBabby/releases/tag/v5.2.0.21');
   sandbox.ui.showUpdateManualButton(false);
   assert.equal(manualBtn.style.display, 'none');
 

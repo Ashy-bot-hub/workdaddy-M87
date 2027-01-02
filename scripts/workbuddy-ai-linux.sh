@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# WorkDaddy × WorkBuddy AI（海外版）Linux 一键脚本
+# WorkBabby × WorkBuddy AI（海外版）Linux 一键脚本
 #
 # 海外版和国内版最大的区别：它跑在**隔离 HOME** 下（独立应用副本 + 独立配置目录 +
-# 独立登录态）。WorkDaddy 的守护进程必须运行在同一个 HOME 里，否则会读到国内版的
+# 独立登录态）。WorkBabby 的守护进程必须运行在同一个 HOME 里，否则会读到国内版的
 # 登录态、数据根也会指错。本脚本负责把这一整套环境变量设好，再转交给通用脚本，
 # 免去每次手工 export HOME 的隐患。
 #
@@ -116,7 +116,7 @@ if [ "$ACTION" = "status" ]; then
   echo "  启动器             : ${LAUNCHER:-<未找到>}"
   echo "  登录凭据           : $ISOHOME/.local/share/CodeBuddyExtension/Data/Public/auth/workbuddy-desktop-ai.info"
   echo "  数据库             : $CONFIG/workbuddy.db"
-  echo "  WorkDaddy 备份目录 : $ISOHOME/.config/WorkDaddy/profiles/workbuddy-ai"
+  echo "  WorkBabby 备份目录 : $ISOHOME/.config/WorkBabby/profiles/workbuddy-ai"
   echo "  UI 端口            : 47833"
   echo ""
   echo "存在性检查："
@@ -132,7 +132,7 @@ fi
 [ "$problems" = "0" ] || exit 1
 
 # ---------------- 设置环境并转交 ----------------
-# 关键：HOME 换成隔离 HOME，让 WorkDaddy 读到海外版的登录态与数据根
+# 关键：HOME 换成隔离 HOME，让 WorkBabby 读到海外版的登录态与数据根
 export HOME="$ISOHOME"
 # 同时把「真实家目录」传下去：启动器与守护进程重启应用时都需要还原它，
 # 否则启动器会把隔离 HOME 当真实家目录（见 relaunch 脚本里的说明）。

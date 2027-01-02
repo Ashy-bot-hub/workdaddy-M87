@@ -5,9 +5,10 @@ const path = require('node:path');
 
 const indexCache = new Map();
 const MAX_CACHED_ROOTS = 4;
-// Directory mtime resolution can be coarse on some filesystems; never reuse a
-// cached path map for longer than this short TTL.
-const INDEX_CACHE_TTL_MS = 1000;
+// Directory mtime/ctime/size fingerprints are still validated on every call, so
+// added/removed/renamed transcripts invalidate immediately. The TTL only caps how
+// long a verified-unchanged path map is reused without re-reading project dirs.
+const INDEX_CACHE_TTL_MS = 30000;
 const RECOVERABLE_DIR_ERRORS = new Set(['EACCES', 'EPERM', 'EBUSY', 'EMFILE', 'ENFILE', 'EIO']);
 
 function recoverableDirError(error) {

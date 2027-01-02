@@ -10,8 +10,8 @@
 #ifndef PackageName
   #error PackageName must be supplied by build-win-installer.ps1
 #endif
-; 发布资产文件名前缀（统一后缀产品名 WorkDaddy-CN / WorkDaddy-AI / CodeDaddy-CN /
-; CodeDaddy-AI），与内部包名 PackageName 同源：PackageName 继续决定图标等包内文件名。
+; 发布资产文件名前缀（统一后缀产品名 WorkBabby-CN / WorkBabby-AI / CodeBabby-CN /
+; CodeBabby-AI），与内部包名 PackageName 同源：PackageName 继续决定图标等包内文件名。
 #ifndef AssetPrefix
   #error AssetPrefix must be supplied by build-win-installer.ps1
 #endif
@@ -27,19 +27,19 @@
 #ifndef StartDescription
   #error StartDescription must be supplied by build-win-installer.ps1
 #endif
-; 原生启动器文件名跟随产品（WorkDaddyLauncher.exe / CodeDaddyLauncher.exe …）。
+; 原生启动器文件名跟随产品（WorkBabbyLauncher.exe / CodeBabbyLauncher.exe / CodeBabbyAILauncher.exe …）。
 ; build-win-installer.ps1 会从暂存 ZIP 里探测实际名字并传进来；缺省保持旧名，
 ; 兼容只跑旧参数的历史构建。
 #ifndef LauncherFile
-  #define LauncherFile "WorkDaddyLauncher.exe"
+  #define LauncherFile "WorkBabbyLauncher.exe"
 #endif
-; 图标同样跟随产品：暂存目录里是 <fileBase>.ico（WorkDaddy.ico / CodeDaddyCN.ico …），
+; 图标同样跟随产品：暂存目录里是 <fileBase>.ico（WorkBabby.ico / CodeBabby.ico / CodeBabbyAI.ico …），
 ; build-win-installer.ps1 从 ZIP 里探测实际文件名并传入。缺省保持旧名兼容历史构建。
 #ifndef IconFile
-  #define IconFile "WorkDaddy.ico"
+  #define IconFile "WorkBabby.ico"
 #endif
 
-#define AppUrl "https://github.com/M87shaonv/workdaddy-M87"
+#define AppUrl "https://github.com/M87shaonv/WorkBabby"
 
 [Setup]
 AppId={#AppGuid}
@@ -49,10 +49,12 @@ AppVerName={#ProductName} {#AppVersion}
 AppPublisher={#ProductName} 团队
 AppPublisherURL={#AppUrl}
 AppSupportURL={#AppUrl}
-AppUpdatesURL=https://github.com/M87shaonv/workdaddy-M87/releases
+AppUpdatesURL=https://github.com/M87shaonv/WorkBabby/releases
 DefaultDirName={localappdata}\Programs\{#ProductName}
 DefaultGroupName={#ProductName}
 DisableProgramGroupPage=yes
+; 改名后的开菜单分组始终用新品牌名；旧品牌分组由 [Code] 在升级成功后清理。
+UsePreviousGroup=no
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -88,7 +90,7 @@ Source: "{#StageRoot}\scripts\*"; DestDir: "{app}\scripts"; Excludes: "runtime\n
 Source: "{#StageRoot}\scripts\runtime\node\*"; DestDir: "{app}\scripts\runtime\node"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: ShouldReplaceRuntime
 
 [InstallDelete]
-; 包名统一后图标文件名从 workdaddy-*.ico 变成 workdaddy-cn-*.ico 等；升级覆盖时把旧图标
+; 包名统一后图标文件名从 workbabby-*.ico 变成 workbabby-cn-*.ico 等；升级覆盖时把旧图标
 ; 一并清掉，避免 scripts 目录残留旧版本图标（脚本目录里只有产品图标一种 .ico）。
 Type: files; Name: "{app}\scripts\*.ico"
 
@@ -97,18 +99,29 @@ Name: "{group}\{#ProductName}"; Filename: "{app}\{#LauncherFile}"; WorkingDir: "
 Name: "{userdesktop}\{#ProductName}"; Filename: "{app}\{#LauncherFile}"; WorkingDir: "{app}"; IconFilename: "{app}\scripts\{#IconFile}"
 
 [Registry]
+; 清理旧安装脚本（install-win.ps1 与早期版本）留下的开机启动项，覆盖改名前后两套品牌名。
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "WorkDaddy"; Flags: deletevalue
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "WorkDaddy AI"; Flags: deletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "CodeDaddy CN"; Flags: deletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "CodeDaddy"; Flags: deletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "WorkBabby"; Flags: deletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "WorkBabby AI"; Flags: deletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "CodeBabby CN"; Flags: deletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "CodeBabby"; Flags: deletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "CodeBabby AI"; Flags: deletevalue
 
 [Run]
 Filename: "{app}\{#LauncherFile}"; Description: "{#StartDescription}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent runasoriginaluser; Check: ShouldAutoLaunch
 Filename: "{app}\{#LauncherFile}"; Description: "{#StartDescription}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent runascurrentuser; Check: ShouldLaunchElevatedSession
 
 [UninstallRun]
-Filename: "{app}\{#LauncherFile}"; Parameters: "--stop-lifecycle --profile ""{#ProfileId}"" --app-dir ""{app}"""; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; RunOnceId: "StopWorkDaddyLifecycle"
+Filename: "{app}\{#LauncherFile}"; Parameters: "--stop-lifecycle --profile ""{#ProfileId}"" --app-dir ""{app}"""; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; RunOnceId: "StopWorkBabbyLifecycle"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
+Type: filesandordirs; Name: "{app}.old"
+Type: filesandordirs; Name: "{app}.old-runtime"
+Type: filesandordirs; Name: "{app}.old-delta"
 
 [Code]
 // 加 WD_ 前缀避开 Inno Setup 6.7+ 内置的同名 Pascal 常量，兼容新旧编译器。
@@ -130,6 +143,10 @@ var
   SetupInstallSucceeded: Boolean;
   ElevatedInstallConfirmed: Boolean;
   ElevatedSessionConfirmed: Boolean;
+  LegacyInstallDetected: Boolean;
+  LegacyInstalledDir: String;
+  LegacyRedirectAlreadyShown: Boolean;
+  LegacyRedirected: Boolean;
   ClientPage: TInputFileWizardPage;
   ClientSourceLabel: TNewStaticText;
   ClientVersionLabel: TNewStaticText;
@@ -186,6 +203,188 @@ begin
     ewWaitUntilTerminated,
     ResultCode
   );
+end;
+
+// ===== 旧品牌（WorkDaddy / CodeDaddy，≤ 5.2.0.25）覆盖升级兼容 =====
+function LegacyProductName(): String;
+begin
+  if '{#ProfileId}' = 'codebuddy-cn' then
+    Result := 'CodeDaddy CN'
+  else if '{#ProfileId}' = 'codebuddy-intl' then
+    Result := 'CodeDaddy'
+  else if '{#ProfileId}' = 'workbuddy-ai' then
+    Result := 'WorkDaddy AI'
+  else
+    Result := 'WorkDaddy';
+end;
+
+function LegacyFileBase(): String;
+begin
+  if '{#ProfileId}' = 'codebuddy-cn' then
+    Result := 'CodeDaddyCN'
+  else if '{#ProfileId}' = 'codebuddy-intl' then
+    Result := 'CodeDaddy'
+  else if '{#ProfileId}' = 'workbuddy-ai' then
+    Result := 'WorkDaddyAI'
+  else
+    Result := 'WorkDaddy';
+end;
+
+function LegacyLauncherName(): String;
+begin
+  Result := LegacyFileBase() + 'Launcher.exe';
+end;
+
+function LegacyProfileDataDir(): String;
+begin
+  Result := ExpandConstant('{userappdata}\WorkDaddy');
+  if '{#ProfileId}' = 'workbuddy-ai' then
+    Result := Result + '\profiles\workbuddy-ai'
+  else if '{#ProfileId}' = 'codebuddy-cn' then
+    Result := Result + '\profiles\codebuddy-cn'
+  else if '{#ProfileId}' = 'codebuddy-intl' then
+    Result := Result + '\profiles\codebuddy-intl';
+end;
+
+function TrimTrailingSlash(const Value: String): String;
+begin
+  Result := Value;
+  while (Length(Result) > 0) and ((Result[Length(Result)] = '\') or (Result[Length(Result)] = '/')) do
+    Delete(Result, Length(Result), 1);
+end;
+
+function UninstallKeyPath(): String;
+var
+  GuidText: String;
+begin
+  // /DAppGuid 为兼顾 [Setup] AppId 的花括号转义传入两个左花括号（{{GUID}），
+  // ISPP 把 {#AppGuid} 原样展开到 Pascal 字符串仍是两个左花括号；直接拼注册表键
+  // 会查到/写到不存在的 `{{GUID}_is1`，导致旧品牌安装检测失败、卸载入口也指向旧
+  // unins000.exe。这里在运行期归并成单个左花括号，兼容新旧两种传参。
+  GuidText := '{#AppGuid}';
+  if (Length(GuidText) > 1) and (GuidText[1] = '{') and (GuidText[2] = '{') then
+    Delete(GuidText, 1, 1);
+  Result := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\' + GuidText + '_is1';
+end;
+
+function DetectLegacyInstall(): Boolean;
+var
+  UninstallKey, DisplayName, InstallPath, BaseName, OldName: String;
+begin
+  Result := False;
+  LegacyInstalledDir := '';
+  UninstallKey := UninstallKeyPath();
+  InstallPath := '';
+  if not RegQueryStringValue(HKCU, UninstallKey, 'Inno Setup: App Path', InstallPath) then
+    RegQueryStringValue(HKCU, UninstallKey, 'InstallLocation', InstallPath);
+  if InstallPath = '' then
+    exit;
+  InstallPath := TrimTrailingSlash(InstallPath);
+  OldName := LegacyProductName();
+  BaseName := ExtractFileName(InstallPath);
+  DisplayName := '';
+  RegQueryStringValue(HKCU, UninstallKey, 'DisplayName', DisplayName);
+  // 只认旧品牌安装：默认目录名就是旧产品名，或卸载项显示名以旧产品名开头。
+  // 改名后的新品牌（含自定义安装目录）继续走 Inno 的常规覆盖升级流程。
+  if (CompareText(BaseName, OldName) = 0) or
+     ((DisplayName <> '') and (Pos(Lowercase(OldName), Lowercase(DisplayName)) = 1)) then
+  begin
+    Result := True;
+    LegacyInstalledDir := InstallPath;
+  end;
+end;
+
+function LegacyUsesDefaultDir(): Boolean;
+begin
+  Result := LegacyInstallDetected and DirExists(LegacyInstalledDir) and
+    (CompareText(ExtractFileName(LegacyInstalledDir), LegacyProductName()) = 0);
+end;
+
+function LegacyRedirectDir(): String;
+begin
+  Result := ExpandConstant('{localappdata}\Programs\{#ProductName}');
+end;
+
+// 显式 /DIR 参数检测：Inno 内置 /DIR 不区分大小写，既可能写成 /DIR=<路径> 也可能带引号。
+// {param:DIR|} 是首选；若该常量对内置 /DIR 不可靠，再直接解析命令行尾部兜底。
+function HasExplicitDirParameter(): Boolean;
+var
+  Tail: String;
+  I, Len: Integer;
+begin
+  Result := Trim(ExpandConstant('{param:DIR|}')) <> '';
+  if Result then
+    exit;
+  Tail := Lowercase(GetCmdTail());
+  I := 1;
+  Len := Length(Tail);
+  while I <= Len do
+  begin
+    if (I = 1) or (Tail[I - 1] = ' ') or (Tail[I - 1] = #9) then
+    begin
+      if Copy(Tail, I, 5) = '/dir=' then
+      begin
+        Result := True;
+        exit;
+      end;
+      if (Copy(Tail, I, 5) = '/dir ') or (Copy(Tail, I, 5) = '/dir' + #9) then
+      begin
+        Result := True;
+        exit;
+      end;
+    end;
+    I := I + 1;
+  end;
+end;
+
+// 旧版自动更新（v5.2.0.22–v5.2.0.24）先复制备份旧目录，再带 /DIR=<旧目录> 静默调用
+// Setup，装完仍在原目录校验并启动新版本。这种静默原地升级不能把默认目录重定向走，
+// 否则旧更新脚本找不到新文件会判定失败并回滚。
+// 反之，不带 /DIR 的安装（无论交互还是静默）都不应落回旧品牌默认目录：新旧版 AppId
+// 相同且 Inno 默认 UsePreviousAppDir=yes，静默安装不带 /DIR 时默认目录同样会沿用上次
+// 安装的旧目录，因此不能按 WizardSilent 排除静默安装，只能依据是否显式传入 /DIR。
+function ShouldRedirectLegacyDir(): Boolean;
+begin
+  Result := LegacyUsesDefaultDir() and (not HasExplicitDirParameter()) and
+    (CompareText(TrimTrailingSlash(WizardForm.DirEdit.Text), TrimTrailingSlash(LegacyInstalledDir)) = 0);
+end;
+
+function StopLegacyLifecycle(var ResultCode: Integer): Boolean;
+var
+  OldLauncher, Parameters: String;
+begin
+  Result := False;
+  ResultCode := 0;
+  if not LegacyInstallDetected then
+  begin
+    Result := True;
+    exit;
+  end;
+  OldLauncher := LegacyInstalledDir + '\' + LegacyLauncherName();
+  if FileExists(OldLauncher) then
+  begin
+    Parameters := '--stop-lifecycle --profile "{#ProfileId}" --app-dir "' + LegacyInstalledDir + '"';
+    if ElevatedSessionConfirmed then
+      Result := Exec(OldLauncher, Parameters, LegacyInstalledDir, SW_HIDE, ewWaitUntilTerminated, ResultCode)
+    else
+      Result := ExecAsOriginalUser(OldLauncher, Parameters, LegacyInstalledDir, SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    exit;
+  end;
+  // 旧启动器缺失时用新 helper，显式指定旧数据目录与旧启动器文件名。
+  Parameters := '--stop-lifecycle --app-dir "' + LegacyInstalledDir + '"' +
+    ' --stop-data-dir "' + LegacyProfileDataDir() + '"' +
+    ' --stop-launcher-name "' + LegacyLauncherName() + '"';
+  Result := RunNativeHelper(Parameters, ResultCode);
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  Result := True;
+  LegacyRedirectAlreadyShown := False;
+  LegacyRedirected := False;
+  LegacyInstallDetected := DetectLegacyInstall();
+  if LegacyInstallDetected then
+    Log('检测到旧品牌安装目录: ' + LegacyInstalledDir);
 end;
 
 function ExpectedClientDisplayName(): String;
@@ -350,7 +549,7 @@ procedure ConsiderClientCandidate(const Candidate: String; var BestCandidate: St
 begin
   if not OfficialClientFile(Candidate) then
     exit;
-  Log(Format('WorkDaddy installer candidate: %s (version comparison target: %s)', [Candidate, BestCandidate]));
+  Log(Format('WorkBabby installer candidate: %s (version comparison target: %s)', [Candidate, BestCandidate]));
   if (BestCandidate = '') or
     (CompareClientFileVersions(Candidate, BestCandidate) > 0) then
     BestCandidate := Candidate;
@@ -409,10 +608,10 @@ var
 begin
   if not RegGetSubkeyNames(RootKey, BaseKey, Names) then
   begin
-    Log(Format('WorkDaddy installer could not enumerate uninstall root %d', [RootKey]));
+    Log(Format('WorkBabby installer could not enumerate uninstall root %d', [RootKey]));
     exit;
   end;
-  Log(Format('WorkDaddy installer scanning uninstall root %d (%d entries)', [RootKey, GetArrayLength(Names)]));
+  Log(Format('WorkBabby installer scanning uninstall root %d (%d entries)', [RootKey, GetArrayLength(Names)]));
   for Index := 0 to GetArrayLength(Names) - 1 do
   begin
     Key := BaseKey + '\' + Names[Index];
@@ -421,7 +620,7 @@ begin
     begin
       Candidate := ExecutableFromDisplayIcon(Value);
       if Candidate <> '' then
-        Log('WorkDaddy installer parsed uninstall DisplayIcon: ' + Candidate);
+        Log('WorkBabby installer parsed uninstall DisplayIcon: ' + Candidate);
     end;
     if not OfficialClientFile(Candidate) then
     begin
@@ -549,9 +748,9 @@ begin
   Binary := Candidate;
   Result := Binary <> '';
   if Result then
-    Log('WorkDaddy installer selected official client: ' + Binary)
+    Log('WorkBabby installer selected official client: ' + Binary)
   else
-    Log('WorkDaddy installer did not find an official client for ' + ExpectedClientDisplayName());
+    Log('WorkBabby installer did not find an official client for ' + ExpectedClientDisplayName());
 end;
 
 function PreferDetectedOfficialClient(const SavedPath: String;
@@ -682,6 +881,15 @@ begin
   UpdateClientDetails();
 end;
 
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpSelectDir) and ShouldRedirectLegacyDir() then
+  begin
+    WizardForm.DirEdit.Text := LegacyRedirectDir();
+    LegacyRedirected := True;
+  end;
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
@@ -708,7 +916,7 @@ begin
   end;
   NodePath := ExpandConstant('{app}\scripts\runtime\node\node.exe');
   ScriptPath := ExpandConstant('{app}\scripts\workbuddy-target.js');
-  DataDir := ExpandConstant('{userappdata}\WorkDaddy');
+  DataDir := ExpandConstant('{userappdata}\WorkBabby');
   if '{#ProfileId}' = 'workbuddy-ai' then
     DataDir := DataDir + '\profiles\workbuddy-ai';
   Parameters := '"' + ScriptPath + '" --configure --profile "{#ProfileId}"' +
@@ -777,7 +985,7 @@ begin
     NewDat := ChangeFileExt(NewPath, '.dat');
     if FileExists(OldDat) and not FileExists(NewDat) then
       RenameFile(OldDat, NewDat);
-    UninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#AppGuid}_is1';
+    UninstallKey := UninstallKeyPath();
     // 同步“应用和功能”的卸载入口，避免指向已改名的旧路径。
     RegWriteStringValue(HKCU, UninstallKey, 'UninstallString', '"' + NewPath + '"');
     RegWriteStringValue(HKCU, UninstallKey, 'QuietUninstallString', '"' + NewPath + '" /SILENT');
@@ -817,6 +1025,21 @@ begin
   Result := CreateDir(DirPath) or DirExists(DirPath);
 end;
 
+function IsLegacyManagedFile(const Lower: String): Boolean;
+var
+  OldBase: String;
+begin
+  OldBase := Uppercase(LegacyFileBase());
+  Result :=
+    (Lower = Uppercase(LegacyLauncherName())) or
+    (Lower = 'START-' + OldBase + '.CMD') or
+    (Lower = 'STOP-' + OldBase + '.CMD') or
+    (Lower = OldBase + '.PORTABLE') or
+    (Lower = 'NOTICE') or (Lower = 'LICENSE') or (Lower = 'LICENSE.AGPL-3.0.TXT') or
+    (Lower = Uppercase('卸载 ' + LegacyProductName() + '.EXE')) or
+    (Lower = Uppercase('卸载 ' + LegacyProductName() + '.DAT'));
+end;
+
 function IsInstallerManagedFile(const RelPath: String): Boolean;
 var
   Lower: String;
@@ -826,7 +1049,8 @@ begin
     (Lower = 'UNINS000.EXE') or (Lower = 'UNINS000.DAT') or
     (Lower = Uppercase(UninstallerDisplayName() + '.EXE')) or
     (Lower = Uppercase(UninstallerDisplayName() + '.DAT')) or
-    (Copy(Lower, 1, 8) = 'SCRIPTS\');
+    (Copy(Lower, 1, 8) = 'SCRIPTS\') or
+    IsLegacyManagedFile(Lower);
 end;
 
 procedure CollectAppFiles(const RootDir, RelativeDir, Prefix: String; Files: TStringList);
@@ -1007,14 +1231,163 @@ begin
   end;
 end;
 
+// 安装文件铺好后、写客户端选择配置之前，先把旧品牌数据目录迁移/补齐到 WorkBabby。
+// 失败不阻断安装：新 daemon 首次启动会再次执行同一份迁移（scripts/data-dir-migration.js）。
+procedure MigrateLegacyBrandDataDir();
+var
+  NodePath, ScriptPath, Parameters: String;
+  ResultCode: Integer;
+begin
+  NodePath := ExpandConstant('{app}\scripts\runtime\node\node.exe');
+  ScriptPath := ExpandConstant('{app}\scripts\data-dir-migration.js');
+  if (not FileExists(NodePath)) or (not FileExists(ScriptPath)) then
+  begin
+    Log('缺少数据目录迁移脚本 跳过预迁移');
+    exit;
+  end;
+  Parameters := '"' + ScriptPath + '"';
+  ResultCode := 0;
+  if ElevatedSessionConfirmed then
+  begin
+    if not Exec(NodePath, Parameters, ExpandConstant('{app}\scripts'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      ResultCode := -1;
+  end
+  else if not ExecAsOriginalUser(NodePath, Parameters, ExpandConstant('{app}\scripts'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    ResultCode := -1;
+  Log('旧品牌数据目录迁移预检 code=' + IntToStr(ResultCode));
+end;
+
+procedure DeleteLegacyFileIfExists(const FileName: String);
+begin
+  if FileExists(FileName) then
+  begin
+    if DeleteFile(FileName) then
+      Log('已清理旧版文件: ' + FileName)
+    else
+      Log('清理旧版文件失败: ' + FileName);
+  end;
+end;
+
+procedure CleanupMalformedUninstallKey();
+var
+  BadKey, GuidText: String;
+begin
+  // 旧版（≤ 5.2.0.25）也受 {#AppGuid} 双花括号问题影响：卸载入口被写进畸形键
+  // `{{GUID}_is1`，控制面板会出现一条空名残留项，真实键的 UninstallString 仍指向
+  // 改名后已不存在的 unins000.exe。升级到 5.2.0.26 时清掉这个畸形残留键。
+  GuidText := '{#AppGuid}';
+  if (Length(GuidText) > 1) and (GuidText[1] = '{') and (GuidText[2] = '{') then
+    Delete(GuidText, 1, 1);
+  BadKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{' + GuidText + '_is1';
+  if RegKeyExists(HKCU, BadKey) then
+  begin
+    if RegDeleteKeyIncludingSubkeys(HKCU, BadKey) then
+      Log('已清理旧版残留的畸形卸载键: ' + BadKey)
+    else
+      Log('清理畸形卸载键失败: ' + BadKey);
+  end;
+end;
+
+procedure CleanupLegacyShortcuts();
+var
+  OldName, GroupDir: String;
+begin
+  if not LegacyInstallDetected then
+    exit;
+  OldName := LegacyProductName();
+  DeleteLegacyFileIfExists(ExpandConstant('{userdesktop}\') + OldName + '.lnk');
+  GroupDir := ExpandConstant('{userprograms}\') + OldName;
+  DeleteLegacyFileIfExists(GroupDir + '\' + OldName + '.lnk');
+  DeleteLegacyFileIfExists(GroupDir + '\卸载 ' + OldName + '.lnk');
+  if DirExists(GroupDir) then
+  begin
+    if RemoveDir(GroupDir) then
+      Log('已移除旧版开始菜单分组: ' + GroupDir)
+    else
+      Log('旧版开始菜单分组仍有其它文件 保留: ' + GroupDir);
+  end;
+end;
+
+procedure CleanupLegacyInstallDir();
+var
+  OldDir, OldBase, OldName: String;
+  Attempt: Integer;
+  Removed: Boolean;
+begin
+  if not LegacyInstallDetected then
+    exit;
+  OldDir := TrimTrailingSlash(LegacyInstalledDir);
+  if CompareText(OldDir, TrimTrailingSlash(ExpandConstant('{app}'))) = 0 then
+  begin
+    // 静默 /DIR=<旧目录> 原地升级：新旧文件同处 {app}，不能删目录、scripts、卸载器
+    // 与用户文件，只清理旧品牌专属的文件名（与新版文件不同名，不会误删新装文件）。
+    // NOTICE/LICENSE/LICENSE.AGPL-3.0.txt 新版本同名写入，保留不删。
+    OldBase := LegacyFileBase();
+    OldName := LegacyProductName();
+    DeleteLegacyFileIfExists(OldDir + '\' + LegacyLauncherName());
+    DeleteLegacyFileIfExists(OldDir + '\Start-' + OldBase + '.cmd');
+    DeleteLegacyFileIfExists(OldDir + '\Stop-' + OldBase + '.cmd');
+    DeleteLegacyFileIfExists(OldDir + '\' + OldBase + '.portable');
+    DeleteLegacyFileIfExists(OldDir + '\卸载 ' + OldName + '.exe');
+    DeleteLegacyFileIfExists(OldDir + '\卸载 ' + OldName + '.dat');
+    DeleteLegacyFileIfExists(OldDir + '\scripts\' + OldBase + '.ico');
+    Log('原地升级目录不删除 scripts 与卸载器 仅清理旧品牌专属文件: ' + OldDir);
+    exit;
+  end;
+  // 只清理默认安装根下的旧品牌目录；自定义安装目录保留，避免误删用户文件。
+  if Pos(Lowercase(TrimTrailingSlash(ExpandConstant('{localappdata}\Programs')) + '\'), Lowercase(OldDir) + '\') <> 1 then
+  begin
+    Log('旧安装目录不在默认安装根 保留不删: ' + OldDir);
+    exit;
+  end;
+  OldBase := LegacyFileBase();
+  if DirExists(OldDir + '\scripts') then
+  begin
+    if DelTree(OldDir + '\scripts', True, True, True) then
+      Log('已清理旧安装目录脚本: ' + OldDir + '\scripts');
+  end;
+  DeleteLegacyFileIfExists(OldDir + '\' + LegacyLauncherName());
+  DeleteLegacyFileIfExists(OldDir + '\Start-' + OldBase + '.cmd');
+  DeleteLegacyFileIfExists(OldDir + '\Stop-' + OldBase + '.cmd');
+  DeleteLegacyFileIfExists(OldDir + '\' + OldBase + '.portable');
+  DeleteLegacyFileIfExists(OldDir + '\NOTICE');
+  DeleteLegacyFileIfExists(OldDir + '\LICENSE');
+  DeleteLegacyFileIfExists(OldDir + '\LICENSE.AGPL-3.0.txt');
+  DeleteLegacyFileIfExists(OldDir + '\unins000.exe');
+  DeleteLegacyFileIfExists(OldDir + '\unins000.dat');
+  DeleteLegacyFileIfExists(OldDir + '\卸载 ' + LegacyProductName() + '.exe');
+  DeleteLegacyFileIfExists(OldDir + '\卸载 ' + LegacyProductName() + '.dat');
+  Removed := False;
+  for Attempt := 1 to 3 do
+  begin
+    if not DirExists(OldDir) then
+    begin
+      Removed := True;
+      break;
+    end;
+    if RemoveDir(OldDir) then
+    begin
+      Removed := True;
+      break;
+    end;
+    Sleep(200);
+  end;
+  if Removed then
+    Log('已移除旧安装目录: ' + OldDir)
+  else if DirExists(OldDir) then
+    Log('旧安装目录仍有用户文件 保留不删: ' + OldDir);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
+    MigrateLegacyBrandDataDir();
     if not SaveSelectedClient() then
       RaiseException('无法保存 ' + ExpectedClientDisplayName() + ' 客户端选择，安装已停止。');
     RestoreUserFiles();
     RenameUninstallerAndFixEntries();
+    CleanupMalformedUninstallKey();
     SetupInstallSucceeded := True;
     PruneSetupBackups();
   end;
@@ -1342,7 +1715,51 @@ begin
     exit;
   end;
 
+  // 旧品牌默认安装目录（Programs\WorkDaddy 等）重定向到新品牌默认目录；
+  // 静默安装或未经过目录页时也在这里兜底一次。静默 /DIR=旧目录 的原地升级不重定向。
+  if ShouldRedirectLegacyDir() then
+  begin
+    WizardForm.DirEdit.Text := LegacyRedirectDir();
+    LegacyRedirected := True;
+  end;
   AppDir := ExpandConstant('{app}');
+
+  // 旧品牌（≤ 5.2.0.25）的 daemon 与 launcher 交给旧启动器停止：只有旧启动器
+  // 知道旧数据目录、旧进程名与旧启动器文件名（WorkDaddyLauncher.exe 等）。
+  if LegacyInstallDetected and DirExists(LegacyInstalledDir) then
+  begin
+    if not StopLegacyLifecycle(ResultCode) then
+    begin
+      Result := '无法启动旧版本 ' + LegacyProductName() + ' 的后台进程清理。请点击“取消”，关闭安装程序后直接双击安装包重新运行；不要选择“以管理员身份运行”。';
+      exit;
+    end;
+    if ResultCode = 13 then
+    begin
+      if CompareText(TrimTrailingSlash(AppDir), TrimTrailingSlash(LegacyInstalledDir)) = 0 then
+        PreserveExistingLifecycle := True
+      else
+      begin
+        Result := '检测到以管理员身份运行的旧版本 ' + LegacyProductName() + ' 仍在运行。请先完全退出旧版本（含托盘图标），再重新运行安装程序。';
+        exit;
+      end;
+    end
+    else if ResultCode = 11 then
+    begin
+      Result := '无法安全停止旧版本 ' + LegacyProductName() + ' 的后台进程：安装无法继续。请按提示结束旧版本 ' + LegacyProductName() + ' 与 ' + LegacyLauncherName() + ' 后重试。';
+      exit;
+    end
+    else if ResultCode = 12 then
+    begin
+      Result := '安装无法继续：旧版 ' + LegacyProductName() + ' 的状态文件与实际程序不一致，或发现多个同名进程。请重启 Windows 后直接双击安装包重试。';
+      exit;
+    end
+    else if ResultCode <> 0 then
+    begin
+      Result := '安装无法完成旧版本 ' + LegacyProductName() + ' 后台清理（错误码 ' + IntToStr(ResultCode) + '）。请重启 Windows，确认旧版本与 ' + ClientName + ' 都已退出后重试。';
+      exit;
+    end;
+  end;
+
   // 先停客户端与 lifecycle，再创建回滚点，避免进程句柄占用导致改名失败。
   if not RunNativeHelper(
     '--stop-lifecycle --app-dir "' + AppDir + '"',
@@ -1357,9 +1774,9 @@ begin
     // API 身份凭证证明），保留它并继续安装；runtime\node 跳过本次替换。
     PreserveExistingLifecycle := True
   else if ResultCode = 11 then
-    Result := '无法安全停止 ' + ProductName + ' 后台进程：安装无法继续。检测到 ' + ProductName + ' 或 WorkDaddyLauncher 仍在运行，但当前安装器没有结束它的权限（错误码 11）。请按以下步骤操作：' + #13#10 +
+    Result := '无法安全停止 ' + ProductName + ' 后台进程：安装无法继续。检测到 ' + ProductName + ' 或 WorkBabbyLauncher 仍在运行，但当前安装器没有结束它的权限（错误码 11）。请按以下步骤操作：' + #13#10 +
       '1. 点击“取消”；' + #13#10 +
-      '2. 按 Ctrl+Shift+Esc 打开任务管理器，结束 ' + ProductName + ' 和 WorkDaddyLauncher；' + #13#10 +
+      '2. 按 Ctrl+Shift+Esc 打开任务管理器，结束 ' + ProductName + ' 和 WorkBabbyLauncher；' + #13#10 +
       '3. 如果 ' + ProductName + ' 是用“以管理员身份运行”启动的，请先用相同权限退出；' + #13#10 +
       '4. 确认 UAC 已开启并重启 Windows，然后直接双击安装包重试。不要选择“以管理员身份运行”。'
   else if ResultCode = 12 then
@@ -1421,6 +1838,26 @@ var
   Deleted, Restored: Boolean;
 begin
   try
+    // 旧品牌覆盖升级成功：清理旧快捷方式与旧默认安装目录里的旧版托管文件
+    // （默认安装目录已重定向到新品牌目录；用户自有文件保留并写日志）。
+    if SetupInstallSucceeded and LegacyInstallDetected then
+    begin
+      CleanupLegacyShortcuts();
+      CleanupLegacyInstallDir();
+      // 旧品牌目录名的回滚点（WorkDaddy AI.setup-backup-* / CodeDaddy CN.setup-backup-*）
+      // 在新版启动后的 setup-backup-cleanup 只按新目录名匹配，永远扫不到这份旧名回滚点。
+      // 重定向安装和静默原地升级都会留下它；安装成功且用户文件全部回拷后在这里回收，
+      // 回拷有警告则保留供手工找回。
+      if (LegacyRedirected or (CompareText(TrimTrailingSlash(LegacyInstalledDir), TrimTrailingSlash(ExpandConstant('{app}'))) = 0)) and
+         SetupBackupMade and (SetupBackupDir <> '') and
+         (not SetupRestoreWarning) and DirExists(SetupBackupDir) then
+      begin
+        if DelTree(SetupBackupDir, True, True, True) then
+          Log('已清理旧品牌回滚点: ' + SetupBackupDir)
+        else
+          Log('旧品牌回滚点清理失败 已保留: ' + SetupBackupDir);
+      end;
+    end;
     // Inno 在文件复制/安装器中断时不一定自动回滚：删掉半成品 {app} 并把回滚点
     // 改回原名，秒级恢复且不堆 .setup-failed-*；改名回退失败必须明确报错。
     if SetupBackupMade and not SetupInstallSucceeded then

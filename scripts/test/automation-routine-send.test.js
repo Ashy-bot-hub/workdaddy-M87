@@ -110,28 +110,24 @@ test('逐账号例行发送跳过今日已活跃账号，单账号发送失败�
   }
 });
 
-test('旧版公开任务未登记时被接管升级，其它内置模板的用户任务保持原样', (t) => {
+test('旧版公开任务未登记时不自动接管 其它内置模板的用户任务保持原样', (t) => {
   const legacy = readJson(legacyFixture);
   const dir = tempDir(t, 'wbs-routine-adopt-');
   const store = path.join(dir, 'automations.json');
-  fs.writeFileSync(store, JSON.stringify([{ ...legacy, updatedAt: 123 }]));
+  const original = [{ ...legacy, updatedAt: 123 }];
+  fs.writeFileSync(store, JSON.stringify(original));
   const installed = automation.installBuiltinTask(dir, presetPath, PROFILES['workbuddy-cn']);
-  assert.equal(installed.status, 'upgraded', '历史版本被接管为当前内置模板');
-  const tasks = JSON.parse(fs.readFileSync(store, 'utf8'));
-  assert.equal(tasks.length, 1);
-  assert.equal(tasks[0].id, legacy.id);
-  assert.equal(JSON.stringify(tasks[0].steps).includes('session.cloudCreate'), true, '升级后改用云端发送与自动选模型');
+  assert.equal(installed.status, 'skipped', '未登记标记的同 ID 任务属于用户 不自动接管');
+  assert.deepEqual(JSON.parse(fs.readFileSync(store, 'utf8')), original, '原任务与定时保持不变');
   const markers = JSON.parse(fs.readFileSync(path.join(dir, 'automation-builtins.json'), 'utf8'));
-  assert.equal(markers[legacy.id].managed, true);
+  assert.equal(markers[legacy.id].managed, false, '标记为用户所有 后续升级也不会覆盖');
 
   const editedDir = tempDir(t, 'wbs-routine-edited-');
   const editedStore = path.join(editedDir, 'automations.json');
   const edited = { ...legacy, name: '逐账号例行发送（DeepSeek-V4.1-Flash，跳过活跃地图今日已活跃的账号）', enabled: false, updatedAt: 456 };
   fs.writeFileSync(editedStore, JSON.stringify([edited]));
-  assert.equal(automation.installBuiltinTask(editedDir, presetPath, PROFILES['workbuddy-cn']).status, 'upgraded', '用户改名或换模型后的同 ID 旧任务也恢复为内置模板');
-  const upgraded = JSON.parse(fs.readFileSync(editedStore, 'utf8'))[0];
-  assert.equal(JSON.stringify(upgraded.steps).includes('session.cloudCreate'), true);
-  assert.equal(upgraded.enabled, false, '保留用户停用状态');
+  assert.equal(automation.installBuiltinTask(editedDir, presetPath, PROFILES['workbuddy-cn']).status, 'skipped', '用户改名或换模型后的同 ID 任务不被接管');
+  assert.deepEqual(JSON.parse(fs.readFileSync(editedStore, 'utf8')), [edited], '用户任务内容原样保留');
 
   const customDir = tempDir(t, 'wbs-routine-custom-');
   const customStore = path.join(customDir, 'automations.json');
@@ -305,7 +301,7 @@ test('独立应用快照附阻断能力与 hy3 升级标记 面板展示能力�
     progress: { current: 2, total: 5, account: '甲', label: '正在云端发送消息', updatedAt: 2 }, logs: [],
   });
   assert.deepEqual(publicRun.progress, { current: 2, total: 5, account: '甲', label: '正在云端发送消息', updatedAt: 2 });
-  assert.ok(daemonSource.includes('onProgress: updateRunProgress'), '执行器把进度写入运行记录'); assert.ok(daemonSource.includes("const { recordCloudSession, listCloudSessions, deleteCloudSession } = require('./cloud-session-ledger.js')") && !daemonSource.includes('/api/cloud-sessions') && !injectSource.includes('/api/cloud-sessions'), '云端会话账本只供跨账号保活内部使用 不开放面板入口与接口');
+  assert.ok(daemonSource.includes('onProgress: updateRunProgress'), '执行器把进度写入运行记录'); assert.ok(daemonSource.includes("const { recordCloudSession, listCloudSessions, deleteCloudSession, markCloudSessionCleanupFailure } = require('./cloud-session-ledger.js')") && !daemonSource.includes('/api/cloud-sessions') && !injectSource.includes('/api/cloud-sessions'), '云端会话账本只供跨账号保活内部使用 不开放面板入口与接口');
   assert.ok(daemonSource.includes('run.progress ? [run.progress.current, run.progress.total, run.progress.account, run.progress.label, run.progress.success, run.progress.skipped, run.progress.failed, run.progress.failures, run.progress.skips] : null'), '进度与账号统计变化触发面板长轮询刷新');
   assert.ok(injectSource.includes('wbs-auto-progress-track') && injectSource.includes('run.progress ? [run.progress.current, run.progress.total, run.progress.account, run.progress.label, run.progress.success, run.progress.skipped, run.progress.failed, run.progress.failures, run.progress.skips] : null'), '面板渲染进度条与当前步骤');
 

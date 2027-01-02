@@ -52,8 +52,8 @@ function renderSessionsInSandbox(sessions, stateExtra) {
 }
 function spaceSession(id, extra) {
   return Object.assign({
-    id, user_id: 'uid-a', title: '会话 ' + id, cwd: 'E:\\WorkDaddy',
-    spaceId: 'space-1', spaceName: 'WorkDaddy', spaceOrder: 1, totalBytes: 10, last_activity_at: 1,
+    id, user_id: 'uid-a', title: '会话 ' + id, cwd: 'E:\\WorkBabby',
+    spaceId: 'space-1', spaceName: 'WorkBabby', spaceOrder: 1, totalBytes: 10, last_activity_at: 1,
   }, extra || {});
 }
 function firstRow(html) {
@@ -121,7 +121,7 @@ test('条数不超过默认展示量的组也有折叠三角，空组没有', ()
   assert.equal((empty.html.match(/wbs-sess-grouptoggle/g) || []).length, 0, '空组没有可折叠行');
 });
 test('筛选清空后正文区分「筛选挡住」与「空间本来就空」', () => {
-  const { html } = renderSessionsInSandbox([], { spaces: [{ id: 'space-1', name: 'WorkDaddy', path: 'E:////WorkDaddy', sessionCount: 5 }] });
+  const { html } = renderSessionsInSandbox([], { spaces: [{ id: 'space-1', name: 'WorkBabby', path: 'E:////WorkBabby', sessionCount: 5 }] });
   assert.match(html, /当前筛选下没有会话/);
   const { html: emptySpace } = renderSessionsInSandbox([], { spaces: [{ id: 'space-2', name: '空空间', path: 'E:////空空间', sessionCount: 0 }] });
   assert.match(emptySpace, /该空间还没有会话/);

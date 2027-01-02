@@ -12,7 +12,7 @@ const root = path.join(__dirname, '..');
 const readSource = (...parts) => fs.readFileSync(path.join(root, ...parts), 'utf8').replace(/\r\n/g, '\n');
 
 function temporaryRoot(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-lifecycle-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-lifecycle-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -157,7 +157,7 @@ test('宿主重启占位：有效期内暂停自动退出，过期、损坏与�
 test('关键接线：主动退出宿主写占位，重新拉起与守护进程退出清占位', () => {
   const daemon = readSource('daemon.js');
   const quitStart = daemon.indexOf('async function quitWorkBuddy()');
-  const quitEnd = daemon.indexOf('/** 探测 WorkDaddy.app', quitStart);
+  const quitEnd = daemon.indexOf('/** 探测 WorkBabby.app', quitStart);
   assert.ok(quitStart > 0 && quitEnd > quitStart, 'quitWorkBuddy 可定位');
   const quitBlock = daemon.slice(quitStart, quitEnd);
   assert.ok(quitBlock.includes('writeHostRestartHold(DATA_DIR, 120000)'), '退出宿主前写占位');

@@ -22,6 +22,7 @@ void platform_activate_host(const char* profile);
 int platform_host_foreground(const char* profile);
 int platform_host_alive(const char* profile);
 int platform_host_window_rect(const char* profile, int* x, int* y, int* w, int* h);
+int platform_host_minimized(const char* profile);
 int platform_self_foreground(void);
 int platform_foreground_pid(void);
 int platform_process_alive(int pid);
@@ -125,6 +126,12 @@ func (darwinBackend) HostWindowRect(profile string) (Rect, bool) {
 	}
 	rect := Rect{int(x), int(y), int(x + w), int(y + h)}
 	return rect, rect.Valid()
+}
+
+func (darwinBackend) HostWindowMinimized(profile string) bool {
+	c := cString(profile)
+	defer C.free(unsafe.Pointer(c))
+	return C.platform_host_minimized(c) != 0
 }
 
 func (darwinBackend) SelfForeground() bool { return C.platform_self_foreground() != 0 }

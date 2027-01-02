@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# WorkDaddy 桌面启动器（双击使用）
+# WorkBabby 桌面启动器（双击使用）
 #
 # 用途：一个图标搞定两个渠道（国内版 / 国际版）的启动与面板启用。
 #
@@ -28,8 +28,8 @@ CN_UI_PORT=47832
 AI_UI_PORT=47833
 
 ZENITY="$(command -v zenity 2>/dev/null || true)"
-# 弹窗标题按渠道品牌显示：CodeDaddy 包直接带 profile 参数启动，不能继续沿用 WorkDaddy。
-LAUNCHER_BRAND="WorkDaddy"
+# 弹窗标题按渠道品牌显示：CodeBabby 包直接带 profile 参数启动，不能继续沿用 WorkBabby。
+LAUNCHER_BRAND="WorkBabby"
 # 没有图形会话（SSH / 无 DISPLAY）时不能硬用 zenity，否则只会看到
 # "This option is not available" 这种莫名其妙的报错。退化为文本菜单。
 if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
@@ -174,7 +174,7 @@ main_menu() {
   ai_line="$(describe "$AI_STATUS" "国际版")"
 
   local choice
-  choice="$("$ZENITY" --list --title="WorkDaddy 启动器" --width=680 --height=460 \
+  choice="$("$ZENITY" --list --title="WorkBabby 启动器" --width=680 --height=460 \
     --text="<b>选择要启动的渠道</b>\n\n${cn_line}\n${ai_line}\n\n启动会自动确保后台服务并打开独立应用窗口，不会重启已运行的客户端。" \
     --column="id" --column="操作" --hide-column=1 --print-column=1 \
     "CN"   "启动 国内版 WorkBuddy（确保后台服务并打开独立应用窗口）" \
@@ -198,9 +198,9 @@ main_menu() {
 #   不带参数 = 弹出选择框；带参数 = 直接执行对应动作（供独立桌面快捷方式使用）
 REQUEST="${1:-}"
 case "$REQUEST" in
-  codebuddy-cn) LAUNCHER_BRAND="CodeDaddy CN" ;;
-  codebuddy-intl) LAUNCHER_BRAND="CodeDaddy" ;;
-  workbuddy-ai) LAUNCHER_BRAND="WorkDaddy AI" ;;
+  codebuddy-cn) LAUNCHER_BRAND="CodeBabby" ;;
+  codebuddy-intl) LAUNCHER_BRAND="CodeBabby AI" ;;
+  workbuddy-ai) LAUNCHER_BRAND="WorkBabby AI" ;;
 esac
 case "$REQUEST" in
   codebuddy-cn|codebuddy-intl)
@@ -235,7 +235,7 @@ if [ -n "$ZENITY" ]; then
 else
   # 没有 zenity：退化为终端文本菜单（在终端里跑时可用）
   probe_all
-  echo "WorkDaddy 启动器（未检测到 zenity，使用文本菜单）"
+  echo "WorkBabby 启动器（未检测到 zenity，使用文本菜单）"
   echo "  $(describe "$CN_STATUS" "国内版")"
   echo "  $(describe "$AI_STATUS" "国际版")"
   echo ""

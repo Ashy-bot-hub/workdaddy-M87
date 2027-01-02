@@ -16,7 +16,7 @@ const plat = require('./platform.js');
 // 原作者已停止维护：移除其 Sentry DSN，并彻底关闭远程诊断上报。
 const DEFAULT_DSN = '';
 const REMOTE_DIAGNOSTICS_DISABLED = true;
-const CLIENT = 'workdaddy-sentry/1';
+const CLIENT = 'workbabby-sentry/1';
 const HOME = os.homedir();
 const PROFILE_ID = String(process.env.WBSWITCH_PROFILE || 'workbuddy-cn').trim().toLowerCase();
 const CLIENT_VARIANT = PROFILE_ID === 'workbuddy-ai' ? 'workbuddy-ai'
@@ -28,9 +28,9 @@ const CLIENT_NAME = CLIENT_VARIANT === 'workbuddy-ai' ? 'WorkBuddy AI'
 // 平台路径统一由 platform.js 推导（同目录、零 npm 依赖，不违反本文件的「不依赖 npm」约束）。
 // 语义与原先的内联写法逐平台一致：Windows %APPDATA% / macOS ~/Library/Application Support。
 // Linux 原先落在「非 Windows 即 macOS」分支，会在用户家目录下凭空创建
-// ~/Library/Application Support/WorkDaddy，这里改为 $XDG_CONFIG_HOME。
+// ~/Library/Application Support/WorkBabby，这里改为 $XDG_CONFIG_HOME。
 const SHARED_DATA_DIR = process.env.WBSWITCH_SHARED_DATA_DIR
-  || path.join(plat.appSupport, 'WorkDaddy');
+  || path.join(plat.appSupport, 'WorkBabby');
 const DATA_DIR = process.env.WBSWITCH_DATA_DIR || (PROFILE_ID === 'workbuddy-cn'
   ? SHARED_DATA_DIR : path.join(SHARED_DATA_DIR, 'profiles', PROFILE_ID));
 const INSTALLATION_ID_FILE = path.join(SHARED_DATA_DIR, 'installation-id');
@@ -97,7 +97,7 @@ function telemetrySettingsPath(env = process.env) {
 }
 
 function telemetryEnvironmentOverride(env = process.env) {
-  const value = String(env.WORKDADDY_TELEMETRY || '').trim();
+  const value = String(env.WORKBABBY_TELEMETRY || '').trim();
   if (value === '1') return true;
   if (value === '0') return false;
   return null;
@@ -209,7 +209,7 @@ function sendEvent(event) {
   if (REMOTE_DIAGNOSTICS_DISABLED) return Promise.reject(new Error('远程诊断已禁用'));
   return new Promise((resolve, reject) => {
     let endpoint;
-    try { endpoint = parseDsn(process.env.WORKDADDY_SENTRY_DSN || DEFAULT_DSN); } catch (error) { reject(error); return; }
+    try { endpoint = parseDsn(process.env.WORKBABBY_SENTRY_DSN || DEFAULT_DSN); } catch (error) { reject(error); return; }
     const body = eventEnvelope(event);
     const request = https.request({
       method: 'POST',
@@ -271,19 +271,19 @@ function makeEvent({ stage, message, level = 'error', tags = {}, extra = {}, exc
     timestamp: Date.now() / 1000,
     platform: 'node',
     level,
-    message: redactText(message || 'WorkDaddy telemetry event'),
-    logger: 'workdaddy',
-    release: `workdaddy@${version}`,
+    message: redactText(message || 'WorkBabby telemetry event'),
+    logger: 'workbabby',
+    release: `workbabby@${version}`,
     user: { id: installationId() },
     tags: sanitize({
-      source: 'workdaddy',
+      source: 'workbabby',
       stage: stage || 'unknown',
       client: CLIENT_VARIANT,
       client_name: CLIENT_NAME,
       workbuddy_variant: CLIENT_VARIANT === 'workbuddy-ai' ? 'workbuddy-ai' : CLIENT_VARIANT === 'workbuddy' ? 'workbuddy' : 'other',
       os: process.platform,
       arch: process.arch,
-      workdaddy_version: version,
+      workbabby_version: version,
       ...tags,
     }),
     contexts: {

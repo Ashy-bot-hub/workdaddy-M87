@@ -877,9 +877,9 @@ function readWorkBuddyTarget({
 }
 
 function writeWorkBuddyTarget({ dataDir, profileId, target, platform = process.platform } = {}) {
-  if (!dataDir) throw new Error('缺少 WorkDaddy 数据目录');
+  if (!dataDir) throw new Error('缺少 WorkBabby 数据目录');
   const normalized = validateTarget(target, { platform });
-  if (profileId && normalized.profileId !== profileId) throw new Error('客户端 profile 与当前 WorkDaddy 安装包不匹配');
+  if (profileId && normalized.profileId !== profileId) throw new Error('客户端 profile 与当前 WorkBabby 安装包不匹配');
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const file = targetFile(dataDir);
   const temporary = `${file}.tmp.${process.pid}`;

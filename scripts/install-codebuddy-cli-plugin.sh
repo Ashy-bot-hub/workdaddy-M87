@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# WorkDaddy CodeBuddy CLI plugin one-click installer (macOS / Linux).
+# WorkBabby CodeBuddy CLI plugin one-click installer (macOS / Linux).
 # Local use (from a cloned repo):
 #   bash scripts/install-codebuddy-cli-plugin.sh
 # Remote one-liner (GitHub):
-#   curl -fsSL https://raw.githubusercontent.com/M87shaonv/workdaddy-M87/master/scripts/install-codebuddy-cli-plugin.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/M87shaonv/WorkBabby/master/scripts/install-codebuddy-cli-plugin.sh | bash
 # Only supports the domestic official CLI (codebuddy / codebuddy-cn).
 # Options:
 #   --config-dir <dir>  --data-dir <dir>  --bridge <path>
@@ -13,7 +13,7 @@ set -euo pipefail
 CONFIG_DIR="${WDD_CONFIG_DIR:-}"
 DATA_DIR="${WDD_DATA_DIR:-}"
 BRIDGE="${WDD_BRIDGE:-}"
-REPO="${WDD_REPO:-M87shaonv/workdaddy-M87}"
+REPO="${WDD_REPO:-M87shaonv/WorkBabby}"
 RAW_BASE="${WDD_RAW_BASE:-}"
 UNINSTALL=0
 NO_AUTO=0
@@ -56,16 +56,18 @@ trap cleanup EXIT
 find_node() {
   if command -v node >/dev/null 2>&1; then command -v node; return 0; fi
   local candidates=(
-    "/Applications/WorkDaddy.app/Contents/Resources/scripts/runtime/node-arm64/node"
-    "/Applications/WorkDaddy.app/Contents/Resources/scripts/runtime/node-x64/node"
-    "/Applications/CodeDaddy CN.app/Contents/Resources/scripts/runtime/node-arm64/node"
-    "/Applications/CodeDaddy CN.app/Contents/Resources/scripts/runtime/node-x64/node"
-    "/opt/workdaddy/scripts/runtime/node/node"
-    "/opt/workdaddy-ai/scripts/runtime/node/node"
-    "/opt/codedaddy-cn/scripts/runtime/node/node"
-    "/opt/codedaddy/scripts/runtime/node/node"
-    "/opt/WorkDaddy/scripts/runtime/node/node"
-    "/opt/CodeDaddy-CN/scripts/runtime/node/node"
+    "/Applications/WorkBabby.app/Contents/Resources/scripts/runtime/node-arm64/node"
+    "/Applications/WorkBabby.app/Contents/Resources/scripts/runtime/node-x64/node"
+    "/Applications/CodeBabby.app/Contents/Resources/scripts/runtime/node-arm64/node"
+    "/Applications/CodeBabby.app/Contents/Resources/scripts/runtime/node-x64/node"
+    "/Applications/CodeBabby AI.app/Contents/Resources/scripts/runtime/node-arm64/node"
+    "/Applications/CodeBabby AI.app/Contents/Resources/scripts/runtime/node-x64/node"
+    "/opt/workbabby/scripts/runtime/node/node"
+    "/opt/workbabby-ai/scripts/runtime/node/node"
+    "/opt/codebabby-cn/scripts/runtime/node/node"
+    "/opt/codebabby/scripts/runtime/node/node"
+    "/opt/WorkBabby/scripts/runtime/node/node"
+    "/opt/CodeBabby-CN/scripts/runtime/node/node"
   )
   local candidate
   for candidate in "${candidates[@]}"; do
@@ -98,12 +100,12 @@ fi
 
 NODE_BIN="$(find_node || true)"
 if [ -z "$NODE_BIN" ]; then
-  echo "Node.js not found. Install WorkDaddy (bundled runtime) or Node.js 18+ first." >&2
+  echo "Node.js not found. Install WorkBabby (bundled runtime) or Node.js 18+ first." >&2
   exit 1
 fi
 
 RAW_BASES="${RAW_BASE:-}"
-RAW_BASES="$RAW_BASES https://raw.githubusercontent.com/$REPO/master https://gitee.com/M87monster/workdaddy-M87/raw/master"
+RAW_BASES="$RAW_BASES https://raw.githubusercontent.com/$REPO/master https://gitee.com/M87monster/WorkBabby/raw/master"
 
 INSTALLER=""
 if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/codebuddy-cli-plugin-install.js" ] && [ -d "$SCRIPT_DIR/codebuddy-cli-plugin" ]; then

@@ -65,10 +65,10 @@ const (
 
 // 与 scripts/profiles.js 的 appName 保持一致。
 var productAppNames = map[string]string{
-	"workbuddy-cn":   "WorkDaddy",
-	"workbuddy-ai":   "WorkDaddy AI",
-	"codebuddy-cn":   "CodeDaddy CN",
-	"codebuddy-intl": "CodeDaddy",
+	"workbuddy-cn":   "WorkBabby",
+	"workbuddy-ai":   "WorkBabby AI",
+	"codebuddy-cn":   "CodeBabby",
+	"codebuddy-intl": "CodeBabby AI",
 }
 
 // 面板窗口偏好，字段名与 Windows 的 window-size.json 完全一致。
@@ -121,6 +121,7 @@ type Backend interface {
 	HostForeground(profile string) bool
 	HostAlive(profile string) bool
 	HostWindowRect(profile string) (Rect, bool)
+	HostWindowMinimized(profile string) bool
 	SelfForeground() bool
 	ForegroundPID() int
 	ProcessAlive(pid int) bool
@@ -156,10 +157,11 @@ type Shell struct {
 	panelVisible     bool
 	docked           bool
 	robotDragActive  bool
-	minimizedToTray  bool
 	robotOwned       bool
 	hostActive       bool
 	hostTracked      bool
+	hostWindowSeen   bool
+	hostMinimized    bool
 	robotLastActive  time.Time
 	expandGuardUntil time.Time
 	startedAt        time.Time
@@ -173,6 +175,16 @@ type Shell struct {
 	hostRectCache    Rect
 	hostRectCached   bool
 	hostRectValidNow bool
+
+	// 单次 Tick 内复用宿主状态查询结果 避免同一轮询重复跨进程探测与窗口枚举。
+	tickCaching   bool
+	tickHostFG    map[string]bool
+	tickSelfFG    bool
+	tickSelfFGSet bool
+	tickAlive     bool
+	tickAliveSet  bool
+	tickMinimized bool
+	tickMinSet    bool
 }
 
 func NewShell(profile, dataDir string, port int, hostBin, iconPath string) *Shell {
@@ -181,7 +193,7 @@ func NewShell(profile, dataDir string, port int, hostBin, iconPath string) *Shel
 	}
 	appName := productAppNames[profile]
 	if appName == "" {
-		appName = "WorkDaddy"
+		appName = "WorkBabby"
 	}
 	cleanDir := filepath.Clean(dataDir)
 	ticket := ""
@@ -665,6 +677,10 @@ func (s *Shell) Start() {
 	if !s.hostTracked && s.backend.HostForeground(s.profile) {
 		s.hostTracked = true
 	}
+	if s.hostTracked || s.hostActive || s.backend.HostAlive(s.profile) {
+		s.hostWindowSeen = true
+	}
+	s.hostMinimized = s.backend.HostWindowMinimized(s.profile) && s.hostWindowSeen
 	s.applyPresence()
 	s.backend.Log("standalone shell start profile=" + s.profile + " robot=" + strconv.Itoa(s.robotRect.Left) + "," + strconv.Itoa(s.robotRect.Top) + " hostActive=" + strconv.FormatBool(s.hostActive) + " hostTracked=" + strconv.FormatBool(s.hostTracked))
 }
@@ -677,8 +693,20 @@ func (s *Shell) Tick() {
 	if s.robotDragActive {
 		return
 	}
+	// Tick 内复用宿主查询结果 避免同一轮询重复进程与窗口探测。
+	s.tickCaching = true
+	s.tickHostFG = map[string]bool{}
+	s.tickSelfFGSet = false
+	s.tickAliveSet = false
+	s.tickMinSet = false
+	s.hostRectCached = false
+	defer func() {
+		s.tickCaching = false
+		s.tickHostFG = nil
+		s.hostRectCached = false
+	}()
 	// 宿主彻底退出后自动退出：短暂重启（退出登录、共享池恢复）期间有占位不计时。
-	alive := s.backend.HostAlive(s.profile)
+	alive := s.hostAlive(s.profile)
 	held := s.hostRestartHeld(now)
 	if alive {
 		s.sawHost = true
@@ -694,17 +722,27 @@ func (s *Shell) Tick() {
 		}
 	}
 	// 点击面板外任意位置（含切回宿主）收起为悬浮机器人；展开瞬间给 800ms 保护。
-	if s.panelVisible && now.After(s.expandGuardUntil) && !s.backend.SelfForeground() && !s.backend.TrayMenuOpen() {
+	if s.panelVisible && now.After(s.expandGuardUntil) && !s.selfForeground() && !s.backend.TrayMenuOpen() {
 		s.Collapse()
 	}
-	active := s.backend.SelfForeground() || s.backend.HostForeground(s.profile)
+	active := s.selfForeground() || s.hostForeground(s.profile)
 	hostRect, tracked := s.backend.HostWindowRect(s.profile)
 	s.hostRectCache, s.hostRectValidNow, s.hostRectCached = hostRect, tracked, true
-	if !tracked {
-		tracked = s.backend.HostForeground(s.profile)
+	if tracked || s.hostForeground(s.profile) || alive {
+		// 宿主进程存活即视为已见宿主：宿主启动时已最小化或收起时窗口不在屏上，
+		// 若不置位 hostWindowSeen，hostMinimized 会恒为 false，机器人不会随宿主最小化隐藏。
+		s.hostWindowSeen = true
 	}
-	changed := active != s.hostActive || tracked != s.hostTracked
-	s.hostActive, s.hostTracked = active, tracked
+	if !alive {
+		// 宿主进程不在时重置"见过宿主窗口"标记：下次新启动的宿主在窗口出现前不应被误判为最小化。
+		s.hostWindowSeen = false
+	}
+	if !tracked {
+		tracked = s.hostForeground(s.profile)
+	}
+	hostMinimized := s.hostMinimizedNow(s.profile) && s.hostWindowSeen
+	changed := active != s.hostActive || tracked != s.hostTracked || hostMinimized != s.hostMinimized
+	s.hostActive, s.hostTracked, s.hostMinimized = active, tracked, hostMinimized
 	s.refreshRobotOwner()
 	if changed {
 		s.robotLastActive = now
@@ -714,7 +752,55 @@ func (s *Shell) Tick() {
 		s.updateRobotDock()
 	}
 	s.applyPresence()
-	s.hostRectCached = false
+}
+
+// hostAlive 返回宿主进程是否存活；Tick 期间复用本轮结果。
+func (s *Shell) hostAlive(profile string) bool {
+	if s.tickCaching {
+		if !s.tickAliveSet {
+			s.tickAlive = s.backend.HostAlive(profile)
+			s.tickAliveSet = true
+		}
+		return s.tickAlive
+	}
+	return s.backend.HostAlive(profile)
+}
+
+// hostForeground 返回指定产品宿主是否在前台；Tick 期间按产品复用本轮结果。
+func (s *Shell) hostForeground(profile string) bool {
+	if s.tickCaching {
+		if cached, ok := s.tickHostFG[profile]; ok {
+			return cached
+		}
+		value := s.backend.HostForeground(profile)
+		s.tickHostFG[profile] = value
+		return value
+	}
+	return s.backend.HostForeground(profile)
+}
+
+// selfForeground 返回启动器自己是否在前台；Tick 期间复用本轮结果。
+func (s *Shell) selfForeground() bool {
+	if s.tickCaching {
+		if !s.tickSelfFGSet {
+			s.tickSelfFG = s.backend.SelfForeground()
+			s.tickSelfFGSet = true
+		}
+		return s.tickSelfFG
+	}
+	return s.backend.SelfForeground()
+}
+
+// hostMinimizedNow 返回宿主主窗口是否最小化或隐藏；Tick 期间复用本轮结果。
+func (s *Shell) hostMinimizedNow(profile string) bool {
+	if s.tickCaching {
+		if !s.tickMinSet {
+			s.tickMinimized = s.backend.HostWindowMinimized(profile)
+			s.tickMinSet = true
+		}
+		return s.tickMinimized
+	}
+	return s.backend.HostWindowMinimized(profile)
 }
 
 // hostWindowRect 返回宿主主窗口矩形；Tick 期间复用本轮已查询的结果。
@@ -731,14 +817,14 @@ func (s *Shell) refreshRobotOwner() {
 	foregroundPID := s.backend.ForegroundPID()
 	hostForeground := map[string]bool{}
 	for _, candidate := range candidates {
-		if candidate.PID == foregroundPID && s.backend.SelfForeground() {
+		if candidate.PID == foregroundPID && s.selfForeground() {
 			continue
 		}
-		if s.backend.HostForeground(candidate.Profile) {
+		if s.hostForeground(candidate.Profile) {
 			hostForeground[candidate.Profile] = true
 		}
 	}
-	if s.backend.SelfForeground() {
+	if s.selfForeground() {
 		foregroundPID = os.Getpid()
 	}
 	owner := OwnerProfile(candidates, foregroundPID, hostForeground, state.Active)
@@ -792,7 +878,7 @@ func (s *Shell) followHost() {
 }
 
 func (s *Shell) robotShouldShow() bool {
-	if s.minimizedToTray {
+	if s.hostMinimized {
 		return false
 	}
 	return s.robotOwned && (s.hostActive || !s.hostTracked || time.Now().Before(s.startupShowUntil))
@@ -897,7 +983,6 @@ func (s *Shell) Collapse() {
 }
 
 func (s *Shell) RobotClick() {
-	s.minimizedToTray = false
 	if s.docked {
 		s.setDocked(false)
 		s.robotLastActive = time.Now()
@@ -1006,27 +1091,13 @@ func (s *Shell) WindowState() map[string]interface{} {
 	}
 	return map[string]interface{}{
 		"ok": true, "mode": mode, "autoDock": s.autoDock, "docked": s.docked, "style": s.robotStyle,
-		"closeAction": s.closeAction, "minimizedToTray": s.minimizedToTray,
+		"closeAction": s.closeAction,
 	}
-}
-
-func (s *Shell) HideToTray() {
-	if s.panelVisible {
-		if rect, ok := s.backend.PanelRect(); ok && rect.Valid() {
-			s.panelRect = rect
-		}
-		s.saveWindowSize(s.panelRect)
-		s.savePanelPosition(s.panelRect)
-	}
-	s.minimizedToTray = true
-	s.panelVisible = false
-	s.backend.ShowPanel(false)
-	s.applyPresence()
 }
 
 func (s *Shell) TrayOpen() {
-	s.minimizedToTray = false
 	s.backend.ActivateHost(s.profile)
+	s.hostMinimized = false
 	if s.panelVisible {
 		s.backend.FocusPanel()
 		s.applyPresence()
@@ -1051,7 +1122,7 @@ func (s *Shell) WindowAction(action string, payload ...string) map[string]interf
 		s.Expand()
 	case "close":
 		if s.closeAction == closeActionTray {
-			s.HideToTray()
+			s.Collapse()
 		} else {
 			s.Quit()
 		}

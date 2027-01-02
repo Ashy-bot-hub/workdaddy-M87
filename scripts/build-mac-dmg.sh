@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# WorkDaddy macOS dmg 打包（壳子不动原则）
+# WorkBabby macOS dmg 打包（壳子不动原则）
 # ============================================================
-# 原则：保留 WorkDaddy.app 的结构、权限和签名；按 profile 仅对 staged launcher
+# 原则：保留 WorkBabby.app 的结构、权限和签名；按 profile 仅对 staged launcher
 #       与 Info.plist 做必要的目标应用/品牌元数据处理，再覆盖内部前端代码。
 # 背景：1.0.4 首版 dmg 打不开，根因是打包源 app 的 launcher 丢了可执行位
 #       （-rw-rw-r--），hdiutil 打包后 macOS 拒绝启动不可执行的 CFBundleExecutable。
@@ -9,33 +9,33 @@
 # 元数据不一致而无法启动。
 # 用法: bash scripts/build-mac-dmg.sh
 # 产出: release/macos/<packageName>-<ver>.dmg（ver 取自 daemon.js 的 DAEMON_VERSION；
-#       packageName 统一为 workdaddy-cn / workdaddy-ai / codedaddy-cn / codedaddy-ai）
+#       packageName 统一为 workbabby-cn / workbabby-ai / codebabby-cn / codebabby-ai）
 # ============================================================
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
 
-VERSION="${WORKDADDY_BUILD_VERSION:-$(grep -o "DAEMON_VERSION = '[^']*'" scripts/daemon.js | head -1 | cut -d"'" -f2)}"
+VERSION="${WORKBABBY_BUILD_VERSION:-$(grep -o "DAEMON_VERSION = '[^']*'" scripts/daemon.js | head -1 | cut -d"'" -f2)}"
 if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
   echo "错误：发布版本必须是 x.y.z 或 x.y.z.w，实际为 ${VERSION}" >&2
   exit 2
 fi
-APP="WorkDaddy.app"
+APP="WorkBabby.app"
 SHELL_TEMPLATE="$DIR/scripts/macos-app-shell"
-NODE_VERSION="${WORKDADDY_NODE_VERSION:-22.23.1}"
+NODE_VERSION="${WORKBABBY_NODE_VERSION:-22.23.1}"
 WS_VERSION="8.21.3"
 WS_SHA256=df3454ef205791ce50b5b9241762dcf9bfe1aa9f7f01d3057229be7dac0c2dc3
 DMG_WINDOW_WIDTH=620
 DMG_WINDOW_HEIGHT=400
 DMG_ICON_SIZE=112
 DMG_BACKGROUND_SVG="$DIR/scripts/assets/macos-dmg-background.svg"
-SKIP_FINDER="${WORKDADDY_SKIP_FINDER:-}"
-PROFILE="${WORKDADDY_BUILD_PROFILE:-}"
+SKIP_FINDER="${WORKBABBY_SKIP_FINDER:-}"
+PROFILE="${WORKBABBY_BUILD_PROFILE:-}"
 if [ -z "$PROFILE" ]; then
   PROFILE_IDS="$(node -p "Object.keys(require('./scripts/profiles.js').BUILD_PRODUCTS).join(' ')")"
   for profile in $PROFILE_IDS; do
-    WORKDADDY_BUILD_PROFILE="$profile" bash "$0" || exit $?
+    WORKBABBY_BUILD_PROFILE="$profile" bash "$0" || exit $?
   done
   exit 0
 fi
@@ -51,25 +51,25 @@ echo "==> 版本: ${VERSION}"
 echo "==> 产物: ${OUT}"
 
 # Synchronize source into a temporary shell; keep the reusable app untouched.
-# 仓库不再强依赖预置 WorkDaddy.app：缺失时用 scripts/macos-app-shell 现场生成
+# 仓库不再强依赖预置 WorkBabby.app：缺失时用 scripts/macos-app-shell 现场生成
 # 最小可运行壳（launcher + Info.plist），让干净 checkout 也能在 CI 产出 dmg。
 SHELL_STAGE="$(mktemp -d)"
 trap 'rm -rf -- "$SHELL_STAGE"' EXIT
 if [ -d "$APP" ]; then
-  cp -R "$APP" "$SHELL_STAGE/WorkDaddy.app"
+  cp -R "$APP" "$SHELL_STAGE/WorkBabby.app"
 else
   echo "==> 未找到预置 ${APP}，使用 scripts/macos-app-shell 生成应用壳"
-  mkdir -p "$SHELL_STAGE/WorkDaddy.app/Contents/MacOS" "$SHELL_STAGE/WorkDaddy.app/Contents/Resources/scripts"
-  cp "$SHELL_TEMPLATE/Info.plist" "$SHELL_STAGE/WorkDaddy.app/Contents/Info.plist"
-  cp "$SHELL_TEMPLATE/launcher" "$SHELL_STAGE/WorkDaddy.app/Contents/MacOS/launcher"
+  mkdir -p "$SHELL_STAGE/WorkBabby.app/Contents/MacOS" "$SHELL_STAGE/WorkBabby.app/Contents/Resources/scripts"
+  cp "$SHELL_TEMPLATE/Info.plist" "$SHELL_STAGE/WorkBabby.app/Contents/Info.plist"
+  cp "$SHELL_TEMPLATE/launcher" "$SHELL_STAGE/WorkBabby.app/Contents/MacOS/launcher"
 fi
-APP="$SHELL_STAGE/WorkDaddy.app"
+APP="$SHELL_STAGE/WorkBabby.app"
 
 # 1) 壳完整性自检：launcher 必须有可执行位（1.0.3 原版为 -rwxr-xr-x）
 chmod 755 "$APP/Contents/MacOS/launcher"
 echo "==> launcher 可执行位已保证: $(stat -f '%Sp' "$APP/Contents/MacOS/launcher")"
 
-APP_ICON="$DIR/scripts/assets/WorkDaddy.icns"
+APP_ICON="$DIR/scripts/assets/WorkBabby.icns"
 if [ ! -f "$APP_ICON" ]; then
   echo "错误：缺少应用图标 $APP_ICON" >&2
   exit 1
@@ -93,9 +93,9 @@ while IFS= read -r f; do
   cp "scripts/$f" "$APP/Contents/Resources/scripts/$f"
 done <<< "$RUNTIME_FILES"
 # 独立应用原生窗口壳（Cocoa + WKWebView 双窗口悬浮机器人）：编译失败时脚本只提示并以 0 退出，
-# 启动器找不到 workdaddy-shell 会自动回退到 Chromium 应用窗口。
+# 启动器找不到 workbabby-shell 会自动回退到 Chromium 应用窗口。
 if [ -f scripts/native-shell/build.sh ]; then
-  bash scripts/native-shell/build.sh "$APP/Contents/Resources/scripts/workdaddy-shell" || true
+  bash scripts/native-shell/build.sh "$APP/Contents/Resources/scripts/workbabby-shell" || true
 fi
 # 官方 CodeBuddy CLI 插件目录（并非单文件清单）整目录复制，供安装脚本注册到 CLI。
 rm -rf "$APP/Contents/Resources/scripts/codebuddy-cli-plugin"
@@ -105,12 +105,12 @@ mkdir -p "$APP/Contents/Resources/scripts/builtin/nebula"
 cp scripts/builtin/nebula/theme.json "$APP/Contents/Resources/scripts/builtin/nebula/theme.json"
 # Injection reads the wordmark at runtime; keep brand assets in both profiles.
 mkdir -p "$APP/Contents/Resources/scripts/assets"
-cp scripts/assets/workdaddy-logo.svg scripts/assets/workdaddy-app-icon.svg scripts/assets/workdaddy-app-icon-source.svg scripts/assets/workbuddy-buddy-mark.svg "$APP/Contents/Resources/scripts/assets/"
+cp scripts/assets/workbabby-logo.svg scripts/assets/workbabby-app-icon.svg scripts/assets/workbabby-app-icon-source.svg scripts/assets/workbuddy-buddy-mark.svg "$APP/Contents/Resources/scripts/assets/"
 # 窗口与标题栏图标：/panel/icon.ico 与浏览器应用窗口任务栏使用产品图标
-if [ -f release/WorkDaddy.ico ]; then
-  cp release/WorkDaddy.ico "$APP/Contents/Resources/scripts/WorkDaddy.ico"
-elif [ -f scripts/WorkDaddy-1.2.23.ico ]; then
-  cp scripts/WorkDaddy-1.2.23.ico "$APP/Contents/Resources/scripts/WorkDaddy.ico"
+if [ -f release/WorkBabby.ico ]; then
+  cp release/WorkBabby.ico "$APP/Contents/Resources/scripts/WorkBabby.ico"
+elif [ -f scripts/WorkBabby-1.2.23.ico ]; then
+  cp scripts/WorkBabby-1.2.23.ico "$APP/Contents/Resources/scripts/WorkBabby.ico"
 fi
 # Presets are runtime source, independent of the reusable wallpaper/theme shell.
 mkdir -p "$APP/Contents/Resources/scripts/builtin/automations"
@@ -243,7 +243,7 @@ chmod 644 "$APP/Contents/Resources/scripts/session-db.js" \
   "$APP/Contents/Resources/scripts/theme-patches.js"
 echo "==> 前端代码已覆盖（权限按壳原样）"
 
-# 3) 打包：staging 放 WorkDaddy.app + Applications 软链，并写入固定 Finder 布局。
+# 3) 打包：staging 放 WorkBabby.app + Applications 软链，并写入固定 Finder 布局。
 STAGE="$(mktemp -d)"
 DMG_TEMP_DIR="$(mktemp -d)"
 RW_DMG="$DMG_TEMP_DIR/${PACKAGE_APP_NAME}-rw.dmg"
@@ -304,9 +304,9 @@ import sys
 path = sys.argv[1]
 with open(path, encoding='utf-8') as f:
     source = f.read()
-marker = 'discover_workdaddy_workbuddy_app() {'
+marker = 'discover_workbabby_workbuddy_app() {'
 if marker not in source:
-    function = r'''discover_workdaddy_workbuddy_app() {
+    function = r'''discover_workbabby_workbuddy_app() {
   local preferred="" candidate name
   local -a matches=()
   case "$PROFILE" in
@@ -341,14 +341,14 @@ if marker not in source:
   return 1
 }
 APP_DISCOVERY_ERROR=""
-discover_workdaddy_workbuddy_app || true
+discover_workbabby_workbuddy_app || true
 '''
     case_index = source.find('esac')
     if case_index < 0:
         raise SystemExit('macOS launcher 缺少 profile case')
     insert_at = case_index + len('esac')
     source = source[:insert_at] + '\n' + function + source[insert_at:]
-# Historical HelloBuddy processes belong to the WorkDaddy profile only.
+# Historical HelloBuddy processes belong to the WorkBabby profile only.
 source = source.replace('cleanup_legacy() {', 'cleanup_legacy() {\n  [ "$PROFILE" = workbuddy-cn ] || return 0')
 source = source.replace('workbuddy-target.js" --profile="$PROFILE"', 'workbuddy-target.js" --resolve --profile="$PROFILE"')
 # 官方安装不应把自身路径作为 custom target 传给 daemon。仅在用户配置了
@@ -412,17 +412,17 @@ from pathlib import Path
 import sys
 file, brand = Path(sys.argv[1]), sys.argv[2]
 text = file.read_text()
-if brand.startswith('CodeDaddy'):
+if brand.startswith('CodeBabby'):
     marker = '# VPC/便携版可把 app 路径写到数据目录的 workbuddy-target.json；环境变量优先。'
     guard = '''if ! "$NODE_BIN" -e "require('node:sqlite')" >/dev/null 2>&1; then
-  notify "WorkDaddy" "需要支持 SQLite 的 Node.js 22.13 或更新版本，请升级 Node.js 后重试"
+  notify "WorkBabby" "需要支持 SQLite 的 Node.js 22.13 或更新版本，请升级 Node.js 后重试"
   exit 1
 fi
 '''
     if marker not in text:
         raise SystemExit('macOS launcher 缺少 Node.js 能力检查插入点')
     text = text.replace(marker, guard + marker, 1)
-text = text.replace('notify "WorkDaddy"', 'notify "' + brand + '"').replace('with title "WorkDaddy"', 'with title "' + brand + '"')
+text = text.replace('notify "WorkBabby"', 'notify "' + brand + '"').replace('with title "WorkBabby"', 'with title "' + brand + '"')
 file.write_text(text)
 PYBRAND
 /usr/libexec/PlistBuddy -c "Set :CFBundleName $PACKAGE_APP_NAME" "$PACKAGE_APP/Contents/Info.plist"
@@ -456,6 +456,21 @@ validateStagedBuild(process.env.STAGE_ROOT, {
   version: process.env.BUILD_VERSION,
 });
 NODE
+# 5.2.0.26 品牌改名过渡（WorkDaddy → WorkBabby / CodeDaddy → CodeBabby）：
+# 旧版（≤ 5.2.0.25）客户端从 dmg 解包时按旧应用名查找 .app，dmg 内同时放一份
+# 旧名副本，旧客户端才能无感升级；升级后新应用按自身真实路径运行。后续版本可设
+# WORKBABBY_SKIP_LEGACY_BUNDLE=1 或删除本段。
+LEGACY_APP_NAME=""
+case "$PROFILE" in
+  workbuddy-cn) LEGACY_APP_NAME="WorkDaddy" ;;
+  workbuddy-ai) LEGACY_APP_NAME="WorkDaddy AI" ;;
+  codebuddy-cn) LEGACY_APP_NAME="CodeDaddy CN" ;;
+  codebuddy-intl) LEGACY_APP_NAME="CodeDaddy" ;;
+esac
+if [ -n "$LEGACY_APP_NAME" ] && [ "${WORKBABBY_SKIP_LEGACY_BUNDLE:-0}" != "1" ]; then
+  cp -R "$PACKAGE_APP" "$STAGE/${LEGACY_APP_NAME}.app"
+  echo "==> 已写入旧名兼容应用副本: ${LEGACY_APP_NAME}.app（供 ≤ 5.2.0.25 无感升级）"
+fi
 ln -s /Applications "$STAGE/Applications"
 
 # Finder 不直接显示 SVG 背景；保留 SVG 作为矢量母版，打包时用系统 sips
@@ -530,7 +545,7 @@ fi
 
 VOLUME_NAME="$(basename "$MOUNT_DIR")"
 # 无 GUI 会话（CI/Agent 沙箱）无法驱动 Finder 写 .DS_Store 布局：
-# 设置 WORKDADDY_SKIP_FINDER=1 跳过布局步骤，产物为无 Finder 美化布局的标准 DMG。
+# 设置 WORKBABBY_SKIP_FINDER=1 跳过布局步骤，产物为无 Finder 美化布局的标准 DMG。
 if [ -z "$SKIP_FINDER" ]; then
   sleep 2
 osascript - "$VOLUME_NAME" "${PACKAGE_APP_NAME}.app" "$DMG_WINDOW_WIDTH" "$DMG_WINDOW_HEIGHT" "$DMG_ICON_SIZE" <<'APPLESCRIPT'
@@ -600,10 +615,10 @@ if [ -z "$SKIP_FINDER" ]; then
     exit 1
   fi
 else
-  echo "==> 跳过 Finder 布局（WORKDADDY_SKIP_FINDER=1，无 GUI 会话）"
+  echo "==> 跳过 Finder 布局（WORKBABBY_SKIP_FINDER=1，无 GUI 会话）"
   # 无 GUI 时使用预置布局：把既有的 .DS_Store（窗口尺寸/图标位置/背景引用）放进卷根，
   # 产物保留与 Finder 布局版本一致的观感。默认取仓库内的布局源（scripts/assets/dmg-layout）。
-  DSSTORE_SOURCE="${WORKDADDY_DSSTORE_SOURCE:-}"
+  DSSTORE_SOURCE="${WORKBABBY_DSSTORE_SOURCE:-}"
   if [ -z "$DSSTORE_SOURCE" ]; then
     DSSTORE_FALLBACK="$DSSTORE_FALLBACK"
     if [ -f "$DIR/$DSSTORE_FALLBACK" ]; then

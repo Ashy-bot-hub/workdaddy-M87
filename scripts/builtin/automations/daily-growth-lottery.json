@@ -1,0 +1,214 @@
+{
+  "schemaVersion": 2,
+  "id": "daily-growth-lottery",
+  "revision": 2,
+  "name": "自动使用成长抽奖机会",
+  "description": "查询成长抽奖剩余次数 有次数时自动抽奖直到用完 没有次数时每小时复查 按账号自动检测 默认开启",
+  "enabled": true,
+  "trigger": {
+    "type": "clientLoaded",
+    "types": [
+      "clientLoaded",
+      "panelOpened"
+    ],
+    "oncePerNavigation": true
+  },
+  "schedule": {
+    "type": "detect"
+  },
+  "variables": {},
+  "steps": [
+    {
+      "op": "account.forEach",
+      "accounts": "all",
+      "switch": false,
+      "steps": [
+        {
+          "op": "state.get",
+          "scope": "account",
+          "key": "detectNextAt",
+          "saveAs": "detectNextAt"
+        },
+        {
+          "op": "logic.if",
+          "condition": {
+            "left": "{{runtime.time.epochMs}}",
+            "operator": "lt",
+            "right": "{{vars.detectNextAt}}"
+          },
+          "then": [
+            {
+              "op": "log.write",
+              "message": "账号 {account} 未到下次抽奖检测时间 跳过本次检查",
+              "params": {
+                "account": "{{account.uid}}"
+              }
+            }
+          ],
+          "else": [
+            {
+              "op": "state.get",
+              "scope": "account",
+              "key": "growthLotteryRetryAt",
+              "saveAs": "growthLotteryRetryAt"
+            },
+            {
+              "op": "logic.if",
+              "condition": {
+                "left": "{{runtime.time.epochMs}}",
+                "operator": "lt",
+                "right": "{{vars.growthLotteryRetryAt}}"
+              },
+              "then": [
+                {
+                  "op": "log.write",
+                  "message": "账号 {account} 上次抽奖检查失败 冷却中 跳过本次检查",
+                  "params": {
+                    "account": "{{account.uid}}"
+                  }
+                },
+                {
+                  "op": "state.set",
+                  "scope": "account",
+                  "key": "detectNextAt",
+                  "value": "{{vars.growthLotteryRetryAt}}"
+                }
+              ],
+              "else": [
+                {
+                  "op": "logic.catch",
+                  "steps": [
+                    {
+                      "op": "http.requestAsAccount",
+                      "method": "GET",
+                      "url": "https://www.workbuddy.cn/activity/growth/lottery/chances",
+                      "timeoutMs": 15000,
+                      "throwOnHttpError": true,
+                      "saveAs": "chances"
+                    },
+                    {
+                      "op": "logic.assert",
+                      "condition": {
+                        "left": "{{vars.chances.json.code}}",
+                        "operator": "equals",
+                        "right": 0
+                      },
+                      "message": "抽奖次数查询失败"
+                    },
+                    {
+                      "op": "logic.if",
+                      "condition": {
+                        "left": "{{vars.chances.json.data.balance}}",
+                        "operator": "gt",
+                        "right": 0
+                      },
+                      "then": [
+                        {
+                          "op": "http.requestAsAccount",
+                          "method": "POST",
+                          "url": "https://www.workbuddy.cn/v2/activity/growth/lottery/draw",
+                          "body": {
+                            "client_token": "wd-lottery-{{account.uid}}-{{runtime.time.epochMs}}"
+                          },
+                          "timeoutMs": 15000,
+                          "throwOnHttpError": true,
+                          "saveAs": "drawResult"
+                        },
+                        {
+                          "op": "logic.assert",
+                          "condition": {
+                            "left": "{{vars.drawResult.json.code}}",
+                            "operator": "equals",
+                            "right": 0
+                          },
+                          "message": "抽奖失败"
+                        },
+                        {
+                          "op": "log.write",
+                          "message": "账号 {account} 使用 1 次抽奖机会成功",
+                          "params": {
+                            "account": "{{account.uid}}"
+                          }
+                        },
+                        {
+                          "op": "value.number",
+                          "operator": "add",
+                          "values": [
+                            "{{runtime.time.epochMs}}",
+                            5000
+                          ],
+                          "saveAs": "nextDetectAt"
+                        },
+                        {
+                          "op": "state.set",
+                          "scope": "account",
+                          "key": "detectNextAt",
+                          "value": "{{vars.nextDetectAt}}"
+                        }
+                      ],
+                      "else": [
+                        {
+                          "op": "log.write",
+                          "message": "账号 {account} 当前没有可用抽奖次数 1 小时后再检查",
+                          "params": {
+                            "account": "{{account.uid}}"
+                          }
+                        },
+                        {
+                          "op": "value.number",
+                          "operator": "add",
+                          "values": [
+                            "{{runtime.time.epochMs}}",
+                            3600000
+                          ],
+                          "saveAs": "nextDetectAt"
+                        },
+                        {
+                          "op": "state.set",
+                          "scope": "account",
+                          "key": "detectNextAt",
+                          "value": "{{vars.nextDetectAt}}"
+                        }
+                      ]
+                    }
+                  ],
+                  "onError": [
+                    {
+                      "op": "value.number",
+                      "operator": "add",
+                      "values": [
+                        "{{runtime.time.epochMs}}",
+                        1800000
+                      ],
+                      "saveAs": "lotteryRetryAt"
+                    },
+                    {
+                      "op": "state.set",
+                      "scope": "account",
+                      "key": "growthLotteryRetryAt",
+                      "value": "{{vars.lotteryRetryAt}}"
+                    },
+                    {
+                      "op": "state.set",
+                      "scope": "account",
+                      "key": "detectNextAt",
+                      "value": "{{vars.lotteryRetryAt}}"
+                    },
+                    {
+                      "op": "log.write",
+                      "message": "账号 {account} 抽奖检查失败 30 分钟内不再重试 {reason}",
+                      "params": {
+                        "account": "{{account.uid}}",
+                        "reason": "{{vars.error.message}}"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

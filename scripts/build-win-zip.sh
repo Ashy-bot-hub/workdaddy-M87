@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# WorkDaddy Windows 安装/便携包 staging（在 macOS/Linux/Windows Git Bash 上运行）。
+# WorkBabby Windows 安装/便携包 staging（在 macOS/Linux/Windows Git Bash 上运行）。
 # build-win-installer.ps1 使用 ZIP 编译 Setup.exe，成功后将 ZIP 发布为 Portable。
 # 可选：内置 node_modules/ws（面板 DevTools 代理依赖；无则代理功能降级，其余功能不受影响）
 set -euo pipefail
@@ -7,7 +7,7 @@ set -euo pipefail
 # Git Bash on a clean Windows machine may expose a Microsoft Store python3
 # stub that exits without running Python.  Accept an explicit interpreter and
 # otherwise select the first candidate that can execute a tiny import check.
-PYTHON_BIN="${WORKDADDY_PYTHON:-}"
+PYTHON_BIN="${WORKBABBY_PYTHON:-}"
 if [ -z "$PYTHON_BIN" ]; then
   for candidate in python3 python; do
     if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys' >/dev/null 2>&1; then
@@ -17,7 +17,7 @@ if [ -z "$PYTHON_BIN" ]; then
   done
 fi
 if [ -z "$PYTHON_BIN" ]; then
-  echo "错误：缺少可用 Python（可设置 WORKDADDY_PYTHON 指向 python.exe）" >&2
+  echo "错误：缺少可用 Python（可设置 WORKBABBY_PYTHON 指向 python.exe）" >&2
   exit 2
 fi
 # Windows 英文环境（如 GitHub Actions）的 Python stdout 默认是 cp1252，
@@ -36,7 +36,7 @@ else
   winpath() { printf '%s\n' "$1"; }
 fi
 
-VERSION="${WORKDADDY_BUILD_VERSION:-$(grep -o "DAEMON_VERSION = '[^']*'" scripts/daemon.js | head -1 | cut -d"'" -f2)}"
+VERSION="${WORKBABBY_BUILD_VERSION:-$(grep -o "DAEMON_VERSION = '[^']*'" scripts/daemon.js | head -1 | cut -d"'" -f2)}"
 if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
   echo "错误：发布版本必须是 x.y.z 或 x.y.z.w，实际为 ${VERSION}" >&2
   exit 2
@@ -46,11 +46,11 @@ if ! command -v node >/dev/null 2>&1; then
   exit 2
 fi
 VERSION_CHECK_ARGS=(--version "$VERSION")
-if [ -n "${WORKDADDY_RELEASE_TAG:-}" ]; then
-  VERSION_CHECK_ARGS+=(--tag "$WORKDADDY_RELEASE_TAG")
+if [ -n "${WORKBABBY_RELEASE_TAG:-}" ]; then
+  VERSION_CHECK_ARGS+=(--tag "$WORKBABBY_RELEASE_TAG")
 fi
 node "$DIR/scripts/check-release-config.js" "${VERSION_CHECK_ARGS[@]}"
-PROFILE="${WORKDADDY_BUILD_PROFILE:-}"
+PROFILE="${WORKBABBY_BUILD_PROFILE:-}"
 if [ -z "$PROFILE" ]; then
   # 全量构建：先把 release/ 下的旧产物永久清空（保留 .cache 构建缓存）。
   # 否则新旧 ZIP / 解压出来的旧便携版混在一起，会出现「测的是旧包」和
@@ -61,11 +61,11 @@ if [ -z "$PROFILE" ]; then
   fi
   PROFILE_IDS="$(node -p "Object.keys(require('./scripts/profiles.js').BUILD_PRODUCTS).join(' ')")"
   for profile in $PROFILE_IDS; do
-    WORKDADDY_BUILD_PROFILE="$profile" bash "$0"
+    WORKBABBY_BUILD_PROFILE="$profile" bash "$0"
   done
   exit 0
 fi
-if [ "${WORKDADDY_CLEAN_RELEASE:-0}" = "1" ]; then
+if [ "${WORKBABBY_CLEAN_RELEASE:-0}" = "1" ]; then
   if ! node "$DIR/scripts/clean-release.js"; then
     echo "错误：release/ 清场失败，已中止构建（见上方占用提示）" >&2
     exit 2
@@ -85,7 +85,7 @@ echo "==> 产物: ${OUT}"
 
 # 发行包必须自带固定 Node 运行时；不能把 WorkBuddy 的私有运行时目录当成用户环境依赖。
 # 版本、URL 和 SHA-256 必须来自同一个映射项，禁止独立覆盖其中任何一项造成错配。
-# WORKDADDY_NODE_ARCHIVE 仅用于指定预下载压缩包，仍须通过同一 SHA-256 校验。
+# WORKBABBY_NODE_ARCHIVE 仅用于指定预下载压缩包，仍须通过同一 SHA-256 校验。
 resolve_node_runtime() {
   case "$1" in
     22.23.1)
@@ -95,7 +95,7 @@ resolve_node_runtime() {
     *) echo "错误：未配置 Node.js $1 的 URL/SHA-256 映射，拒绝构建" >&2; return 2 ;;
   esac
 }
-NODE_VERSION="${WORKDADDY_NODE_VERSION:-22.23.1}"
+NODE_VERSION="${WORKBABBY_NODE_VERSION:-22.23.1}"
 if ! [[ "$NODE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "错误：Node.js 版本格式无效: ${NODE_VERSION}" >&2
   exit 2
@@ -104,17 +104,17 @@ NODE_RUNTIME="$(resolve_node_runtime "$NODE_VERSION")"
 NODE_URL="${NODE_RUNTIME%%$'\n'*}"
 NODE_SHA256="${NODE_RUNTIME#*$'\n'}"
 NODE_ARCHIVE="node-v${NODE_VERSION}-win-x64.zip"
-NODE_CACHE="${WORKDADDY_NODE_CACHE:-$DIR/release/.cache}"
+NODE_CACHE="${WORKBABBY_NODE_CACHE:-$DIR/release/.cache}"
 mkdir -p "$NODE_CACHE"
 
 # 正式 Windows 入口是自包含原生 EXE。它负责标准权限、单实例、原生对话框和
 # 精确进程检测；普通启动不再经过 cmd/vbs/PowerShell/CIM。
-GO_BIN="${WORKDADDY_GO:-go}"
+GO_BIN="${WORKBABBY_GO:-go}"
 if ! command -v "$GO_BIN" >/dev/null 2>&1 && [ ! -x "$GO_BIN" ]; then
-  echo "错误：缺少 Go 1.24+（可设置 WORKDADDY_GO 指向 go.exe）" >&2
+  echo "错误：缺少 Go 1.24+（可设置 WORKBABBY_GO 指向 go.exe）" >&2
   exit 2
 fi
-NATIVE_LAUNCHER="$(cd "$NODE_CACHE" && pwd)/WorkDaddyLauncher.exe"
+NATIVE_LAUNCHER="$(cd "$NODE_CACHE" && pwd)/WorkBabbyLauncher.exe"
 echo "==> 编译原生 Windows 启动器"
 # 必须用包目录模式编译，不能传 main.go：文件列表模式会静默忽略同目录的 rsrc.syso，
 # 打出来的 EXE 就没有图标（Explorer/任务栏显示成白纸）。
@@ -136,7 +136,7 @@ if ! grep -aq '\.panel-ticket' "$NATIVE_LAUNCHER" || ! grep -aq '?ticket=' "$NAT
   echo "错误：原生启动器缺少面板票据逻辑（.panel-ticket / ?ticket=）" >&2
   exit 2
 fi
-NODE_ARCHIVE_PATH="${WORKDADDY_NODE_ARCHIVE:-$NODE_CACHE/$NODE_ARCHIVE}"
+NODE_ARCHIVE_PATH="${WORKBABBY_NODE_ARCHIVE:-$NODE_CACHE/$NODE_ARCHIVE}"
 if [ ! -f "$NODE_ARCHIVE_PATH" ]; then
   echo "==> 下载 Node.js v${NODE_VERSION} Windows x64 运行时"
   curl --fail --location --retry 3 --retry-delay 2 --silent --show-error "$NODE_URL" -o "$NODE_ARCHIVE_PATH"
@@ -183,10 +183,10 @@ has_builtin_assets() {
 }
 BUILTIN_SRC="$DIR/scripts/builtin"
 if ! has_builtin_assets "$BUILTIN_SRC"; then
-  BUILTIN_SRC="$DIR/WorkDaddy.app/Contents/Resources/scripts/builtin"
+  BUILTIN_SRC="$DIR/WorkBabby.app/Contents/Resources/scripts/builtin"
 fi
 if ! has_builtin_assets "$BUILTIN_SRC" && [ -n "${WBSWITCH_DIR:-}" ]; then
-  BUILTIN_SRC="$WBSWITCH_DIR/WorkDaddy.app/Contents/Resources/scripts/builtin"
+  BUILTIN_SRC="$WBSWITCH_DIR/WorkBabby.app/Contents/Resources/scripts/builtin"
 fi
 if ! has_builtin_assets "$BUILTIN_SRC"; then
   echo "错误：未找到内置资产（需要 builtin/nebula/theme.json 和 builtin/wallpapers）" >&2
@@ -208,9 +208,9 @@ if [ -f "$OUT" ]; then
   rm -f "$OUT" || true
 fi
 # 3.1) 顶层入口与标记只存在于 ZIP，Inno Setup 只安装 scripts/ 和原生启动器。
-cp scripts/Start-WorkDaddy.cmd "$STAGE/Start-WorkDaddy.cmd"
-cp scripts/Stop-WorkDaddy.cmd "$STAGE/Stop-WorkDaddy.cmd"
-printf 'portable\n' > "$STAGE/WorkDaddy.portable"
+cp scripts/Start-WorkBabby.cmd "$STAGE/Start-WorkBabby.cmd"
+cp scripts/Stop-WorkBabby.cmd "$STAGE/Stop-WorkBabby.cmd"
+printf 'portable\n' > "$STAGE/WorkBabby.portable"
 # 3.2) scripts\ 本体（含 node_modules/ws、builtin）
 cp -R scripts "$STAGE/scripts"
 # 3.2a) 剔除只服务于开发/构建的资产。旧实现整目录复制，59 个测试文件、Inno 脚本、
@@ -219,10 +219,10 @@ for dev_dir in test win windows-native macos-app-shell; do
   rm -rf "$STAGE/scripts/$dev_dir"
 done
 # macOS 专属图标/布局不参与 Windows 运行；但运行期面板注入无条件读取
-# assets/workdaddy-logo.svg、assets/workbuddy-buddy-mark.svg 与
-# assets/workdaddy-app-icon-source.svg，必须保留这些品牌 SVG（与 Linux/macOS
+# assets/workbabby-logo.svg、assets/workbuddy-buddy-mark.svg 与
+# assets/workbabby-app-icon-source.svg，必须保留这些品牌 SVG（与 Linux/macOS
 # 打包清单一致），只能删除真正平台专属的资产。
-rm -f "$STAGE/scripts/assets"/WorkDaddy.icns \
+rm -f "$STAGE/scripts/assets"/WorkBabby.icns \
       "$STAGE/scripts/assets"/macos-dmg-background.svg
 rm -rf "$STAGE/scripts/assets/dmg-layout"
 rm -rf "$STAGE/scripts/builtin-overrides"
@@ -237,7 +237,10 @@ rm -f "$STAGE/scripts"/build-* \
       "$STAGE/scripts"/verify-win.cmd \
       "$STAGE/scripts"/make-icon.py \
       "$STAGE/scripts"/make-setup.cmd \
-      "$STAGE/scripts"/WorkDaddyLauncher.exe 2>/dev/null || true
+      "$STAGE/scripts"/WorkBabbyLauncher.exe 2>/dev/null || true
+# 本地工作区可能残留改名前的未跟踪产物（WorkDaddy.ico / WorkDaddyLauncher.exe 等），
+# 整目录复制会把这些旧品牌文件一起带进新包；打包暂存阶段统一清掉旧名文件。
+find "$STAGE/scripts" -maxdepth 3 \( -iname '*workdaddy*' -o -iname '*codedaddy*' \) -delete 2>/dev/null || true
 # 运行期入口一个都不能少：漏删/误删会比多打包更隐蔽，这里硬校验。
 for runtime_file in daemon.js win-launcher.js watchdog.js inject.js profiles.js \
   standalone-app.js standalone-window.js \
@@ -245,8 +248,8 @@ for runtime_file in daemon.js win-launcher.js watchdog.js inject.js profiles.js 
   codebuddy-cli-bridge.js codebuddy-cli-plugin-install.js \
   codebuddy-cli-plugin/hooks/index.js codebuddy-cli-plugin/.codebuddy-plugin/plugin.json \
   apply-update.ps1 apply-update.vbs windows-process-boundary.ps1 launcher.cmd \
-  assets/workdaddy-logo.svg assets/workbuddy-buddy-mark.svg \
-  assets/workdaddy-app-icon-source.svg; do
+  assets/workbabby-logo.svg assets/workbuddy-buddy-mark.svg \
+  assets/workbabby-app-icon-source.svg; do
   if [ ! -s "$STAGE/scripts/$runtime_file" ]; then
     echo "错误：打包剔除后缺少运行期文件 scripts/${runtime_file}" >&2
     exit 2
@@ -269,7 +272,7 @@ if [ "${STAGED_WALLPAPER_COUNT:-0}" -le 0 ] || [ ! -s "$STAGE/scripts/builtin/ne
   echo "错误：staging 内置资产不完整（wallpapers=${STAGED_WALLPAPER_COUNT:-0}，缺少 nebula/theme.json）" >&2
   exit 2
 fi
-cp "$NATIVE_LAUNCHER" "$STAGE/WorkDaddyLauncher.exe"
+cp "$NATIVE_LAUNCHER" "$STAGE/WorkBabbyLauncher.exe"
 printf '%s\n' "$PROFILE" > "$STAGE/scripts/profile-id.txt"
 # 3.2c) 许可与归属：NOTICE 里第三方 MIT 声明要求「must be included in every
 #       distributed copy」，便携包与安装包都必须带，不能只放在源码仓库。
@@ -282,11 +285,11 @@ for license_file in NOTICE LICENSE LICENSE.AGPL-3.0.txt; do
   test -s "$STAGE/$license_file"
 done
 echo "==> 许可文件: NOTICE + LICENSE + LICENSE.AGPL-3.0.txt"
-echo "==> 原生入口: WorkDaddyLauncher.exe (${PROFILE})"
+echo "==> 原生入口: WorkBabbyLauncher.exe (${PROFILE})"
 # 仓库根目录的本地启动器同步为本次构建产物：直接双击根目录 EXE 的用户也应拿到
 # 最新逻辑和图标。根目录 EXE 被 .gitignore 忽略，只作本地入口，不进入发布物。
 if [ "$PROFILE" = "workbuddy-cn" ]; then
-  cp "$NATIVE_LAUNCHER" "$DIR/WorkDaddyLauncher.exe" 2>/dev/null \
+  cp "$NATIVE_LAUNCHER" "$DIR/WorkBabbyLauncher.exe" 2>/dev/null \
     || echo "==> 根目录启动器正在运行，跳过同步"
 fi
 # Windows cmd.exe expects CRLF in batch files.  Normalise every staged .cmd
@@ -352,7 +355,7 @@ build_version = os.environ.get('BUILD_VERSION', '')
 # win-launcher.js / watchdog.js：默认 profile。
 # 必须锚定 `const PROFILE_ID = ...` 整行，不能只 replace 前半段：
 # 文件里还有一处 `process.env.WBSWITCH_PROFILE || 'workbuddy-cn')`（提权探测兜底），
-# 之前的写法会先命中那一行，导致 PROFILE_ID 仍是 workbuddy-cn——AI/CodeDaddy 包
+# 之前的写法会先命中那一行，导致 PROFILE_ID 仍是 workbuddy-cn——AI/CodeBabby 包
 # 更新完成后重启出来的还是 CN 客户端，数据目录与端口全错。
 for target in ('win-launcher.js', 'watchdog.js'):
     path_target = os.path.join(scripts, target)
@@ -411,7 +414,7 @@ if build_version and os.path.exists(package_json):
 # 三个 ps1：只替换 param 默认值（[string]$Profile = '__WBS_DEFAULT_PROFILE__'）。
 # 写回必须用 utf-8-sig（保留 UTF-8 BOM）：源 ps1 带 BOM，Windows PowerShell/ISE 依赖
 # BOM 识别 UTF-8；一旦写成无 BOM 的 UTF-8，会被按 ANSI 代码页解析中文 → 乱码语法报错。
-# 任一文件缺少占位符都硬失败，禁止静默生成带 CN 默认值的 AI/CodeDaddy 产物。
+# 任一文件缺少占位符都硬失败，禁止静默生成带 CN 默认值的 AI/CodeBabby 产物。
 for name in ('install-win.ps1', 'uninstall-win.ps1', 'apply-update.ps1'):
     p = os.path.join(scripts, name)
     with open(p, encoding='utf-8-sig') as f:
@@ -426,28 +429,28 @@ for name in ('install-win.ps1', 'uninstall-win.ps1', 'apply-update.ps1'):
         f.write(s)
 PY
 # 3.2a) Logo 图标：放入 scripts\（install-win.ps1 从 SrcDir 同名找并复制到安装目录根）
-#      优先使用生成好的 release/WorkDaddy.ico；干净 clone / CI 没有生成步骤时
+#      优先使用生成好的 release/WorkBabby.ico；干净 clone / CI 没有生成步骤时
 #      回退到仓库内置的官方版本图标，否则 Setup 编译会因缺少 Source 文件而失败。
-ICON_SRC="$DIR/release/WorkDaddy.ico"
+ICON_SRC="$DIR/release/WorkBabby.ico"
 if [ ! -f "$ICON_SRC" ]; then
-  ICON_SRC="$DIR/scripts/WorkDaddy-1.2.23.ico"
+  ICON_SRC="$DIR/scripts/WorkBabby-1.2.23.ico"
 fi
 if [ -f "$ICON_SRC" ]; then
-  cp "$ICON_SRC" "$STAGE/scripts/WorkDaddy.ico"
+  cp "$ICON_SRC" "$STAGE/scripts/WorkBabby.ico"
   # 旧版 1.2.23 图标只作源码树回退；打包后删除，避免安装器按文件名挑到旧图标。
-  rm -f "$STAGE/scripts/WorkDaddy-1.2.23.ico"
-  echo "==> 内置 logo 图标: ${ICON_SRC#"$DIR"/} -> scripts/WorkDaddy.ico"
+  rm -f "$STAGE/scripts/WorkBabby-1.2.23.ico"
+  echo "==> 内置 logo 图标: ${ICON_SRC#"$DIR"/} -> scripts/WorkBabby.ico"
 else
-  echo "==> 警告: 未找到 WorkDaddy.ico，桌面图标将回退为 cmd 默认"
+  echo "==> 警告: 未找到 WorkBabby.ico，桌面图标将回退为 cmd 默认"
 fi
 # 3.3) 排除开发/临时文件 + scripts\ 内旧版安装/卸载入口副本。
 rm -rf "$STAGE/scripts/win/probe" "$STAGE/scripts/win/probe/"* 2>/dev/null || true
-rm -f "$STAGE/scripts/Install-WorkDaddy.cmd" "$STAGE/scripts/Start-WorkDaddy.cmd" "$STAGE/scripts/Stop-WorkDaddy.cmd" "$STAGE/scripts/Uninstall-WorkDaddy.cmd" 2>/dev/null || true
+rm -f "$STAGE/scripts/Install-WorkBabby.cmd" "$STAGE/scripts/Start-WorkBabby.cmd" "$STAGE/scripts/Stop-WorkBabby.cmd" "$STAGE/scripts/Uninstall-WorkBabby.cmd" "$STAGE/scripts/Start-CodeBabby.cmd" "$STAGE/scripts/Start-CodeBabbyAI.cmd" "$STAGE/scripts/Stop-CodeBabby.cmd" "$STAGE/scripts/Stop-CodeBabbyAI.cmd" 2>/dev/null || true
 find "$STAGE" -name '*.log' -delete 2>/dev/null || true
 find "$STAGE" -name '*.DS_Store' -delete 2>/dev/null || true
-# 3.3a) AI 包品牌化：cmd 描述/桌面图标/安装目录名跟随工包显示为 WorkDaddy AI。
+# 3.3a) AI 包品牌化：cmd 描述/桌面图标/安装目录名跟随工包显示为 WorkBabby AI。
 if [ "$PROFILE" = "workbuddy-ai" ]; then
-  echo "==> AI 包品牌化：cmd 描述 / 桌面图标 / 安装目录名 → WorkDaddy AI"
+  echo "==> AI 包品牌化：cmd 描述 / 桌面图标 / 安装目录名 → WorkBabby AI"
 "$PYTHON_BIN" - "$(winpath "$STAGE")" <<'PY'
 import os
 import sys
@@ -470,73 +473,73 @@ def patch(path, pairs):
         f.write((b'\xef\xbb\xbf' if has_bom else b'') + encoded)
 
 # zip 根启动入口
-patch('Start-WorkDaddy.cmd', [
-    ('WorkDaddy 一键启动', 'WorkDaddy AI 一键启动'),
-    ('「WorkDaddy」图标', '「WorkDaddy AI」图标'),
-    ('WorkDaddy launcher starting', 'WorkDaddy AI launcher starting'),
+patch('Start-WorkBabby.cmd', [
+    ('WorkBabby 一键启动', 'WorkBabby AI 一键启动'),
+    ('「WorkBabby」图标', '「WorkBabby AI」图标'),
+    ('WorkBabby launcher starting', 'WorkBabby AI launcher starting'),
 ])
-patch('Stop-WorkDaddy.cmd', [
-    ('WorkDaddy stopped.', 'WorkDaddy AI stopped.'),
+patch('Stop-WorkBabby.cmd', [
+    ('WorkBabby stopped.', 'WorkBabby AI stopped.'),
 ])
 patch('scripts/uninstall-win.cmd', [
-    ('WorkDaddy Windows 卸载核心', 'WorkDaddy AI Windows 卸载核心'),
-    (r'%LOCALAPPDATA%\Programs\WorkDaddy', r'%LOCALAPPDATA%\Programs\WorkDaddy AI'),
+    ('WorkBabby Windows 卸载核心', 'WorkBabby AI Windows 卸载核心'),
+    (r'%LOCALAPPDATA%\Programs\WorkBabby', r'%LOCALAPPDATA%\Programs\WorkBabby AI'),
 ])
-# scripts\ 内安装/启动/自检脚本（%LOCALAPPDATA%\Programs\WorkDaddy → WorkDaddy AI；数据目录不替换）
+# scripts\ 内安装/启动/自检脚本（%LOCALAPPDATA%\Programs\WorkBabby → WorkBabby AI；数据目录不替换）
 patch('scripts/install-win.cmd', [
-    ('WorkDaddy Windows 安装核心', 'WorkDaddy AI Windows 安装核心'),
-    # 成功提示 base64（WorkDaddy → WorkDaddy AI、WorkBuddy → WorkBuddy AI）
+    ('WorkBabby Windows 安装核心', 'WorkBabby AI Windows 安装核心'),
+    # 成功提示 base64（WorkBabby → WorkBabby AI、WorkBuddy → WorkBuddy AI）
     ('5a6J6KOF5a6M5oiQ44CCV29ya0J1ZGR5IOWNs+WwhuS7peiwg+ivleaooeW8j+mHjeWQr++8jOivt+eojeetieeJh+WIu+OAgg==',
      '5a6J6KOF5a6M5oiQ44CCV29ya0J1ZGR5IEFJIOWNs+WwhuS7peiwg+ivleaooeW8j+mHjeWQr++8jOivt+eojeetieeJh+WIu+OAgg=='),
-    ('6K+35omL5Yqo5YWz6Zet5b2T5YmN56qX5Y+j77yM5bm25YmN5b6A5qGM6Z2i5Y+z6ZSuIFdvcmtEYWRkeSDlv6vmjbfmlrnlvI/vvIzngrnlh7vku6XnrqHnkIblkZjouqvku73ov5DooYzvvIzmhJ/osKLkvb/nlKjvvZ4=',
-     '6K+35omL5Yqo5YWz6Zet5b2T5YmN56qX5Y+j77yM5bm25YmN5b6A5qGM6Z2i5Y+z6ZSuIFdvcmtEYWRkeSBBSSDlv6vmjbfmlrnlvI/vvIzngrnlh7vku6XnrqHnkIblkZjouqvku73ov5DooYzvvIzmhJ/osKLkvb/nlKjvvZ4='),
+    ('6K+35omL5Yqo5YWz6Zet5b2T5YmN56qX5Y+j77yM5bm25YmN5b6A5qGM6Z2i5Y+z6ZSuIFdvcmtCYWJieSDlv6vmjbfmlrnlvI/vvIzngrnlh7vku6XnrqHnkIblkZjouqvku73ov5DooYzvvIzmhJ/osKLkvb/nlKjvvZ4=',
+     '6K+35omL5Yqo5YWz6Zet5b2T5YmN56qX5Y+j77yM5bm25YmN5b6A5qGM6Z2i5Y+z6ZSuIFdvcmtCYWJieSBBSSDlv6vmjbfmlrnlvI/vvIzngrnlh7vku6XnrqHnkIblkZjouqvku73ov5DooYzvvIzmhJ/osKLkvb/nlKjvvZ4='),
 ])
 patch('scripts/launcher.cmd', [
-    ('WorkDaddy Windows 启动器', 'WorkDaddy AI Windows 启动器'),
-    ('WorkDaddy launcher starting', 'WorkDaddy AI launcher starting'),
-    ('Done: WorkDaddy is ready', 'Done: WorkDaddy AI is ready'),
+    ('WorkBabby Windows 启动器', 'WorkBabby AI Windows 启动器'),
+    ('WorkBabby launcher starting', 'WorkBabby AI launcher starting'),
+    ('Done: WorkBabby is ready', 'Done: WorkBabby AI is ready'),
 ])
 patch('scripts/verify-win.cmd', [
-    ('WorkDaddy Windows 安装包自检', 'WorkDaddy AI Windows 安装包自检'),
-    ('WorkDaddy 安装包自检', 'WorkDaddy AI 安装包自检'),
-    (r'%LOCALAPPDATA%\Programs\WorkDaddy', r'%LOCALAPPDATA%\Programs\WorkDaddy AI'),
-    (r'Desktop\WorkDaddy.lnk', r'Desktop\WorkDaddy AI.lnk'),
-    ('桌面已有 WorkDaddy 图标', '桌面已有 WorkDaddy AI 图标'),
+    ('WorkBabby Windows 安装包自检', 'WorkBabby AI Windows 安装包自检'),
+    ('WorkBabby 安装包自检', 'WorkBabby AI 安装包自检'),
+    (r'%LOCALAPPDATA%\Programs\WorkBabby', r'%LOCALAPPDATA%\Programs\WorkBabby AI'),
+    (r'Desktop\WorkBabby.lnk', r'Desktop\WorkBabby AI.lnk'),
+    ('桌面已有 WorkBabby 图标', '桌面已有 WorkBabby AI 图标'),
 ])
 print('==> branding patches applied (Start/Stop/install-win/launcher/verify-win + base64 hints)')
 PY
 fi
-# CodeDaddy keeps stable internal launcher filenames; visible labels follow the package.
+# CodeBabby 包：可见文案跟随产品显示名（CodeBabby / CodeBabby AI），启动器与入口文件名跟随 fileBase。
 if [[ "$PROFILE" == codebuddy-* ]]; then
-  "$PYTHON_BIN" - "$(winpath "$STAGE")" "$PACKAGE_NAME" <<'PYCODE'
+  "$PYTHON_BIN" - "$(winpath "$STAGE")" "$PACKAGE_APP_NAME" "$PROFILE" <<'PYCODE'
 from pathlib import Path
 import sys
-stage, brand = Path(sys.argv[1]), sys.argv[2]
-client = 'WorkBuddy Code CN' if brand == 'CodeDaddy CN' else 'WorkBuddy Code'
-for name in ['Start-WorkDaddy.cmd', 'Stop-WorkDaddy.cmd', 'scripts/launcher.cmd', 'scripts/verify-win.cmd']:
+stage, brand, profile = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+client = 'WorkBuddy Code CN' if profile == 'codebuddy-cn' else 'WorkBuddy Code'
+for name in ['Start-WorkBabby.cmd', 'Stop-WorkBabby.cmd', 'scripts/launcher.cmd', 'scripts/verify-win.cmd']:
     file = stage / name
     if not file.exists(): continue
     raw = file.read_bytes()
     text = raw.decode('utf-8-sig')
-    for old, new in [('WorkDaddy launcher', brand + ' launcher'), ('WorkDaddy stopped.', brand + ' stopped.'),
-                     ('WorkDaddy lifecycle', brand + ' lifecycle'), ('WorkDaddy Windows', brand + ' Windows'),
-                     ('WorkDaddy 安装包', brand + ' 安装包'), ('WorkDaddy is ready', brand + ' is ready'),
-                     ('WorkDaddy Node runtime', brand + ' Node runtime'), ('Close WorkBuddy', 'Close ' + client),
-                     # verify-win.cmd 的安装目录硬编码在 WorkDaddy，CodeDaddy 包自检会去查
+    for old, new in [('WorkBabby launcher', brand + ' launcher'), ('WorkBabby stopped.', brand + ' stopped.'),
+                     ('WorkBabby lifecycle', brand + ' lifecycle'), ('WorkBabby Windows', brand + ' Windows'),
+                     ('WorkBabby 安装包', brand + ' 安装包'), ('WorkBabby is ready', brand + ' is ready'),
+                     ('WorkBabby Node runtime', brand + ' Node runtime'), ('Close WorkBuddy', 'Close ' + client),
+                     # verify-win.cmd 的安装目录硬编码在 WorkBabby，CodeBabby 包自检会去查
                      # 另一个产品的目录，装完提示「未安装」。
-                     ('%LOCALAPPDATA%\\Programs\\WorkDaddy', '%LOCALAPPDATA%\\Programs\\' + brand),
-                     ('Desktop\\WorkDaddy.lnk', 'Desktop\\' + brand + '.lnk')]:
+                     ('%LOCALAPPDATA%\\Programs\\WorkBabby', '%LOCALAPPDATA%\\Programs\\' + brand),
+                     ('Desktop\\WorkBabby.lnk', 'Desktop\\' + brand + '.lnk')]:
         text = text.replace(old, new)
     file.write_bytes((b'\xef\xbb\xbf' if raw.startswith(b'\xef\xbb\xbf') else b'') + text.encode('utf-8'))
 PYCODE
 fi
-# 3.3.3) 包内文件名产品化：四个产品不能都叫 WorkDaddy*，否则用户解压 CodeDaddy 包
-#        看到 WorkDaddyLauncher.exe / Start-WorkDaddy.cmd 根本分不清是哪个产品。
-#        源文件仍统一用 WorkDaddy 命名（开发/测试只有一套），只在打包时按 fileBase
+# 3.3.3) 包内文件名产品化：四个产品不能都叫 WorkBabby*，否则用户解压 CodeBabby 包
+#        看到 WorkBabbyLauncher.exe / Start-WorkBabby.cmd 根本分不清是哪个产品。
+#        源文件仍统一用 WorkBabby 命名（开发/测试只有一套），只在打包时按 fileBase
 #        重命名根入口并替换安装/更新脚本里的引用；JS 侧（daemon/win-launcher）已经
 #        按 PROFILE.fileBase 动态计算，不需要替换。
-if [ "${FILE_BASE}" != "WorkDaddy" ]; then
-  echo "==> 包内文件名产品化: *WorkDaddy* -> *${FILE_BASE}*"
+if [ "${FILE_BASE}" != "WorkBabby" ]; then
+  echo "==> 包内文件名产品化: *WorkBabby* -> *${FILE_BASE}*"
   FILE_BASE="$FILE_BASE" PACKAGE_APP_NAME="$PACKAGE_APP_NAME" "$PYTHON_BIN" - "$(winpath "$STAGE")" <<'PY'
 import os
 import re
@@ -546,26 +549,26 @@ stage = sys.argv[1]
 base = os.environ['FILE_BASE']
 brand = os.environ.get('PACKAGE_APP_NAME') or base
 renames = {
-    'Start-WorkDaddy.cmd': 'Start-%s.cmd' % base,
-    'Stop-WorkDaddy.cmd': 'Stop-%s.cmd' % base,
-    'WorkDaddy.portable': '%s.portable' % base,
-    'WorkDaddyLauncher.exe': '%sLauncher.exe' % base,
+    'Start-WorkBabby.cmd': 'Start-%s.cmd' % base,
+    'Stop-WorkBabby.cmd': 'Stop-%s.cmd' % base,
+    'WorkBabby.portable': '%s.portable' % base,
+    'WorkBabbyLauncher.exe': '%sLauncher.exe' % base,
 }
 for old, new in renames.items():
     src = os.path.join(stage, old)
     if os.path.exists(src):
         os.replace(src, os.path.join(stage, new))
 
-ico_old = os.path.join(stage, 'scripts', 'WorkDaddy.ico')
+ico_old = os.path.join(stage, 'scripts', 'WorkBabby.ico')
 if os.path.exists(ico_old):
     os.replace(ico_old, os.path.join(stage, 'scripts', base + '.ico'))
 
 pairs = [
-    ('WorkDaddyLauncher.exe', base + 'Launcher.exe'),
-    ('Start-WorkDaddy.cmd', 'Start-%s.cmd' % base),
-    ('Stop-WorkDaddy.cmd', 'Stop-%s.cmd' % base),
-    ('WorkDaddy.portable', '%s.portable' % base),
-    ('WorkDaddy.ico', base + '.ico'),
+    ('WorkBabbyLauncher.exe', base + 'Launcher.exe'),
+    ('Start-WorkBabby.cmd', 'Start-%s.cmd' % base),
+    ('Stop-WorkBabby.cmd', 'Stop-%s.cmd' % base),
+    ('WorkBabby.portable', '%s.portable' % base),
+    ('WorkBabby.ico', base + '.ico'),
 ]
 touched = 0
 for root, _dirs, files in os.walk(stage):
@@ -592,13 +595,13 @@ print('==> renamed entries + patched %d script files' % touched)
 PY
 fi
 # 3.3.3b) 面板文案品牌化：只替换展示文案，协议标识（请求头名 / 仓库关键词）必须原样。
-#         早先这里是整体 re.sub(r'WorkDaddy', brand)，结果 WorkDaddy AI 包里
-#         'X-WorkDaddy-Token' 被换成 'X-WorkDaddy AI-Token'——HTTP 头名不允许空格，
+#         早先这里是整体 re.sub(r'WorkBabby', brand)，结果 WorkBabby AI 包里
+#         'X-WorkBabby-Token' 被换成 'X-WorkBabby AI-Token'——HTTP 头名不允许空格，
 #         浏览器直接抛 "TypeError: Failed to execute 'fetch' on 'Window': Invalid name"，
-#         面板所有接口全挂（初始化设置点确定就报这个错）；CodeDaddy 包则是头名漂移成
-#         'X-CodeDaddy-Token'，daemon 仍只认原头名，全部 401。改由 brand-panel.js
+#         面板所有接口全挂（初始化设置点确定就报这个错）；CodeBabby 包则是头名漂移成
+#         'X-CodeBabby-Token'，daemon 仍只认原头名，全部 401。改由 brand-panel.js
 #         做「保护协议标识 + 校验头名」，失败即终止打包，不产出残包。
-if [ "${FILE_BASE}" != "WorkDaddy" ]; then
+if [ "${FILE_BASE}" != "WorkBabby" ]; then
   if ! node scripts/brand-panel.js "$(winpath "$STAGE/scripts/inject.js")" "${FILE_BASE}" "${PACKAGE_APP_NAME:-$FILE_BASE}"; then
     echo "==> ERROR: 面板品牌化失败，已终止打包！" >&2
     find "$STAGE" -depth -delete 2>/dev/null || rm -rf "$STAGE" || true

@@ -36,9 +36,9 @@ function createInjectBuilder() {
       return path.resolve(String(file)) === cssPath ? { mtimeMs: stat.mtimeMs + cssStatOffset, size: stat.size } : stat;
     },
   };
-  const profile = { id: 'workbuddy-cn', kind: 'workbuddy', appName: 'WorkDaddy', capabilities: {} };
+  const profile = { id: 'workbuddy-cn', kind: 'workbuddy', appName: 'WorkBabby', capabilities: {} };
   const sandbox = {
-    fs: instrumentedFs, path, __dirname: scriptsDir, ACTUAL_PORT: 19456, API_TOKEN: 'test-token', DAEMON_VERSION: '0.0.0-test',
+    fs: instrumentedFs, path, __dirname: scriptsDir, ACTUAL_PORT: 19456, API_TOKEN: 'test-token', DAEMON_VERSION: '0.0.0-test', DAEMON_BUILD_ID: 'build-test',
     PROFILE: profile, diagnosticsEnabled: () => false, process: { platform: 'win32' }, HOST: '127.0.0.1',
     rendererBridgeSource: () => '', injectionTargetConfig: () => ({ profile: 'workbuddy-cn' }),
     injectionTrustProfile: () => profile, injectionInstallationRoot: () => '/Applications/WorkBuddy.app', console,
@@ -57,7 +57,7 @@ test('daddy UI CSS 自包含，按语义令牌取色并覆盖两种宿主深色�
   assert.match(daddyUiCss, /--wbs-ui-accent:/, '强调色使用语义令牌');
   assert.match(daddyUiCss, /prefers-reduced-motion: reduce/, '尊重减少动态效果偏好');
   assert.match(daddyUiCss, /html\[data-theme="dark"\]/, '覆盖 WorkBuddy 深色主题');
-  assert.match(daddyUiCss, /html\.cb-dark/, '覆盖 CodeDaddy 深色主题');
+  assert.match(daddyUiCss, /html\.cb-dark/, '覆盖 CodeBabby 深色主题');
 });
 
 test('六套用量主题只有一份配色来源，CSS 不再写第二份强调色', () => {

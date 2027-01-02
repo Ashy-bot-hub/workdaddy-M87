@@ -139,7 +139,7 @@ test('用量统计初始化不引用已删除的局部变量 且返回按钮获�
 });
 
 test('独立应用二级界面均整页铺满并让出标题栏', () => {
-  const titlebar = sliceBetween('html.wdd-native-titlebar body[data-wdd-standalone="1"] #wbs-token-stats-modal', '{top:36px !important}', pageSource);
+  const titlebar = sliceBetween('html.wdd-native-titlebar body[data-wdd-standalone="1"] #wbs-token-stats-modal', '{top:calc(var(--wdd-frame-inset,0px) + 36px) !important;border-radius:0 0 var(--wdd-surface-radius,0px) var(--wdd-surface-radius,0px) !important}', pageSource);
   for (const id of ['wbs-token-stats-modal', 'wbs-conn-graph', 'wbs-auto-discovery-mask', 'wbs-auto-discovery-guide', 'wbs-account-order-mask']) {
     assert.ok(pageSource.includes('body[data-wdd-standalone="1"] #' + id), '独立应用整页样式缺少 ' + id);
     assert.ok(titlebar.includes('#' + id), '标题栏让位缺少 ' + id);

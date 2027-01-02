@@ -1,6 +1,6 @@
-﻿# WorkDaddy Windows 卸载脚本（uninstall.sh 的 Windows 对应物）
+﻿# WorkBabby Windows 卸载脚本（uninstall.sh 的 Windows 对应物）
 # 用法：powershell -ExecutionPolicy Bypass -File uninstall-win.ps1
-# 默认保留备份数据（%APPDATA%\WorkDaddy）；加 -RemoveData 一并删除。
+# 默认保留备份数据（%APPDATA%\WorkBabby）；加 -RemoveData 一并删除。
 param(
   [switch]$RemoveData,
   [switch]$SkipAppRemoval,
@@ -27,35 +27,35 @@ try { . (Join-Path $PSScriptRoot 'windows-process-boundary.ps1') } catch {
 $ErrorActionPreference = 'Continue'
 if ([string]::IsNullOrWhiteSpace($Profile) -or $Profile -eq '__WBS_DEFAULT_PROFILE__') { $Profile = 'workbuddy-cn' }
 if ($Profile -notin @('workbuddy-cn', 'workbuddy-ai', 'codebuddy-cn', 'codebuddy-intl')) { throw 'Unknown client profile' }
-$productName = (@{'workbuddy-cn'='WorkDaddy'; 'workbuddy-ai'='WorkDaddy AI'; 'codebuddy-cn'='CodeDaddy CN'; 'codebuddy-intl'='CodeDaddy'})[$Profile]
+$productName = (@{'workbuddy-cn'='WorkBabby'; 'workbuddy-ai'='WorkBabby AI'; 'codebuddy-cn'='CodeBabby'; 'codebuddy-intl'='CodeBabby AI'})[$Profile]
 if ([string]::IsNullOrWhiteSpace($AppDir)) { $AppDir = Join-Path $env:LOCALAPPDATA (Join-Path 'Programs' $productName) }
 if (-not (Test-SameWindowsPath -Left $PSScriptRoot -Right (Join-Path $AppDir 'scripts'))) {
   throw '卸载脚本位置与目标安装目录不一致，拒绝删除'
 }
-$dataRoot = Join-Path $env:APPDATA 'WorkDaddy'
+$dataRoot = Join-Path $env:APPDATA 'WorkBabby'
 $dataDir = if ($Profile -eq 'workbuddy-cn') { $dataRoot } else { Join-Path $dataRoot ('profiles\' + $Profile) }
 $port = (@{'workbuddy-cn'=47832; 'workbuddy-ai'=47833; 'codebuddy-cn'=47834; 'codebuddy-intl'=47835})[$Profile]
 
 Write-Host ('卸载 ' + $productName + '...')
 
 # 1) 只有在 watchdog/daemon 身份确认或明确不存在后才允许任何卸载写操作。
-Stop-VerifiedWorkDaddyLifecycle `
+Stop-VerifiedWorkBabbyLifecycle `
   -DataDir $dataDir `
   -Port $port `
   -ExpectedWatchdogScript (Join-Path $AppDir 'scripts\watchdog.js') `
   -ExpectedDaemonScript (Join-Path $AppDir 'scripts\daemon.js') `
   -ExpectedNativeLauncher (Resolve-ExpectedNativeLauncher -AppDir $AppDir -Profile $Profile)
 
-# 2) 移除登录自启（兼容 WorkDaddy / WorkDaddy AI 两个 profile）
+# 2) 移除登录自启（兼容四个产品的新旧品牌名，幂等忽略不存在的项）
 try {
-  foreach ($runName in @('WorkDaddy', 'WorkDaddy AI')) {
+  foreach ($runName in @('WorkBabby', 'WorkBabby AI', 'CodeBabby', 'CodeBabby AI', 'WorkDaddy', 'WorkDaddy AI', 'CodeDaddy CN', 'CodeDaddy')) {
     Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name $runName -ErrorAction SilentlyContinue
   }
-  Write-Host '  已移除登录自启项'
+  Write-Host '  已移除登录自启项（含旧品牌残留项）'
 } catch {}
 
 # 2.5) 删除桌面快捷方式（与 install-win.ps1 创建对称；只删当前 profile 的，
-#      绝不连带另一个 profile（WorkDaddy / WorkDaddy AI 各自卸载各自清理）
+#      绝不连带另一个 profile（WorkBabby / WorkBabby AI 各自卸载各自清理）
 $desktopDir = [Environment]::GetFolderPath('Desktop')
 if (-not $desktopDir) { $desktopDir = Join-Path $env:USERPROFILE 'Desktop' }
 $lnk = Join-Path $desktopDir ($productName + '.lnk')
@@ -74,7 +74,29 @@ if (-not $SkipAppRemoval -and (Test-Path $AppDir)) {
   if (Test-Path -LiteralPath $AppDir) { throw "安装目录删除失败: $AppDir" }
   Write-Host ('  已删除安装目录: ' + $AppDir)
 } elseif ($SkipAppRemoval) {
-  Write-Host '  已停止 WorkDaddy 生命周期，安装器将继续删除程序文件'
+  Write-Host '  已停止 WorkBabby 生命周期，安装器将继续删除程序文件'
+}
+
+# 3.5) 清理更新与安装残留的回滚点目录（与安装根同级，不在 {app} 内，卸载器默认删不到）
+$appParent = Split-Path -Parent $AppDir
+$appLeaf = Split-Path -Leaf $AppDir
+if ($appParent -and (Test-Path -LiteralPath $appParent)) {
+  $sideBackups = New-Object 'System.Collections.Generic.List[string]'
+  foreach ($suffix in @('.old', '.old-runtime', '.old-delta')) {
+    $candidate = $AppDir + $suffix
+    if (Test-Path -LiteralPath $candidate) { $sideBackups.Add($candidate) }
+  }
+  foreach ($item in @(Get-ChildItem -LiteralPath $appParent -Directory -Filter ($appLeaf + '.setup-backup-*') -ErrorAction SilentlyContinue)) {
+    $sideBackups.Add($item.FullName)
+  }
+  foreach ($stale in $sideBackups) {
+    try {
+      Remove-Item -LiteralPath $stale -Recurse -Force -ErrorAction Stop
+      Write-Host ('  已清理更新回滚目录: ' + $stale)
+    } catch {
+      Write-Host ('  更新回滚目录清理失败（可手动删除）: ' + $stale + ' - ' + $_.Exception.Message)
+    }
+  }
 }
 
 # 4) 数据目录（可选）

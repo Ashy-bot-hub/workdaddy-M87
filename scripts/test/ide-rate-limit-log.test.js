@@ -17,11 +17,11 @@ const RESET_AT = Date.UTC(2026, 11, 9, 11, 20, 2);
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 function tempLogsRoot(t, now) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codedaddy-rate-limit-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codebabby-rate-limit-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const dir = path.join(root, localDateKey(new Date(now)));
   fs.mkdirSync(dir, { recursive: true });
-  return path.join(dir, 'WorkDaddy__test.log');
+  return path.join(dir, 'WorkBabby__test.log');
 }
 
 function scanWatcher(t, file, now) {

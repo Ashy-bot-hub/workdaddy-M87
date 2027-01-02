@@ -254,10 +254,10 @@ async function readSessionTransfer(file, password, staging, options = {}) {
     let passwordless = false;
     try {
       const { bytesRead } = await handle.read(header, 0, HEADER_SIZE, 0);
-      if (bytesRead !== HEADER_SIZE) throw new Error('不是有效的 WorkDaddy 会话归档');
+      if (bytesRead !== HEADER_SIZE) throw new Error('不是有效的 WorkBabby 会话归档');
       const magic = header.subarray(0, 8);
       if (magic.equals(PUBLIC_MAGIC)) passwordless = true;
-      else if (!magic.equals(MAGIC)) throw new Error('不是有效的 WorkDaddy 会话归档');
+      else if (!magic.equals(MAGIC)) throw new Error('不是有效的 WorkBabby 会话归档');
     } finally { await handle.close(); }
     const secret = passwordless ? PUBLIC_EXPORT_PASSWORD : requiredPassword(password);
     const key = crypto.scryptSync(secret, header.subarray(8, 24), 32);
@@ -298,6 +298,7 @@ async function readSessionTransfer(file, password, staging, options = {}) {
       if (!root || typeof root !== 'object' || Array.isArray(root)
         || root.type !== 'archive' || root.version !== 4 || !Number.isInteger(root.count) || root.count < 1 || root.count > 100) throw new Error('会话归档元数据无效');
       if (root.withoutAttachments !== undefined && typeof root.withoutAttachments !== 'boolean') throw new Error('会话归档元数据无效');
+      if (root.exportType !== undefined && root.exportType !== 'WorkDaddy-sessions' && root.exportType !== 'WorkBabby-sessions') throw new Error('会话归档元数据无效');
       const ids = new Set();
       for (let i = 0; i < root.count; i++) {
         const meta = await reader.metadata();
@@ -389,7 +390,7 @@ async function receiveSessionUpload(input, directory, options = {}) {
 
 // Jobs belong to the daemon, so closing/reloading the renderer cannot abort an
 // export. Only bounded progress metadata crosses HTTP; passwords stay in the task.
-function createSessionExportJobs({ prepare, directory, brand = 'WorkDaddy', write = writeSessionTransfer, writeLegacy = writeLegacySessionTransfer }) {
+function createSessionExportJobs({ prepare, directory, brand = 'WorkBabby', write = writeSessionTransfer, writeLegacy = writeLegacySessionTransfer }) {
   const jobs = new Map();
   let latest = null, active = null, pending = Promise.resolve();
   const publicJob = job => job ? { ...job } : null;
@@ -423,7 +424,7 @@ function createSessionExportJobs({ prepare, directory, brand = 'WorkDaddy', writ
         job.totalBytes = sessions.reduce((sum, session) => sum + session.files.reduce((bytes, file) => bytes + file.size, 0), 0);
         const outputDir = path.resolve(await directory());
         await fs.promises.mkdir(outputDir, { recursive: true, mode: 0o700 });
-        staging = await fs.promises.mkdtemp(path.join(outputDir, '.workdaddy-export-'));
+        staging = await fs.promises.mkdtemp(path.join(outputDir, '.workbabby-export-'));
         await fs.promises.chmod(staging, 0o700);
         const extension = legacy ? '.json' : '.wds';
         const stagedFile = path.join(staging, 'archive' + extension);

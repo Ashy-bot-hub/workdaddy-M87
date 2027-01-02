@@ -1,6 +1,6 @@
 'use strict';
 
-// 官方定时任务跨账号同步：水位对齐、CodeDaddy 独立任务库与同步范围设置。
+// 官方定时任务跨账号同步：水位对齐、CodeBabby 独立任务库与同步范围设置。
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -104,7 +104,7 @@ test('一次性任务执行后其余副本清空触发时间，暂停副本不�
   });
 });
 
-// CodeDaddy 官方定时任务库（user_id 表、无软删列）的同步行为锁。
+// CodeBabby 官方定时任务库（user_id 表、无软删列）的同步行为锁。
 const LATER = new Date(2026, 11, 11, 8, 30, 0, 0).getTime();
 const UID_A = 'aaaaaaaa-1111-4111-8111-111111111111', UID_B = 'bbbbbbbb-2222-4222-8222-222222222222';
 const CB_COLUMNS = ['id', 'name', 'prompt', 'status', 'schedule_type', 'next_run_at', 'last_run_at', 'cwds', 'rrule', 'scheduled_at', 'valid_from', 'valid_until', 'skills_json', 'model_id', 'model_is_thinking', 'model_effort', 'model_context_length', 'last_conversation_id_map', 'created_at', 'updated_at', 'push_to_wechat', 'permission_mode', 'user_id'];
@@ -134,7 +134,7 @@ function createEngine(fixture) {
   return createOfficialAutomationSync({ dataDir: fixture.dir, db: fixture.db, now: () => NOW, idFactory: () => 'cccccccc-3333-4333-8333-333333333333', getAccountUids: () => [UID_A, UID_B], getScope: () => 'per-account' });
 }
 
-test('CodeDaddy 独立任务库可识别，缺表返回不支持', async (t) => {
+test('CodeBabby 独立任务库可识别，缺表返回不支持', async (t) => {
   const fixture = openCodeBuddyDatabase(t); insertRow(fixture.raw, makeRow());
   assert.equal(await createEngine(fixture).supports(), true, 'user_id 表必须被识别为可用任务库');
   const missing = openCodeBuddyDatabase(t, { createTable: false });

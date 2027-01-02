@@ -171,7 +171,7 @@ test('共享池同 ID 直接映射；同步会话模式会话走复制映射、�
   const pool = loadDaemonPinBlock({
     kind: 'workbuddy', pool: true, currentUid: 'target',
     query: async (sql) => (/FROM sessions WHERE id IN/.test(sql) ? [{ id: 's1', user_id: 'target' }]
-      : /FROM spaces WHERE id IN/.test(sql) ? [{ id: 'sp1', user_id: 'source', name: 'WorkDaddy', primary_folder_path: 'E:/WorkDaddy' }] : []),
+      : /FROM spaces WHERE id IN/.test(sql) ? [{ id: 'sp1', user_id: 'source', name: 'WorkBabby', primary_folder_path: 'E:/WorkBabby' }] : []),
   });
   const poolResolved = await pool.resolvePinTargets('source', 'target', { sessionIds: ['s1'], spaceIds: ['sp1'] });
   assert.deepEqual(clone(poolResolved), { sessions: [{ sourceId: 's1', targetId: 's1' }], spaces: [{ sourceId: 'sp1', targetId: 'sp1' }] });
@@ -181,10 +181,10 @@ test('共享池同 ID 直接映射；同步会话模式会话走复制映射、�
     query: async (sql) => {
       if (/FROM sessions WHERE id IN/.test(sql)) return [{ id: 's1', user_id: 'source' }, { id: 'copy1', user_id: 'target' }];
       if (/FROM spaces WHERE id IN/.test(sql)) {
-        return [{ id: 'sp1', user_id: 'source', name: 'WorkDaddy', primary_folder_path: 'E:/WorkDaddy' }, { id: 'sp2', user_id: 'other', name: '课程', primary_folder_path: 'E:/课程' }];
+        return [{ id: 'sp1', user_id: 'source', name: 'WorkBabby', primary_folder_path: 'E:/WorkBabby' }, { id: 'sp2', user_id: 'other', name: '课程', primary_folder_path: 'E:/课程' }];
       }
       if (/FROM spaces WHERE user_id = \?/.test(sql)) {
-        return [{ id: 'tsp1', user_id: 'target', name: 'WorkDaddy 副本', primary_folder_path: 'e:/workdaddy' }, { id: 'tsp2', user_id: 'target', name: '课程', primary_folder_path: 'E:/课程' }];
+        return [{ id: 'tsp1', user_id: 'target', name: 'WorkBabby 副本', primary_folder_path: 'e:/workbabby' }, { id: 'tsp2', user_id: 'target', name: '课程', primary_folder_path: 'E:/课程' }];
       }
       return [];
     },
@@ -193,7 +193,7 @@ test('共享池同 ID 直接映射；同步会话模式会话走复制映射、�
   assert.deepEqual(clone(resolved.sessions), [{ sourceId: 's1', targetId: 'copy1' }]);
   assert.deepEqual(clone(resolved.spaces), [{ sourceId: 'sp1', targetId: 'tsp1' }], '同目录大小写可匹配，非源账号不映射');
 });
-test('写入校验拒绝归属不符，CodeDaddy 会话置顶与 WorkBuddy 工作区置顶落库后可回读', async () => {
+test('写入校验拒绝归属不符，CodeBabby 会话置顶与 WorkBuddy 工作区置顶落库后可回读', async () => {
   const rows = new Map([['s1', { id: 's1', user_id: 'target', pinned: 0, pinned_at: null }], ['s2', { id: 's2', user_id: 'other', pinned: 0, pinned_at: null }]]);
   const code = loadDaemonPinBlock({
     kind: 'codebuddy', pool: true, currentUid: 'target',
@@ -214,7 +214,7 @@ test('写入校验拒绝归属不符，CodeDaddy 会话置顶与 WorkBuddy 工�
   assert.equal(await code.applyPinActions('target', { pinSessions: [], unpinSessions: ['s1'], pinSpaces: [], unpinSpaces: [] }), true);
   assert.deepEqual([rows.get('s1').pinned, rows.get('s1').pinned_at], [0, null]);
   assert.equal(await code.applyPinActions('target', { pinSessions: ['s2'], unpinSessions: [], pinSpaces: [], unpinSpaces: [] }), false, '归属不符必须失败');
-  assert.equal(await code.applyPinActions('target', { pinSessions: [], unpinSessions: [], pinSpaces: ['sp1'], unpinSpaces: [] }), false, 'CodeDaddy 没有工作区置顶');
+  assert.equal(await code.applyPinActions('target', { pinSessions: [], unpinSessions: [], pinSpaces: ['sp1'], unpinSpaces: [] }), false, 'CodeBabby 没有工作区置顶');
   assert.deepEqual(clone(await code.readPinSnapshotForAccount('target')), { sessions: [], spaces: [] });
   const spaces = new Map([['sp1', { id: 'sp1', user_id: 'source', pinned: 0 }]]);
   const pinRows = new Map([['s1', { id: 's1', user_id: 'target', pin_order: 0 }]]);
@@ -242,7 +242,7 @@ test('写入校验拒绝归属不符，CodeDaddy 会话置顶与 WorkBuddy 工�
   assert.equal(pinRows.get('s1').pin_order, 1);
   assert.deepEqual(clone(await wb.readPinSnapshotForAccount('target')), { sessions: ['s1'], spaces: ['sp1'] });
 });
-test('CodeDaddy 会话存储视图暴露 pinned/pinned_at 并把置顶差异写回', async () => {
+test('CodeBabby 会话存储视图暴露 pinned/pinned_at 并把置顶差异写回', async () => {
   const { createCodeBuddySessionStore } = require('../codebuddy-session-store.js');
   const changes = [];
   const store = createCodeBuddySessionStore({

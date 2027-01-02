@@ -25,37 +25,37 @@ test('四个产品与 24 个三平台发布资产完全匹配且不重复', () =
 test('三平台资产统一用区域后缀命名，不再产出旧名或别名副本', () => {
   const result = checkBuildMatrix({ version: '9.9.9.9' });
   assert.deepEqual(result.assets, [
-    'WorkDaddy-CN-Setup-9.9.9.9.exe', 'WorkDaddy-CN-Portable-9.9.9.9.zip', 'WorkDaddy-CN-Runtime-9.9.9.9.zip',
-    'WorkDaddy-AI-Setup-9.9.9.9.exe', 'WorkDaddy-AI-Portable-9.9.9.9.zip', 'WorkDaddy-AI-Runtime-9.9.9.9.zip',
-    'CodeDaddy-CN-Setup-9.9.9.9.exe', 'CodeDaddy-CN-Portable-9.9.9.9.zip', 'CodeDaddy-CN-Runtime-9.9.9.9.zip',
-    'CodeDaddy-AI-Setup-9.9.9.9.exe', 'CodeDaddy-AI-Portable-9.9.9.9.zip', 'CodeDaddy-AI-Runtime-9.9.9.9.zip',
+    'WorkBabby-CN-Setup-9.9.9.9.exe', 'WorkBabby-CN-Portable-9.9.9.9.zip', 'WorkBabby-CN-Runtime-9.9.9.9.zip',
+    'WorkBabby-AI-Setup-9.9.9.9.exe', 'WorkBabby-AI-Portable-9.9.9.9.zip', 'WorkBabby-AI-Runtime-9.9.9.9.zip',
+    'CodeBabby-CN-Setup-9.9.9.9.exe', 'CodeBabby-CN-Portable-9.9.9.9.zip', 'CodeBabby-CN-Runtime-9.9.9.9.zip',
+    'CodeBabby-AI-Setup-9.9.9.9.exe', 'CodeBabby-AI-Portable-9.9.9.9.zip', 'CodeBabby-AI-Runtime-9.9.9.9.zip',
   ]);
   assert.deepEqual(result.linuxAssets, [
-    'WorkDaddy-CN_9.9.9.9_amd64.deb', 'WorkDaddy-CN_9.9.9.9_arm64.deb',
-    'WorkDaddy-AI_9.9.9.9_amd64.deb', 'WorkDaddy-AI_9.9.9.9_arm64.deb',
-    'CodeDaddy-CN_9.9.9.9_amd64.deb', 'CodeDaddy-CN_9.9.9.9_arm64.deb',
-    'CodeDaddy-AI_9.9.9.9_amd64.deb', 'CodeDaddy-AI_9.9.9.9_arm64.deb',
+    'WorkBabby-CN_9.9.9.9_amd64.deb', 'WorkBabby-CN_9.9.9.9_arm64.deb',
+    'WorkBabby-AI_9.9.9.9_amd64.deb', 'WorkBabby-AI_9.9.9.9_arm64.deb',
+    'CodeBabby-CN_9.9.9.9_amd64.deb', 'CodeBabby-CN_9.9.9.9_arm64.deb',
+    'CodeBabby-AI_9.9.9.9_amd64.deb', 'CodeBabby-AI_9.9.9.9_arm64.deb',
   ]);
   assert.deepEqual(result.macAssets, [
-    'workdaddy-cn-9.9.9.9.dmg', 'workdaddy-ai-9.9.9.9.dmg',
-    'codedaddy-cn-9.9.9.9.dmg', 'codedaddy-ai-9.9.9.9.dmg',
+    'workbabby-cn-9.9.9.9.dmg', 'workbabby-ai-9.9.9.9.dmg',
+    'codebabby-cn-9.9.9.9.dmg', 'codebabby-ai-9.9.9.9.dmg',
   ]);
   assert.deepEqual(EXPECTED_PACKAGE_NAMES, {
-    'workbuddy-cn': 'workdaddy-cn',
-    'workbuddy-ai': 'workdaddy-ai',
-    'codebuddy-cn': 'codedaddy-cn',
-    'codebuddy-intl': 'codedaddy-ai',
+    'workbuddy-cn': 'workbabby-cn',
+    'workbuddy-ai': 'workbabby-ai',
+    'codebuddy-cn': 'codebabby-cn',
+    'codebuddy-intl': 'codebabby-ai',
   });
   assert.deepEqual(EXPECTED_ASSET_PREFIXES, {
-    'workbuddy-cn': 'WorkDaddy-CN',
-    'workbuddy-ai': 'WorkDaddy-AI',
-    'codebuddy-cn': 'CodeDaddy-CN',
-    'codebuddy-intl': 'CodeDaddy-AI',
+    'workbuddy-cn': 'WorkBabby-CN',
+    'workbuddy-ai': 'WorkBabby-AI',
+    'codebuddy-cn': 'CodeBabby-CN',
+    'codebuddy-intl': 'CodeBabby-AI',
   });
   const legacy = [
-    'WorkDaddy-Setup-', 'WorkDaddy-Portable-', 'CodeDaddy-Setup-', 'CodeDaddy-Portable-',
-    'workdaddy-Setup-', 'workdaddyai-', 'codedaddycn-', 'codedaddy-Setup-', 'codedaddy-Portable-',
-    'WorkDaddy-Code',
+    'WorkBabby-Setup-', 'WorkBabby-Portable-', 'CodeBabby-Setup-', 'CodeBabby-Portable-',
+    'workbabby-Setup-', 'workbabbyai-', 'codebabbycn-', 'codebabby-Setup-', 'codebabby-Portable-',
+    'WorkBabby-Code',
   ];
   for (const prefix of legacy) {
     assert.ok(!result.allAssets.some((name) => name.startsWith(prefix)), `不应再产出历史命名: ${prefix}`);

@@ -19,7 +19,7 @@ function usageLine(sessionId, timestamp, input, output, requestId) {
 }
 
 function scan(t, files, options) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-token-owner-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-token-owner-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   for (const [name, lines] of files) {
     const file = path.join(root, 'projects', 'demo', name + '.jsonl');

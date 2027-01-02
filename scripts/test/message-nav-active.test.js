@@ -1,6 +1,6 @@
 'use strict';
 
-// 消息索引当前态：同名/重复 messageId 的定位与 DOM 顺序判活（含 CodeDaddy Agents 非虚拟列表）。
+// 消息索引当前态：同名/重复 messageId 的定位与 DOM 顺序判活（含 CodeBabby Agents 非虚拟列表）。
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -66,7 +66,7 @@ test('同名/重复 messageId：按出现序号定位节点与轮次，不再落
   assert.match(compatSource, /if \(seen\+\+ !== wanted\) continue;/);
 });
 
-test('非虚拟列表（CodeDaddy Agents）按 DOM 顺序判当前态，同名消息不误落第一条', () => {
+test('非虚拟列表（CodeBabby Agents）按 DOM 顺序判当前态，同名消息不误落第一条', () => {
   const src = extract('      function updateActive() {', '      function scheduleActive() {', 'active detection');
   const node = (id, top) => ({
     getAttribute: (name) => (name === 'data-user-message-id' ? id : null),

@@ -27,7 +27,7 @@ test('更新说明按 Markdown 渲染标题、列表、行内样式与链接', (
     '',
     '## 更新',
     '',
-    '- 新增 **手动下载** 按钮，详见 [发布页](https://gitee.com/M87monster/workdaddy-M87/releases)',
+    '- 新增 **手动下载** 按钮，详见 [发布页](https://gitee.com/M87monster/WorkBabby/releases)',
     '- 修复 `update-service.js` 的下载问题',
     '- SHA256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
     '- https://example.com/full-changelog',
@@ -41,15 +41,15 @@ test('更新说明按 Markdown 渲染标题、列表、行内样式与链接', (
     '',
     '请勿运行 Issue 评论区中混淆域名的远程执行脚本',
   ].join('\n');
-  const html = render(markdown, ['发布时间 2026-12-26 09:00', '安装包 WorkDaddy-CN-Setup-5.2.0.21.exe 12.0 MB']);
-  assert.match(html, /<div class="wbs-update-notes-meta">[\s\S]*发布时间 2026-12-26 09:00[\s\S]*安装包 WorkDaddy-CN-Setup-5\.2\.0\.21\.exe 12\.0 MB[\s\S]*<\/div>/);
+  const html = render(markdown, ['发布时间 2026-12-26 09:00', '安装包 WorkBabby-CN-Setup-5.2.0.21.exe 12.0 MB']);
+  assert.match(html, /<div class="wbs-update-notes-meta">[\s\S]*发布时间 2026-12-26 09:00[\s\S]*安装包 WorkBabby-CN-Setup-5\.2\.0\.21\.exe 12\.0 MB[\s\S]*<\/div>/);
   assert.match(html, /<div class="wbs-update-notes-heading">更新<\/div>/, '二级标题渲染为小节标题');
   assert.match(html, /<div class="wbs-update-notes-heading">修复<\/div>/);
   assert.match(html, /<div class="wbs-update-notes-heading wbs-update-notes-heading-warn">安全警告<\/div>/, '安全警告标题使用警示样式');
   assert.match(html, /<div class="wbs-update-notes-line">请勿运行 Issue 评论区中混淆域名的远程执行脚本<\/div>/);
   assert.doesNotMatch(html, /wbs-update-notes-heading">v5\.2\.0\.21</, '一级版本号标题与卡片标题重复时不显示');
   assert.match(html, /<div class="wbs-update-notes-item">新增 <strong class="wbs-update-notes-strong">手动下载<\/strong> 按钮/);
-  assert.match(html, /<a class="wbs-update-notes-link" href="https:\/\/gitee\.com\/M87monster\/workdaddy-M87\/releases" target="_blank" rel="noopener noreferrer">发布页<\/a>/);
+  assert.match(html, /<a class="wbs-update-notes-link" href="https:\/\/gitee\.com\/M87monster\/WorkBabby\/releases" target="_blank" rel="noopener noreferrer">发布页<\/a>/);
   assert.match(html, /<code class="wbs-update-notes-code">update-service\.js<\/code>/);
   assert.match(html, /<div class="wbs-update-notes-item wbs-update-notes-ordered"><span class="wbs-update-notes-index">1\.<\/span>第一项修复<\/div>/);
   assert.match(html, /<div class="wbs-update-notes-quote">这是一条提示<\/div>/);

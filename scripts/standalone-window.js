@@ -4,13 +4,20 @@
 // 不依赖调试端口 不改官方客户端 窗口加载的仍是守护进程提供的同一份面板页面。
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const {
+  resolveNativeLauncher,
+  buildNativeProcessQuery,
+  parseCimProcessResultDetailed,
+  sameWindowsPath,
+} = require('./windows-process-boundary.js');
 
 const WINDOW_PROFILE_DIR_NAME = 'wdd-panel-window';
 const WINDOW_WIDTH = 760;
 const WINDOW_HEIGHT = 700;
-const NATIVE_SHELL_NAME = 'workdaddy-shell';
+const NATIVE_SHELL_NAME = 'workbabby-shell';
 
 function browserCandidates(env = process.env, platform = process.platform) {
   const list = [];
@@ -55,7 +62,7 @@ function resolveIconPath(options = {}) {
   const candidates = [];
   // 自定义图标存在数据目录，整包更新覆盖不到它，窗口/任务栏图标优先用它
   const dataDir = String(options.dataDir || '');
-  const iconBase = path.basename(String(options.iconPath || 'WorkDaddy.ico'));
+  const iconBase = path.basename(String(options.iconPath || 'WorkBabby.ico'));
   if (dataDir && iconBase) {
     const custom = path.join(dataDir, 'avatar-icon', iconBase);
     try {
@@ -64,7 +71,7 @@ function resolveIconPath(options = {}) {
     } catch (_) {}
   }
   if (options.iconPath) candidates.push(String(options.iconPath));
-  candidates.push(path.join(__dirname, 'WorkDaddy.ico'));
+  candidates.push(path.join(__dirname, 'WorkBabby.ico'));
   for (const file of candidates) {
     try {
       if (file && fs.existsSync(file)) return file;
@@ -92,7 +99,7 @@ function standaloneWindowUrl(port, ticket) {
 
 function standaloneWindowWmClass(profileId) {
   const id = String(profileId || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
-  return id ? `workdaddy-${id}` : 'workdaddy';
+  return id ? `workbabby-${id}` : 'workbabby';
 }
 
 function buildBrowserArgs(options = {}) {
@@ -113,7 +120,7 @@ function buildBrowserArgs(options = {}) {
   return args;
 }
 
-// 窗口整理脚本：等待应用窗口出现后保持默认大小 置顶 并把窗口图标换成 WorkDaddy 自己的图标；
+// 窗口整理脚本：等待应用窗口出现后保持默认大小 置顶 并把窗口图标换成 WorkBabby 自己的图标；
 // 脚本保持运行直到窗口关闭，避免图标句柄被回收后任务栏又变回浏览器图标。
 function topmostScriptSource(iconPath, port) {
   const iconLiteral = String(iconPath || '').replace(/'/g, "''");
@@ -126,7 +133,7 @@ function topmostScriptSource(iconPath, port) {
     'Add-Type -AssemblyName System.Drawing',
     'Add-Type @"',
     'using System; using System.Runtime.InteropServices;',
-    'public class WddFloatWin { [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow); [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam); [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd); }',
+    'public class WddFloatWin { [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow); [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam); [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd); [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr hWnd, int nIndex); }',
     '"@',
     "$iconPath = '" + iconLiteral + "'",
     '$iconHandle = [IntPtr]::Zero',
@@ -155,13 +162,20 @@ function topmostScriptSource(iconPath, port) {
     '    }',
     '  }',
     '  if ($hits -lt 8 -and [WddFloatWin]::IsIconic($win)) { [WddFloatWin]::ShowWindow($win, 9) | Out-Null }',
-    '  if ($hits -lt 8 -and $iconHandle -ne [IntPtr]::Zero) {',
+    '  $exStyle = [WddFloatWin]::GetWindowLong($win, -20)',
+    '  $isTopmost = (($exStyle -band 0x8) -ne 0)',
+    '  if (-not $isTopmost) {',
+    '    if ($hits -lt 8 -and $iconHandle -ne [IntPtr]::Zero) {',
+    '      [WddFloatWin]::SendMessage($win, 0x0080, [IntPtr]1, $iconHandle) | Out-Null',
+    '      [WddFloatWin]::SendMessage($win, 0x0080, [IntPtr]0, $iconHandle) | Out-Null',
+    '    }',
+    '    [WddFloatWin]::SetWindowPos($win, [IntPtr](-1), 0, 0, 0, 0, 3) | Out-Null',
+    '  } elseif ($hits -lt 2 -and $iconHandle -ne [IntPtr]::Zero) {',
     '    [WddFloatWin]::SendMessage($win, 0x0080, [IntPtr]1, $iconHandle) | Out-Null',
     '    [WddFloatWin]::SendMessage($win, 0x0080, [IntPtr]0, $iconHandle) | Out-Null',
     '  }',
-    '  [WddFloatWin]::SetWindowPos($win, [IntPtr](-1), 0, 0, 0, 0, 3) | Out-Null',
     '  $hits++',
-    '  Start-Sleep -Milliseconds 1200',
+    '  Start-Sleep -Milliseconds 1800',
     '}',
   ].join('\n');
 }
@@ -287,6 +301,223 @@ function launchBrowserStandaloneWindow(options = {}) {
   return { ok: true, executable: exe, url, iconPath };
 }
 
+// 独立面板版本握手与旧窗口自愈：
+// 1) 页面轮询 /panel/theme 时服务端带回 daemon 版本，页面脚本发现版本变化自行 reload；
+// 2) 旧版页面（不认识版本字段）在 daemon 重启后仍会继续轮询主题。此时守护进程发现
+//    「本进程启动后还没提供过 /panel 页面，却已有页面在轮询主题」，说明是上一个
+//    守护进程留下的旧窗口（旧版更新脚本没停掉原生启动器，新启动器被单实例互斥量拦下）。
+//    由守护进程按精确路径校验并结束该原生启动器，再拉起新的启动器窗口加载新版面板。
+function isStandalonePanelReferer(referer) {
+  try {
+    const url = new URL(String(referer || ''));
+    if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') return false;
+    return url.pathname === '/panel' || url.pathname === '/panel/';
+  } catch (_) {
+    return false;
+  }
+}
+
+// 面板页 fetch('/panel/theme') 由浏览器/WebView 发出：必带 Sec-Fetch-* 头；
+// 原生标题栏（Go http.Client）与其它本机脚本不发这些头。面板响应带 Referrer-Policy
+// no-referrer 不会发 Referer，所以用 Sec-Fetch-* 区分页面轮询与标题栏轮询。
+function isStandalonePanelFetchHeaders(headers) {
+  if (!headers || typeof headers !== 'object') return false;
+  const site = String(headers['sec-fetch-site'] || headers['Sec-Fetch-Site'] || '').toLowerCase();
+  const dest = String(headers['sec-fetch-dest'] || headers['Sec-Fetch-Dest'] || '').toLowerCase();
+  if (site !== 'same-origin' || dest !== 'empty') return false;
+  const referer = String(headers.referer || headers.Referer || '');
+  return !referer || isStandalonePanelReferer(referer);
+}
+
+function createStandalonePanelRecovery(options = {}) {
+  const platform = options.platform || process.platform;
+  const appDir = String(options.appDir || '');
+  const profileId = String(options.profileId || 'workbuddy-cn');
+  const log = typeof options.log === 'function' ? options.log : () => {};
+  const spawnFn = options.spawn || spawn;
+  // 仅保留测试显式注入 options.spawnSync 的旧兼容；真实默认路径始终异步 spawn，
+  // 绝不从事件循环同步枚举 PowerShell 进程。
+  const spawnSyncFn = typeof options.spawnSync === 'function' ? options.spawnSync : null;
+  const queryTimeoutMs = Number.isFinite(options.queryTimeoutMs) ? options.queryTimeoutMs : 10000;
+  const killFn = options.kill || ((pid, signal) => process.kill(pid, signal));
+  const existsSyncFn = options.existsSync || fs.existsSync;
+  const helperPath = String(options.helperPath || path.join(__dirname, 'windows-process-boundary.ps1'));
+  const resolveLauncher = typeof options.resolveLauncher === 'function' ? options.resolveLauncher : resolveNativeLauncher;
+  const delayMs = Number.isFinite(options.delayMs) ? options.delayMs : 1200;
+  const waitStepMs = Number.isFinite(options.waitStepMs) ? options.waitStepMs : 150;
+  const waitLimitMs = Number.isFinite(options.waitLimitMs) ? options.waitLimitMs : 5000;
+  const setTimer = typeof options.setTimeout === 'function' ? options.setTimeout : setTimeout;
+  const clearTimer = typeof options.clearTimeout === 'function' ? options.clearTimeout : clearTimeout;
+  const sleep = typeof options.sleep === 'function' ? options.sleep : (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  let documentServed = false;
+  let attempted = false;
+  let timer = null;
+
+  function markDocumentServed() {
+    documentServed = true;
+    if (timer) {
+      try { clearTimer(timer); } catch (_) {}
+      timer = null;
+    }
+  }
+
+  function pidAlive(pid) {
+    try {
+      killFn(pid, 0);
+      return true;
+    } catch (error) {
+      return !!(error && error.code === 'EPERM');
+    }
+  }
+
+  function spawnCollect(command, args, spawnOptions) {
+    return new Promise((resolve) => {
+      let settled = false;
+      let child = null;
+      let timer = null;
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        resolve(result);
+      };
+      const chunks = { stdout: [], stderr: [] };
+      const collect = (bucket) => (chunk) => {
+        bucket.push(Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk));
+      };
+      const partial = () => ({ stdout: chunks.stdout.join(''), stderr: chunks.stderr.join('') });
+      try {
+        child = spawnFn(command, args, {
+          windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], timeout: spawnOptions.timeoutMs,
+        });
+      } catch (error) {
+        finish({ status: null, stdout: '', stderr: '', error });
+        return;
+      }
+      if (!child || typeof child.on !== 'function') {
+        finish({ status: null, stdout: '', stderr: '', error: new Error('进程枚举未能启动 PowerShell') });
+        return;
+      }
+      if (child.stdout && typeof child.stdout.on === 'function') child.stdout.on('data', collect(chunks.stdout));
+      if (child.stderr && typeof child.stderr.on === 'function') child.stderr.on('data', collect(chunks.stderr));
+      child.on('error', (error) => finish(Object.assign({ status: null, error }, partial())));
+      child.on('close', (code, signal) => {
+        if (code === null && signal) {
+          finish(Object.assign({ status: null, error: new Error('PowerShell 进程枚举被信号终止: ' + signal) }, partial()));
+          return;
+        }
+        finish(Object.assign({ status: code }, partial()));
+      });
+      if (spawnOptions.timeoutMs > 0) {
+        timer = setTimeout(() => {
+          try { if (typeof child.kill === 'function') child.kill('SIGKILL'); } catch (_) {}
+          finish(Object.assign({ status: null, error: new Error('PowerShell 进程枚举超时') }, partial()));
+        }, spawnOptions.timeoutMs);
+      }
+    });
+  }
+
+  async function listLauncherPids(launcherPath) {
+    const name = path.win32.basename(String(launcherPath || '')).replace(/'/g, "''");
+    if (!name) return null;
+    let command;
+    try {
+      command = buildNativeProcessQuery(helperPath,
+        `Get-CimInstance Win32_Process -Filter "Name = '${name}'" -ErrorAction Stop`);
+    } catch (_) {
+      return null;
+    }
+    const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command];
+    let result;
+    try {
+      result = spawnSyncFn
+        ? spawnSyncFn('powershell', args, { encoding: 'utf8', timeout: queryTimeoutMs, windowsHide: true })
+        : await spawnCollect('powershell', args, { timeoutMs: queryTimeoutMs });
+    } catch (_) {
+      return null;
+    }
+    const enumeration = parseCimProcessResultDetailed(result, {
+      requireCommandLine: true,
+      requireCurrentOwner: true,
+      requireNativeArguments: true,
+      allowTransientNotFound: true,
+    });
+    if (!enumeration || enumeration.complete !== true) return null;
+    const pids = [];
+    for (const item of enumeration.processes || []) {
+      if (!item || !item.ExecutablePath) continue;
+      if (!sameWindowsPath(item.ExecutablePath, launcherPath)) continue;
+      if (Number.isSafeInteger(item.ProcessId) && item.ProcessId > 0 && !pids.includes(item.ProcessId)) pids.push(item.ProcessId);
+    }
+    return pids;
+  }
+
+  async function recoverNow() {
+    if (platform !== 'win32' || documentServed || attempted) return false;
+    attempted = true;
+    let launcherPath = '';
+    try { launcherPath = String(resolveLauncher(appDir, profileId) || ''); } catch (_) { launcherPath = ''; }
+    if (!launcherPath || !existsSyncFn(launcherPath)) return false;
+    const pids = await listLauncherPids(launcherPath);
+    if (pids === null) {
+      log('检测到旧面板窗口但无法确认原生启动器进程 跳过重建');
+      return false;
+    }
+    if (!pids.length) return false;
+    log('检测到旧版本面板窗口 重启原生启动器 pid=' + pids.join(','));
+    for (const pid of pids) {
+      try { killFn(pid, 'SIGTERM'); } catch (_) {}
+    }
+    const deadline = Date.now() + waitLimitMs;
+    while (pids.some(pidAlive) && Date.now() < deadline) {
+      await sleep(waitStepMs);
+    }
+    if (pids.some(pidAlive)) {
+      log('旧原生启动器未能结束 放弃重建');
+      return false;
+    }
+    try {
+      const env = Object.assign({}, process.env);
+      delete env.WBSWITCH_NATIVE_LAUNCHER;
+      delete env.WBSWITCH_NATIVE_HANDOFF;
+      delete env.WBSWITCH_NATIVE_WINDOW;
+      const child = spawnFn(launcherPath, [], {
+        cwd: os.tmpdir(), detached: true, stdio: 'ignore', windowsHide: false, env,
+      });
+      if (child && typeof child.unref === 'function') child.unref();
+      log('已重新拉起原生启动器加载新版面板');
+      return true;
+    } catch (error) {
+      log('重新拉起原生启动器失败: ' + ((error && error.message) || error));
+      return false;
+    }
+  }
+
+  function scheduleIfOrphan(request) {
+    if (platform !== 'win32' || documentServed || attempted || timer) return false;
+    const req = request || {};
+    const fromPanelPage = req.headers
+      ? isStandalonePanelFetchHeaders(req.headers)
+      : isStandalonePanelReferer(req.referer);
+    if (!fromPanelPage) return false;
+    timer = setTimer(function () {
+      timer = null;
+      recoverNow().catch(function (error) {
+        log('旧面板窗口自愈失败: ' + ((error && error.message) || error));
+      });
+    }, delayMs);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+    return true;
+  }
+
+  return {
+    markDocumentServed,
+    scheduleIfOrphan,
+    recoverNow,
+    isAttempted: () => attempted,
+  };
+}
+
 if (require.main === module) {
   const args = process.argv.slice(2);
   const readArg = (name) => {
@@ -324,4 +555,7 @@ module.exports = {
   buildNativeShellArgs,
   openStandaloneWindow,
   launchBrowserStandaloneWindow,
+  isStandalonePanelReferer,
+  isStandalonePanelFetchHeaders,
+  createStandalonePanelRecovery,
 };

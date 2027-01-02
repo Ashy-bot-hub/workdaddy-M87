@@ -77,11 +77,11 @@ test('安装标识写入数据目录之外 重装或清理数据目录后保持�
 test('安装标识按平台落在应用数据目录之外 并兼容旧版 installation-id', (t) => {
   const base = tempDir(t);
   assert.equal(usageClientIdPath({ platform: 'win32', env: { LOCALAPPDATA: base }, home: base }),
-    path.join(base, 'WorkDaddy', 'usage-client-id'));
+    path.join(base, 'WorkBabby', 'usage-client-id'));
   assert.equal(usageClientIdPath({ platform: 'darwin', env: {}, home: base }),
-    path.join(base, 'Library', 'Application Support', 'WorkDaddyUsage', 'client-id'));
+    path.join(base, 'Library', 'Application Support', 'WorkBabbyUsage', 'client-id'));
   assert.equal(usageClientIdPath({ platform: 'linux', env: { XDG_STATE_HOME: base }, home: base }),
-    path.join(base, 'WorkDaddy', 'usage-client-id'));
+    path.join(base, 'WorkBabby', 'usage-client-id'));
   const legacy = path.join(base, 'legacy-installation-id');
   fs.writeFileSync(legacy, UUID_B + '\n');
   const idFile = path.join(base, 'stable', 'usage-client-id');
@@ -265,8 +265,8 @@ test('匿名使用统计默认开启 未保存设置时返回 true 环境变量�
   const dir = tempDir(t);
   const { telemetryEnabled, setTelemetryEnabled } = require('../sentry-report.js');
   assert.equal(telemetryEnabled({ WBSWITCH_DATA_DIR: dir }), true, '未保存设置时默认开启');
-  assert.equal(telemetryEnabled({ WBSWITCH_DATA_DIR: dir, WORKDADDY_TELEMETRY: '0' }), false);
-  assert.equal(telemetryEnabled({ WBSWITCH_DATA_DIR: dir, WORKDADDY_TELEMETRY: '1' }), true);
+  assert.equal(telemetryEnabled({ WBSWITCH_DATA_DIR: dir, WORKBABBY_TELEMETRY: '0' }), false);
+  assert.equal(telemetryEnabled({ WBSWITCH_DATA_DIR: dir, WORKBABBY_TELEMETRY: '1' }), true);
   setTelemetryEnabled(false, { WBSWITCH_DATA_DIR: dir });
   assert.equal(telemetryEnabled({ WBSWITCH_DATA_DIR: dir }), false, '用户关闭后按保存值停止上传');
 });

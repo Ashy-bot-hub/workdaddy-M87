@@ -35,12 +35,12 @@ const sampleManifest = (overrides = {}) => ({
   products: {
     'workbuddy-cn': {
       windows: {
-        setup: { asset: `WorkDaddy-CN-Setup-${VERSION}.exe`, size: 11, sha256: HASH_A },
-        portable: { asset: `WorkDaddy-CN-Portable-${VERSION}.zip`, size: 12, sha256: HASH_B },
-        runtime: { asset: `WorkDaddy-CN-Runtime-${VERSION}.zip`, size: 10, sha256: HASH_A },
+        setup: { asset: `WorkBabby-CN-Setup-${VERSION}.exe`, size: 11, sha256: HASH_A },
+        portable: { asset: `WorkBabby-CN-Portable-${VERSION}.zip`, size: 12, sha256: HASH_B },
+        runtime: { asset: `WorkBabby-CN-Runtime-${VERSION}.zip`, size: 10, sha256: HASH_A },
       },
-      linux: { amd64: { asset: `WorkDaddy-CN_${VERSION}_amd64.deb`, size: 13, sha256: HASH_A }, arm64: { asset: `WorkDaddy-CN_${VERSION}_arm64.deb`, size: 14, sha256: HASH_B } },
-      macos: { dmg: { asset: `workdaddy-cn-${VERSION}.dmg`, size: 15, sha256: HASH_A } },
+      linux: { amd64: { asset: `WorkBabby-CN_${VERSION}_amd64.deb`, size: 13, sha256: HASH_A }, arm64: { asset: `WorkBabby-CN_${VERSION}_arm64.deb`, size: 14, sha256: HASH_B } },
+      macos: { dmg: { asset: `workbabby-cn-${VERSION}.dmg`, size: 15, sha256: HASH_A } },
     },
   },
   ...overrides,
@@ -48,7 +48,7 @@ const sampleManifest = (overrides = {}) => ({
 test('清单槽位覆盖四产品 24 个统一命名资产且无别名副本', () => {
   const names = expectedAssetNames(VERSION);
   assert.deepEqual([manifestSlots(VERSION).length, new Set(names).size], [24, 24]);
-  assert.ok(!names.some((name) => /WorkDaddy-Code|CodeDaddy-Code/.test(name)));
+  assert.ok(!names.some((name) => /WorkBabby-Code|CodeBabby-Code/.test(name)));
   for (const id of PRODUCT_IDS) {
     const product = BUILD_PRODUCTS[id];
     assert.ok(product, `缺少产品 ${id}`);
@@ -62,22 +62,22 @@ test('清单槽位覆盖四产品 24 个统一命名资产且无别名副本', (
 test('buildUpdateManifest 生成清单并拒绝非法摘要、无关文件与缺失版本', () => {
   const files = sampleFiles().concat([
     { name: 'unrelated.txt', size: 1, sha256: HASH_A },
-    { name: `WorkDaddy-CN-Setup-${VERSION}.exe`, size: 9, sha256: 'not-a-hash' },
+    { name: `WorkBabby-CN-Setup-${VERSION}.exe`, size: 9, sha256: 'not-a-hash' },
   ]);
   const manifest = buildUpdateManifest({ version: VERSION, files });
   assert.equal(manifest.schema, MANIFEST_SCHEMA);
   assert.deepEqual(Object.keys(manifest.products).sort(), PRODUCT_IDS.slice().sort());
   const cn = manifest.products['workbuddy-cn'];
-  assert.equal(cn.windows.setup.sha256, sha(`WorkDaddy-CN-Setup-${VERSION}.exe`), '非法摘要不能覆盖真实摘要');
+  assert.equal(cn.windows.setup.sha256, sha(`WorkBabby-CN-Setup-${VERSION}.exe`), '非法摘要不能覆盖真实摘要');
   assert.equal(cn.windows.setup.size, 100);
   assert.throws(() => buildUpdateManifest({ version: 'bad', files }), /版本号无效/);
   assert.throws(() => buildUpdateManifest({ version: VERSION, files: [{ name: 'other.bin', size: 1, sha256: HASH_A }] }), /没有找到与版本/);
-  const partial = buildUpdateManifest({ version: VERSION, files: [{ name: `WorkDaddy-AI-Setup-${VERSION}.exe`, size: 5, sha256: HASH_A }] });
+  const partial = buildUpdateManifest({ version: VERSION, files: [{ name: `WorkBabby-AI-Setup-${VERSION}.exe`, size: 5, sha256: HASH_A }] });
   assert.deepEqual([Object.keys(partial.products), partial.products['workbuddy-ai'].windows.portable], [['workbuddy-ai'], undefined]);
 });
 
 test('generateManifestFromDir 与 CLI 入口跨目录生成清单', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-manifest-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-manifest-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const winDir = path.join(dir, 'windows');
   const linuxDir = path.join(dir, 'linux');
@@ -91,13 +91,13 @@ test('generateManifestFromDir 与 CLI 入口跨目录生成清单', async (t) =>
     expected.set(file.name, sha(payload));
   }
   fs.writeFileSync(path.join(winDir, 'unrelated.txt'), 'ignore');
-  fs.writeFileSync(path.join(winDir, `WorkDaddy-Code-CN-Setup-${VERSION}.exe`), 'alias');
+  fs.writeFileSync(path.join(winDir, `WorkBabby-Code-CN-Setup-${VERSION}.exe`), 'alias');
   const outFile = path.join(dir, 'out', MANIFEST_ASSET);
   const result = generateManifestFromDir({ version: VERSION, dirs: [winDir, linuxDir, macDir], outFile });
   assert.equal(result.count, 24);
   const written = JSON.parse(fs.readFileSync(outFile, 'utf8'));
-  assert.equal(written.products['workbuddy-cn'].windows.setup.sha256, expected.get(`WorkDaddy-CN-Setup-${VERSION}.exe`));
-  assert.equal(written.products['codebuddy-intl'].macos.dmg.asset, `codedaddy-ai-${VERSION}.dmg`);
+  assert.equal(written.products['workbuddy-cn'].windows.setup.sha256, expected.get(`WorkBabby-CN-Setup-${VERSION}.exe`));
+  assert.equal(written.products['codebuddy-intl'].macos.dmg.asset, `codebabby-ai-${VERSION}.dmg`);
   assert.equal(await sha256File(path.join(winDir, expected.keys().next().value)), expected.get(expected.keys().next().value));
   const cliOut = path.join(dir, 'cli-manifest.json');
   assert.equal(main(['--version', VERSION, '--dir', winDir, '--dir', linuxDir, '--dir', macDir, '--out', cliOut]), 0);
@@ -109,7 +109,7 @@ test('独立应用改版版本只发布完整安装包，不带轻量更新槽�
   const names = expectedAssetNames('5.2.0.22');
   assert.equal(manifestSlots('5.2.0.22').length, 20, '5.2.0.22 不应有 runtime 槽位');
   assert.ok(!names.some((name) => /-Runtime-5\.2\.0\.22\.zip$/.test(name)), '旧客户端不能拿到只换脚本的轻量包');
-  assert.ok(names.includes('WorkDaddy-CN-Setup-5.2.0.22.exe'));
+  assert.ok(names.includes('WorkBabby-CN-Setup-5.2.0.22.exe'));
   const next = manifestSlots('5.2.0.23');
   assert.equal(next.length, 24, '后续版本恢复轻量更新槽位');
   assert.ok(next.some((slot) => slot.slot === 'runtime'));
@@ -133,7 +133,7 @@ test('parseUpdateManifest 严格校验，任一槽位不合法整份拒绝', () 
   ]) assert.equal(mutate(fn), null);
   const onlyWindows = parseUpdateManifest({
     schema: MANIFEST_SCHEMA, version: VERSION,
-    products: { 'workbuddy-cn': { windows: { setup: { asset: `WorkDaddy-CN-Setup-${VERSION}.exe`, size: 1, sha256: HASH_A } } } },
+    products: { 'workbuddy-cn': { windows: { setup: { asset: `WorkBabby-CN-Setup-${VERSION}.exe`, size: 1, sha256: HASH_A } } } },
   });
   assert.equal(onlyWindows.products['workbuddy-cn'].linux, undefined);
 });
@@ -141,12 +141,12 @@ test('parseUpdateManifest 严格校验，任一槽位不合法整份拒绝', () 
 test('selectManifestEntry 按 profile、平台、打包方式与架构取条目', () => {
   const manifest = parseUpdateManifest(sampleManifest());
   const pick = (options) => selectManifestEntry(manifest, { profileId: 'workbuddy-cn', ...options });
-  assert.equal(pick({}).asset, `WorkDaddy-CN-Setup-${VERSION}.exe`);
-  assert.equal(pick({ portable: true }).asset, `WorkDaddy-CN-Portable-${VERSION}.zip`);
-  assert.equal(pick({ runtime: true }).asset, `WorkDaddy-CN-Runtime-${VERSION}.zip`);
-  assert.equal(pick({ deb: true, arch: 'x64' }).asset, `WorkDaddy-CN_${VERSION}_amd64.deb`);
-  assert.equal(pick({ deb: true, arch: 'arm64' }).asset, `WorkDaddy-CN_${VERSION}_arm64.deb`);
-  assert.equal(pick({ dmg: true }).asset, `workdaddy-cn-${VERSION}.dmg`);
+  assert.equal(pick({}).asset, `WorkBabby-CN-Setup-${VERSION}.exe`);
+  assert.equal(pick({ portable: true }).asset, `WorkBabby-CN-Portable-${VERSION}.zip`);
+  assert.equal(pick({ runtime: true }).asset, `WorkBabby-CN-Runtime-${VERSION}.zip`);
+  assert.equal(pick({ deb: true, arch: 'x64' }).asset, `WorkBabby-CN_${VERSION}_amd64.deb`);
+  assert.equal(pick({ deb: true, arch: 'arm64' }).asset, `WorkBabby-CN_${VERSION}_arm64.deb`);
+  assert.equal(pick({ dmg: true }).asset, `workbabby-cn-${VERSION}.dmg`);
   assert.equal(selectManifestEntry(manifest, { profileId: 'workbuddy-ai' }), null, '不能借用别的产品条目');
   assert.deepEqual([pick({ deb: true, arch: 'mips' }), selectManifestEntry(null, { profileId: 'workbuddy-cn' })], [null, null]);
 });
@@ -155,7 +155,7 @@ test('resolveReleaseAsset 清单优先，缺项不回退；无清单或版本不
   const download = (name, size) => ({ name, size, browser_download_url: `https://github.com/org/repo/releases/download/v${VERSION}/${name}` });
   const release = {
     tag_name: 'v' + VERSION,
-    assets: [download('Renamed-Installer-CN.exe', 999), download(`WorkDaddy-CN-Setup-${VERSION}.exe`, 100)],
+    assets: [download('Renamed-Installer-CN.exe', 999), download(`WorkBabby-CN-Setup-${VERSION}.exe`, 100)],
   };
   const manifest = parseUpdateManifest(sampleManifest({
     products: { 'workbuddy-cn': { windows: { setup: { asset: 'Renamed-Installer-CN.exe', size: 999, sha256: HASH_A } } } },
@@ -174,10 +174,13 @@ test('resolveReleaseAsset 清单优先，缺项不回退；无清单或版本不
 
   const fallback = resolveReleaseAsset(release, { profileId: 'workbuddy-cn' });
   assert.deepEqual({ name: fallback.asset.name, sha256: fallback.sha256, fromManifest: fallback.fromManifest },
-    { name: `WorkDaddy-CN-Setup-${VERSION}.exe`, sha256: null, fromManifest: false });
+    { name: `WorkBabby-CN-Setup-${VERSION}.exe`, sha256: null, fromManifest: false });
   const stale = resolveReleaseAsset(release, { profileId: 'workbuddy-cn', manifest: sampleManifest({ version: '5.2.0.15' }) });
   assert.equal(stale.fromManifest, false);
-  assert.ok(releaseAssetPrefixesFor('workbuddy-cn').includes('WorkDaddy'));
+  const cnPrefixes = releaseAssetPrefixesFor('workbuddy-cn');
+  assert.ok(cnPrefixes.includes('WorkBabby-CN'), '新品牌资产前缀在当前白名单里');
+  assert.ok(cnPrefixes.includes('WorkDaddy-CN'), '历史统一后缀旧名继续识别');
+  assert.ok(cnPrefixes.includes('WorkDaddy'), '5.2.0.16 之前的历史旧名继续识别');
   const oldName = 'workdaddy-Setup-5.2.0.10.exe';
   const historical = {
     tag_name: 'v5.2.0.10',
@@ -188,7 +191,7 @@ test('resolveReleaseAsset 清单优先，缺项不回退；无清单或版本不
 
 test('轻量运行时包只按清单 runtime 槽位解析，禁止按文件名猜测', () => {
   const manifest = parseUpdateManifest(sampleManifest());
-  const assetName = `WorkDaddy-CN-Runtime-${VERSION}.zip`;
+  const assetName = `WorkBabby-CN-Runtime-${VERSION}.zip`;
   const release = {
     tag_name: `v${VERSION}`,
     assets: [{
@@ -211,7 +214,7 @@ test('任意版本位递增都算新版本，同版本为 0', () => {
 });
 
 test('delta 槽位：四产品齐全、from 小于目标版本、基础槽位顺序不变', () => {
-  assert.equal(deltaSlotName('WorkDaddy-CN', VERSION), `WorkDaddy-CN-Delta-${VERSION}.zip`);
+  assert.equal(deltaSlotName('WorkBabby-CN', VERSION), `WorkBabby-CN-Delta-${VERSION}.zip`);
   assert.deepEqual(deltaSlots(VERSION).map((slot) => slot.name),
     PRODUCT_IDS.map((id) => `${BUILD_PRODUCTS[id].assetPrefix}-Delta-${VERSION}.zip`));
   const manifest = buildUpdateManifest({ version: VERSION, files: sampleFiles(), deltaMeta: sampleDeltaMeta() });
@@ -282,7 +285,7 @@ test('parseUpdateManifest 单个产品 delta 非法只忽略该 delta，基础�
   brokenBase.products['workbuddy-cn'].windows.setup.sha256 = 'xyz';
   assert.equal(parseUpdateManifest(brokenBase), null, '基础槽位非法仍整份拒绝');
   const selected = selectManifestEntry(clean, { profileId: 'workbuddy-cn', delta: true });
-  assert.deepEqual([selected.asset, selected.from], [`WorkDaddy-CN-Delta-${VERSION}.zip`, '5.2.0.15']);
+  assert.deepEqual([selected.asset, selected.from], [`WorkBabby-CN-Delta-${VERSION}.zip`, '5.2.0.15']);
 });
 
 test('expectedReleaseAssetCounts：资产 26/30 与清单条目 20/24/28', () => {
@@ -294,7 +297,7 @@ test('expectedReleaseAssetCounts：资产 26/30 与清单条目 20/24/28', () =>
 });
 
 test('generateManifestFromDir 与 CLI 支持 deltaMeta/--delta-meta 及计数参数', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-delta-manifest-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-delta-manifest-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const winDir = path.join(dir, 'windows');
   fs.mkdirSync(winDir, { recursive: true });
@@ -307,11 +310,35 @@ test('generateManifestFromDir 与 CLI 支持 deltaMeta/--delta-meta 及计数参
   assert.equal(result.path, outFile);
   assert.equal(main(['--version', VERSION, '--dir', winDir, '--out', outFile, '--delta-meta', metaPath]), 0);
   const written = JSON.parse(fs.readFileSync(outFile, 'utf8'));
-  assert.equal(written.products['codebuddy-intl'].windows.delta.asset, `CodeDaddy-AI-Delta-${VERSION}.zip`);
+  assert.equal(written.products['codebuddy-intl'].windows.delta.asset, `CodeBabby-AI-Delta-${VERSION}.zip`);
   const run = (args) => spawnSync(process.execPath, ['scripts/update-manifest.js', ...args], { cwd: path.join(__dirname, '..', '..'), encoding: 'utf8' });
   assert.equal(run(['--version', '5.2.0.25', '--expected-count']).stdout.trim(), '24');
   assert.equal(run(['--version', '5.2.0.25', '--expected-count', '--with-delta']).stdout.trim(), '28');
   assert.equal(run(['--version', '5.2.0.22', '--expected-count']).stdout.trim(), '20');
   assert.equal(run(['--version', '5.2.0.25', '--expected-assets', '--with-delta']).stdout.trim(), '30');
   assert.equal(run(['--version', '5.2.0.22', '--expected-count', '--with-delta']).status, 2);
+});
+
+test('5.2.0.26 改名过渡：22–25 客户端凭清单选中新前缀完整包且只发布完整包', () => {
+  assert.equal(isVersionWithheld('5.2.0.26'), true, '改名过渡版本对旧客户端只提供完整安装包');
+  const names = expectedAssetNames('5.2.0.26');
+  for (const expected of [
+    'WorkBabby-CN-Setup-5.2.0.26.exe', 'WorkBabby-AI-Setup-5.2.0.26.exe',
+    'CodeBabby-CN-Setup-5.2.0.26.exe', 'CodeBabby-AI-Setup-5.2.0.26.exe',
+  ]) assert.ok(names.includes(expected), '缺少完整包 ' + expected);
+  assert.ok(!names.some((name) => /-(Runtime|Delta)-/.test(name)), '5.2.0.26 不发布轻量/增量包');
+  const manifest = buildUpdateManifest({ version: '5.2.0.26', files: expectedAssetNames('5.2.0.26').map((name) => ({ name, size: 100, sha256: sha(name) })) });
+  const parsed = parseUpdateManifest(manifest);
+  assert.ok(parsed, '清单必须可被 22–25 客户端的 schema 解析');
+  const setupFor = { 'workbuddy-cn': 'WorkBabby-CN-Setup-5.2.0.26.exe', 'workbuddy-ai': 'WorkBabby-AI-Setup-5.2.0.26.exe',
+    'codebuddy-cn': 'CodeBabby-CN-Setup-5.2.0.26.exe', 'codebuddy-intl': 'CodeBabby-AI-Setup-5.2.0.26.exe' };
+  const release = { tag_name: 'v5.2.0.26', assets: names.map((name) => ({ name, browser_download_url: 'https://github.com/M87shaonv/WorkBabby/releases/download/v5.2.0.26/' + name, size: 100 })) };
+  for (const id of PRODUCT_IDS) {
+    const entry = selectManifestEntry(parsed, { profileId: id, platform: 'windows' });
+    assert.equal(entry.asset, setupFor[id], id + ' 必须映射到改名后的完整包');
+    assert.equal(parsed.products[id].windows.runtime, undefined, id + ' 不提供轻量包');
+    assert.equal(parsed.products[id].windows.delta, undefined, id + ' 不提供增量包');
+    const picked = resolveReleaseAsset(release, { profileId: id, platform: 'windows', manifest: parsed });
+    assert.equal(picked && picked.asset && picked.asset.name, setupFor[id], id + ' 清单解析结果');
+  }
 });

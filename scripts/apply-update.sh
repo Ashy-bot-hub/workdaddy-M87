@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# WorkDaddy macOS 自动更新辅助脚本。
+# WorkBabby macOS 自动更新辅助脚本。
 # 这个脚本必须是独立进程：daemon 会在它启动后退出，脚本负责停服、替换、校验和重启。
 set -Eeuo pipefail
 
 SRC_APP="${1:?缺少源 app 路径}"
 APP_PATH="${2:?缺少目标 app 路径}"
 UI_PORT="${3:-47832}"
-LOG="${4:-$HOME/Library/Application Support/WorkDaddy/update/apply.log}"
+LOG="${4:-$HOME/Library/Application Support/WorkBabby/update/apply.log}"
 ATTEMPT_ID="${5:-unknown}"
 PROFILE="${6:-workbuddy-cn}"
-LABEL="com.workbuddy.workdaddy.${PROFILE}"
+LABEL="com.workbuddy.workbabby.${PROFILE}"
 
 mkdir -p "$(dirname "$LOG")"
 exec >>"$LOG" 2>&1
@@ -36,7 +36,7 @@ log "start attempt=$ATTEMPT_ID src=$SRC_APP dst=$APP_PATH port=$UI_PORT pid=$$"
 SRC_DAEMON_VERSION="$(grep -o "const DAEMON_VERSION = '[^']*'" "$SRC_APP/Contents/Resources/scripts/daemon.js" | head -1 || true)"
 log "source daemon version=$SRC_DAEMON_VERSION profile=$PROFILE"
 
-# KeepAlive/launchd 是异步的；先停服务，再只终止当前 WorkDaddy app 的 daemon。
+# KeepAlive/launchd 是异步的；先停服务，再只终止当前 WorkBabby app 的 daemon。
 UID_NUM="$(id -u)"
 launchctl bootout "gui/$UID_NUM/$LABEL" 2>&1 || log "launchctl bootout 返回非零（可能本来未注册）"
 launchctl remove "$LABEL" 2>&1 || log "launchctl remove 返回非零（可能本来未注册）"
@@ -73,8 +73,29 @@ EOF
 $pids
 EOF
 }
-stop_daemons
+# 结束旧的原生壳/浏览器应用窗口：它们连着旧页面，且原生壳会占用单实例锁，
+# 不结束会在应用目录改名后留下双托盘/旧窗口并挡住新版本窗口。
+stop_panel_windows() {
+  local pids pid shell_marker app_marker marker
+  shell_marker="$APP_PATH/Contents/Resources/scripts/workbabby-shell"
+  app_marker="--app=http://127.0.0.1:${UI_PORT}/panel?window=1"
+  pids="$(ps -axo pid=,command= | awk -v self="$$" -v shell="$shell_marker" -v app="$app_marker" '
+    $1 != self && ((index($0, shell) > 0 && index($0, "--profile ") > 0) ||
+      (index($0, app) > 0 && index($0, "wdd-panel-window") > 0)) { print $1 }' | tr '\n' ' ')"
+  [ -n "$pids" ] || { log "未发现旧面板窗口进程"; return 0; }
+  log "发现旧面板窗口 pid(s): $pids"
+  for pid in $pids; do kill -TERM "$pid" 2>/dev/null || log "TERM 面板窗口失败 pid=$pid（可能已退出）"; done
+  for _ in $(seq 1 10); do
+    local alive=""
+    for pid in $pids; do kill -0 "$pid" 2>/dev/null && alive="$alive $pid"; done
+    [ -z "$alive" ] && return 0
+    sleep 0.3
+  done
+  for pid in $pids; do kill -KILL "$pid" 2>/dev/null || true; done
+}
 
+stop_daemons
+stop_panel_windows
 PORT_READY=0
 for i in $(seq 1 30); do
   if ! lsof -nP -ti tcp:"$UI_PORT" -sTCP:LISTEN >/dev/null 2>&1; then PORT_READY=1; break; fi
@@ -84,6 +105,28 @@ if [ "$PORT_READY" != "1" ]; then
   log "端口 $UI_PORT 在 30 秒后仍被占用，拒绝覆盖应用"
   fail "旧 daemon 未退出" 20
 fi
+
+# 通过 LaunchServices 启动并带上当前数据目录/端口环境：open 不继承调用方环境，
+# 自定义端口/数据目录更新后不回传会落回默认值，脚本按旧端口等待最终误判失败。
+LAUNCH_APP_LOG="${LOG}.launch"
+launch_app() {
+  local app="$1" env_port="${WBSWITCH_PORT:-$UI_PORT}"
+  if command -v open >/dev/null 2>&1; then
+    local open_args=(-n --env "WBSWITCH_PROFILE=$PROFILE" --env "WBSWITCH_PORT=$env_port")
+    if [ -n "${WBSWITCH_DATA_DIR:-}" ]; then open_args+=(--env "WBSWITCH_DATA_DIR=$WBSWITCH_DATA_DIR"); fi
+    if open "${open_args[@]}" "$app" >/dev/null 2>&1; then return 0; fi
+  fi
+  # 旧版 macOS 的 open 不支持 --env 或 LaunchServices 失败时直接执行壳脚本保留环境。
+  if [ -x "$app/Contents/MacOS/launcher" ]; then
+    if [ -n "${WBSWITCH_DATA_DIR:-}" ]; then
+      nohup env WBSWITCH_PROFILE="$PROFILE" WBSWITCH_PORT="$env_port" WBSWITCH_DATA_DIR="$WBSWITCH_DATA_DIR" "$app/Contents/MacOS/launcher" >> "$LAUNCH_APP_LOG" 2>&1 &
+    else
+      nohup env WBSWITCH_PROFILE="$PROFILE" WBSWITCH_PORT="$env_port" "$app/Contents/MacOS/launcher" >> "$LAUNCH_APP_LOG" 2>&1 &
+    fi
+    return 0
+  fi
+  return 1
+}
 
 OLD_PATH="${APP_PATH}.old"
 rm -rf "$OLD_PATH"
@@ -100,7 +143,7 @@ rollback() {
     mv "$OLD_PATH" "$APP_PATH" || log "回滚失败: $OLD_PATH -> $APP_PATH"
   fi
   if [ -x "$APP_PATH/Contents/MacOS/launcher" ]; then
-    open -n "$APP_PATH" || log "回滚后启动旧应用失败"
+    launch_app "$APP_PATH" || log "回滚后启动旧应用失败"
   fi
   exit "$code"
 }
@@ -117,7 +160,7 @@ xattr -cr "$APP_PATH" 2>&1 || log "清除隔离属性失败（继续，可能已
 # 同名副本的旧注册（用户可能曾直接从 dmg 双击启动过）。
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 if [ -x "$LSREGISTER" ]; then
-  for stale in /Volumes/*/WorkDaddy*.app; do
+  for stale in /Volumes/*/WorkBabby*.app; do
     [ -d "$stale" ] || continue
     "$LSREGISTER" -u "$stale" >/dev/null 2>&1 || log "注销挂载卷残留注册失败: $stale"
   done
@@ -135,12 +178,12 @@ log "target daemon version=$TARGET_DAEMON_VERSION"
 [ -x "$APP_PATH/Contents/MacOS/launcher" ] || rollback 26
 
 # open 只负责派发应用，随后必须验证新的 daemon 真的回来了；不能把 open 返回 0 当作更新成功。
-open -n "$APP_PATH" || rollback 27
+launch_app "$APP_PATH" || rollback 27
 log "已派发新版应用，等待 daemon 端口恢复"
 READY=0
 TARGET_VERSION_VALUE="$(printf '%s' "$TARGET_DAEMON_VERSION" | sed -n "s/.*'\([^']*\)'.*/\1/p" || true)"
 for i in $(seq 1 45); do
-  STATUS_JSON="$(curl -fsS --max-time 1 "http://127.0.0.1:${UI_PORT}/api/status" 2>/dev/null || true)"
+  STATUS_JSON="$(curl -fsS --noproxy '*' --max-time 1 "http://127.0.0.1:${UI_PORT}/api/status" 2>/dev/null || true)"
   if [ -n "$STATUS_JSON" ]; then
     # 端口上必须真的是目标版本，而不是残留旧 daemon 或其它进程；旧版仍在跑时
     # 不能误报成功，否则面板会一直等不到版本变化。
@@ -157,5 +200,10 @@ if [ "$READY" != "1" ]; then
   rollback 28
 fi
 
+# 新版本健康确认后清理旧备份：先注销旧路径注册避免 Spotlight/Finder 再次拉起旧副本。
+if [ -e "$OLD_PATH" ]; then
+  if [ -x "$LSREGISTER" ]; then "$LSREGISTER" -u "$OLD_PATH" >/dev/null 2>&1 || true; fi
+  rm -rf "$OLD_PATH" || log "清理旧版本备份失败: $OLD_PATH"
+fi
 log "done attempt=$ATTEMPT_ID app=$APP_PATH"
 exit 0

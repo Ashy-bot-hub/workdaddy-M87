@@ -24,10 +24,13 @@ const MANIFEST_SCHEMA = 1;
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:\.\d+)?$/;
 const PRODUCT_IDS = ['workbuddy-cn', 'workbuddy-ai', 'codebuddy-cn', 'codebuddy-intl'];
 const LINUX_ARCHES = ['amd64', 'arm64'];
-// 5.2.0.22 换成独立应用启动器（EXE 本身变了），轻量更新包按设计不含启动器 EXE，
-// 只更新脚本会让旧启动器继续用旧入口打开面板。该版本只发布完整安装包，由 Setup
-// 覆盖安装替换启动器；后续版本启动器不再变化，恢复轻量更新槽位。
-const RUNTIME_WITHHELD_VERSIONS = new Set(['5.2.0.22']);
+// 过渡版本只发布完整安装包：轻量更新包按设计不含启动器 EXE、安装器与资源文件，
+// 只替换脚本无法完成品牌改名与安装目录/启动器切换，必须由 Setup 覆盖安装。
+//   5.2.0.22：换成独立应用启动器（EXE 本身变了），后续版本恢复轻量更新槽位。
+//   5.2.0.26：WorkDaddy → WorkBabby、CodeDaddy → CodeBabby 正式改名，启动器/图标/
+//             bundle 与安装布局全部更换，旧客户端必须走完整 Setup（或 dmg/deb）升级，
+//             不提供 Runtime/Delta 槽位；后续版本启动器稳定后恢复轻量更新槽位。
+const RUNTIME_WITHHELD_VERSIONS = new Set(['5.2.0.22', '5.2.0.26']);
 
 function isVersionWithheld(version) {
   return RUNTIME_WITHHELD_VERSIONS.has(String(version == null ? '' : version).trim());

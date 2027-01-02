@@ -17,15 +17,16 @@
 // 配额事实（Gitee 社区版，2026-12 官方帮助中心）：
 //   - 单附件上限 100MB
 //   - 单仓库附件总量 1GB，发行版附件计入这部分
-//   - 一个版本的三平台 24 个资产合计约 0.9GB，余量太小，不适合全量镜像
-// 因此默认镜像 Windows 12 个（含可选 4 个 Delta 增量包）加 macOS 4 个 dmg 再加说明文件（约 610MB），
-// Linux 的 8 个 deb 默认只在 GitHub 发布；并默认只保留最新一个发行版，
-// 旧版本整条删除，配额与下载入口都不留垃圾。
+//   - 三平台 24 个资产合计约 1.6GB：macOS 4 个 dmg 每个约 160MB 既超单附件上限、
+//     加进总量也直接破 1GB；Linux 8 个 deb 约 0.9GB 同样放不下
+// 因此 Gitee 发行版只镜像 Windows（12 个，含可选 4 个 Delta 增量包，默认约 300MB）
+// 与说明文件；macOS 的 dmg 与 Linux 的 deb 只在 GitHub Releases 发布。
+// 并默认只保留最新一个发行版，旧版本整条删除，配额与下载入口都不留垃圾。
 //
 // 用法（本地发布请用 scripts/gitee-publish-local.js，它会准备资产与令牌）：
 //   GITEE_TOKEN=xxx node scripts/gitee-release-sync.js \
-//     --repo M87monster/workdaddy-M87 --tag v5.2.0.10 --version 5.2.0.10 \
-//     --asset-dir release --platforms windows,macos --keep 1
+//     --repo M87monster/WorkBabby --tag v5.2.0.10 --version 5.2.0.10 \
+//     --asset-dir release --platforms windows --keep 1
 //
 // 退出码：0 成功；2 参数、校验或接口失败；3 超出 Gitee 附件配额。
 
@@ -39,10 +40,11 @@ const crypto = require('node:crypto');
 const { MANIFEST_ASSET } = require('./update-manifest.js');
 
 const DEFAULT_API = 'https://gitee.com/api/v5';
-const DEFAULT_REPO = 'M87monster/workdaddy-M87';
-// Windows 12 个加 macOS 4 个 dmg 合计约 610MB，落在 900MB 默认预算与 1GB 配额内；
-// 再叠加 Linux 的 8 个 deb 约 0.9GB，余量太小，所以默认不含 Linux。
-const DEFAULT_PLATFORMS = 'windows,macos';
+const DEFAULT_REPO = 'M87monster/WorkBabby';
+// Gitee 附件只镜像 Windows：Windows 12 个约 300MB 稳在 900MB 预算与 1GB 总量内；
+// macOS dmg 单文件约 160MB 超单附件 100MB 上限，连同 Linux deb 都会把总量顶破 1GB。
+// 需要临时多镜像平台时显式传 --platforms windows,macos 或 windows,linux,macos。
+const DEFAULT_PLATFORMS = 'windows';
 // Gitee 社区版单仓库附件总量 1GB；留出 100MB 余量给说明文件与统计误差。
 const DEFAULT_MAX_BYTES = 900 * 1024 * 1024;
 const HARD_ATTACH_LIMIT_BYTES = 1024 * 1024 * 1024;
@@ -57,7 +59,7 @@ const UPLOAD_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 3;
 const PAGE_SIZE = 100;
 const CHECKSUM_ASSET = 'SHA256SUMS.txt';
-const MIRROR_NOTICE = 'Gitee 镜像提供 Windows 与 macOS 安装包（含可选的 Windows 增量包）、SHA256SUMS.txt 与 update-manifest.json。Linux 安装包请在 GitHub Releases 下载。';
+const MIRROR_NOTICE = 'Gitee 镜像仅提供 Windows 安装包（含可选的 Windows 增量包）、SHA256SUMS.txt 与 update-manifest.json。macOS 与 Linux 安装包请在 GitHub Releases 下载。';
 
 const SUPPORTED_PLATFORMS = ['windows', 'linux', 'macos'];
 
@@ -351,8 +353,10 @@ async function createRelease(options) {
   });
 }
 
-// PATCH 是整体更新：tag_name、name、target_commitish 缺一个就 400，
-// 所以每次都把三项一起带上，避免出现只有说明被改掉、标签丢了的半更新。
+// PATCH 是整体更新：tag_name、name、body 缺一个就 400，所以每次都一起带上。
+// Gitee 的 PATCH 定义不含 target_commitish（目标提交只在创建时指定），
+// 对镜像带过来的发行版再传它容易 400，因此这里不发；确需纠正目标提交时
+// 由 runSync 走「只删发行版、保留 git 标签、按同一标签重建」的兜底。
 async function updateRelease(options) {
   return giteeRequest({
     api: options.api,
@@ -364,7 +368,6 @@ async function updateRelease(options) {
       tag_name: options.tag,
       name: options.name,
       body: options.body,
-      target_commitish: options.target,
       prerelease: options.prerelease ? 'true' : 'false',
     },
     context: '更新 Gitee 发行版',
@@ -416,7 +419,7 @@ function postMultipartFile(options) {
   if (stat.size > SINGLE_ASSET_LIMIT_BYTES) {
     throw new Error('单个附件超过 Gitee 100MB 上限: ' + options.name);
   }
-  const boundary = '----WorkDaddyRelease' + crypto.randomBytes(12).toString('hex');
+  const boundary = '----WorkBabbyRelease' + crypto.randomBytes(12).toString('hex');
   const safeName = String(options.name || 'file').replace(/[\r\n"]/g, '_');
   const preamble = Buffer.from(
     '--' + boundary + '\r\n' +
@@ -444,7 +447,7 @@ function postMultipartFile(options) {
       headers: {
         'Content-Type': 'multipart/form-data; boundary=' + boundary,
         'Content-Length': String(total),
-        'User-Agent': 'workdaddy-release-sync',
+        'User-Agent': 'workbabby-release-sync',
       },
     }, (res) => {
       const chunks = [];
@@ -582,7 +585,7 @@ async function runSync(options) {
   let releaseId = existing && existing.id != null ? existing.id : null;
   let created = false;
   const body = appendMirrorNotice(options.body, platformList);
-  const name = options.name || 'WorkDaddy ' + version;
+  const name = options.name || 'WorkBabby ' + version;
 
   if (options.dryRun) {
     log('[gitee] 预演 tag=' + tag + ' 发行版=' + (releaseId == null ? '不存在，将创建' : '已存在 id=' + releaseId));
@@ -591,9 +594,10 @@ async function runSync(options) {
     return { tag, version, repo: repo.fullName, created: false, uploaded: [], replaced: [], skipped: files.map((f) => f.name), pruned: [], bytes, dryRun: true };
   }
 
+  const createArgs = { ...base, tag, name, body, target: options.target, prerelease: !!options.prerelease };
   if (releaseId == null) {
     const createdRelease = await withRetry(
-      () => createRelease({ ...base, tag, name, body, target: options.target, prerelease: !!options.prerelease }),
+      () => createRelease(createArgs),
       '创建发行版',
       log
     );
@@ -602,12 +606,26 @@ async function runSync(options) {
     created = true;
     log('[gitee] 已创建发行版 ' + tag + ' id=' + releaseId);
   } else {
-    await withRetry(
-      () => updateRelease({ ...base, tag, name, body, target: options.target, prerelease: !!options.prerelease, releaseId }),
-      '更新发行版',
-      log
-    );
-    log('[gitee] 已更新发行版 ' + tag + ' id=' + releaseId);
+    try {
+      await withRetry(
+        () => updateRelease({ ...createArgs, releaseId }),
+        '更新发行版',
+        log
+      );
+      log('[gitee] 已更新发行版 ' + tag + ' id=' + releaseId);
+    } catch (error) {
+      // Gitee 镜像/强制同步带过来的同名标签可能残留一条 target_commitish 与发布提交
+      // 不一致的发行版，PATCH 会直接 400。只删这条发行版再按同一标签重建，
+      // 绝不删 git 标签——否则会连坐删掉标签及其附件历史。
+      if (options.recreateOnUpdateFailure === false) throw error;
+      log('[gitee] 更新发行版失败，改为只重建发行版并保留 git 标签 ' + tag + '：' + describeError(error));
+      await deleteRelease({ ...base, releaseId, tag });
+      const recreated = await withRetry(() => createRelease(createArgs), '重建发行版', log);
+      if (!recreated || recreated.id == null) throw new Error('Gitee 重建发行版未返回 id');
+      releaseId = recreated.id;
+      created = true;
+      log('[gitee] 已按标签重建发行版 ' + tag + ' id=' + releaseId);
+    }
   }
 
   const pruned = [];
@@ -651,22 +669,27 @@ async function runSync(options) {
   const uploaded = [];
   const replaced = [];
   const skipped = [];
+  // 校验文件与发布清单很小，内容变化往往不改变体积；体积相同也必须覆盖上传，
+  // 否则同版本重建后 Gitee 留着旧哈希会让整个镜像源的更新包校验失败。
+  const alwaysReplace = new Set([CHECKSUM_ASSET, MANIFEST_ASSET]);
   for (const file of files) {
     const remote = remoteByName.get(file.name);
-    // 同名附件默认跳过，保证重复跑不会白传 604MB。但两种情况必须删了重传：
-    // 显式 --replace-existing（force_release 重建），或者 Gitee 报的体积与本地
-    // 不一致——那说明站点上留着旧包和旧 SHA256SUMS，下载后校验必然对不上。
+    // 安装包默认跳过，保证重复跑不会白传 604MB。但三种情况必须删了重传：
+    // 显式 --replace-existing（force_release 重建）、Gitee 报的体积与本地不一致、
+    // 或小体积的校验/清单文件。
     const remoteSize = remote && Number.isFinite(Number(remote.size)) ? Number(remote.size) : 0;
     const localSize = Number(file.size) || 0;
     const stale = remoteSize > 0 && localSize > 0 && remoteSize !== localSize;
-    if (remote && !replaceAll && !stale) {
+    const metadata = alwaysReplace.has(file.name);
+    if (remote && !replaceAll && !stale && !metadata) {
       skipped.push(file.name);
       continue;
     }
+    const replaceReason = stale ? '体积不一致' : (metadata && !replaceAll ? '校验或清单文件始终覆盖' : '强制覆盖');
     if (remote && remote.id != null) {
       await deleteAttachment({ ...base, releaseId, attachId: remote.id, name: file.name });
       replaced.push(file.name);
-      log('[gitee] 已删除旧附件 ' + file.name + '（' + (stale ? '体积不一致' : '强制覆盖') + '）');
+      log('[gitee] 已删除旧附件 ' + file.name + '（' + replaceReason + '）');
     }
     await withRetry(
       () => uploadAttachment({ ...base, releaseId, filePath: file.path, name: file.name }),
@@ -731,7 +754,7 @@ async function checkSyncNeeded(options) {
   if (!options.expectedFile) throw new Error('缺少 --expected-file');
   const json = JSON.parse(fs.readFileSync(options.expectedFile, 'utf8'));
   const expected = expectedAssetsFromJson(json, version, options.platforms);
-  if (!expected.length) throw new Error('GitHub Release 没有匹配的 windows/macos 资产，拒绝判定 Gitee 已同步');
+  if (!expected.length) throw new Error('GitHub Release 没有匹配所选平台（' + parsePlatforms(options.platforms).join(',') + '）的资产，拒绝判定 Gitee 已同步');
   if (options.replaceExisting) {
     return { needed: true, reason: 'force', expected: expected.length, missing: expected.map((item) => item.name) };
   }
@@ -837,7 +860,7 @@ async function main(argv = process.argv.slice(2)) {
   enableSystemCertificates();
   const options = parseArgs(argv);
   if (options.help) {
-    console.log('用法: node scripts/gitee-release-sync.js --tag v1.0.0 --version 1.0.0 --asset-dir <目录> [--platforms windows,macos] [--keep 1] [--dry-run]');
+    console.log('用法: node scripts/gitee-release-sync.js --tag v1.0.0 --version 1.0.0 --asset-dir <目录> [--platforms windows] [--keep 1] [--dry-run]');
     console.log('判定: node scripts/gitee-release-sync.js --check --expected-file <GitHub Release assets.json> --tag v1.0.0 --version 1.0.0');
     return 0;
   }

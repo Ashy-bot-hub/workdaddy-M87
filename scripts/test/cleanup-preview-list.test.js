@@ -131,7 +131,7 @@ function purgeHarness(options = {}) {
   const cancelBtn = makeElement();
   const sandbox = {
     sessionsPane: { querySelector: (sel) => ({ '#wbs-sess-modal-title': titleEl, '#wbs-sess-modal-body': body, '#wbs-sess-modal-ok': okBtn, '#wbs-sess-modal-cancel': cancelBtn })[sel] || null },
-    sessionsState: { uid: 'U1', currentUid: 'U1' }, WBS_LANGUAGE: 'zh', WBS_BRAND: 'WorkDaddy',
+    sessionsState: { uid: 'U1', currentUid: 'U1' }, WBS_LANGUAGE: 'zh', WBS_BRAND: 'WorkBabby',
     wbsTranslateString: (value) => value, esc: (value) => String(value == null ? '' : value),
     showSessModal: (open) => calls.modal.push(open),
     previewEnsureAccounts: accounts, previewAccountLabel: accountLabel, wbsFormatListTime: listTime,

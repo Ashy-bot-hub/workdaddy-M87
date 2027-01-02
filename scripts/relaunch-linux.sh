@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# WorkDaddy Linux 一键启动独立应用（不再向宿主注入面板）
+# WorkBabby Linux 一键启动独立应用（不再向宿主注入面板）
 #
 # 流程：
 #   1) 确保守护进程在运行（脱离会话后台启动）
@@ -35,18 +35,15 @@ esac
 XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 
 case "$PROFILE" in
-  workbuddy-ai)   DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkDaddy/profiles/workbuddy-ai"; DEFAULT_UI_PORT=47833 ;;
-  codebuddy-cn)   DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkDaddy/profiles/codebuddy-cn"; DEFAULT_UI_PORT=47834 ;;
-  codebuddy-intl) DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkDaddy/profiles/codebuddy-intl"; DEFAULT_UI_PORT=47835 ;;
-  *)              PROFILE="workbuddy-cn"; DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkDaddy"; DEFAULT_UI_PORT=47832 ;;
+  workbuddy-ai)   DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkBabby/profiles/workbuddy-ai"; DEFAULT_UI_PORT=47833 ;;
+  codebuddy-cn)   DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkBabby/profiles/codebuddy-cn"; DEFAULT_UI_PORT=47834 ;;
+  codebuddy-intl) DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkBabby/profiles/codebuddy-intl"; DEFAULT_UI_PORT=47835 ;;
+  *)              PROFILE="workbuddy-cn"; DEFAULT_DATA_DIR="$XDG_CONFIG_HOME/WorkBabby"; DEFAULT_UI_PORT=47832 ;;
 esac
 export WBSWITCH_PROFILE="$PROFILE"
 
 DATA_DIR="${WBSWITCH_DATA_DIR:-$DEFAULT_DATA_DIR}"
 UI_PORT="${WBSWITCH_PORT:-$DEFAULT_UI_PORT}"
-TARGET_FILE="$DATA_DIR/workbuddy-target.json"
-
-mkdir -p "$DATA_DIR" 2>/dev/null || true
 
 NODE=""
 # 海外版以隔离 HOME 运行，该 HOME 下没有托管 runtime，需回退到登录用户的真实家目录
@@ -79,6 +76,18 @@ if [ -z "$NODE" ]; then
   done
 fi
 if [ -z "$NODE" ]; then echo "错误: 未找到 node" >&2; exit 1; fi
+
+# 品牌改名过渡：创建新数据目录前先跑迁移脚本，旧目录存在时同卷改名秒级完成；
+# 旧版更新脚本/旧 systemd 单元传入旧品牌默认路径时切到重映射后的新目录。
+if [ -f "$DIR/scripts/data-dir-migration.js" ]; then
+  MIGRATED_DATA_DIR="$(WBSWITCH_DATA_DIR="$DATA_DIR" "$NODE" "$DIR/scripts/data-dir-migration.js" --print-data-dir 2>/dev/null || true)"
+  if [ -n "$MIGRATED_DATA_DIR" ]; then
+    DATA_DIR="$MIGRATED_DATA_DIR"
+    export WBSWITCH_DATA_DIR="$DATA_DIR"
+  fi
+fi
+TARGET_FILE="$DATA_DIR/workbuddy-target.json"
+mkdir -p "$DATA_DIR" 2>/dev/null || true
 
 # 回环请求绕过代理（系统 http_proxy 会让 127.0.0.1 的健康检查被劫持）
 curl_local() { curl -s --noproxy '*' -m 2 "$@"; }

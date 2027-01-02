@@ -10,7 +10,7 @@ const { createCodeBuddyFiles } = require('../codebuddy-files');
 const { createMigration, withMigration } = require('../codebuddy-migration');
 const { createCodeBuddySessionStore } = require('../codebuddy-session-store');
 function fixture(t, options = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codedaddy-migration-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codebabby-migration-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const files = createCodeBuddyFiles({ root, sync: {}, journalPath: path.join(root, 'state', 'migration.json'), ...options });
   const hash = crypto.createHash('md5').update(path.normalize(path.join(root, 'workspace'))).digest('hex'), oldBase = path.join(root, 'old', 'CodeBuddyIDE', 'old'), workspace = path.join(oldBase, 'history', hash);
@@ -104,7 +104,7 @@ test('共享池同名历史和检查点分别保留，迁回后原始归档不�
   const options = {preserveConflicts:true, onArchive:dir => { archive=path.join(root,dir); }};
   const changes = [change('one'),change('two')];
   await files.commit(changes, async()=>({moved:2}), options);
-  assert.equal(path.dirname(archive),path.join(root,'.codedaddy-pool-conflicts'));
+  assert.equal(path.dirname(archive),path.join(root,'.codebabby-pool-conflicts'));
   const {entries} = JSON.parse(read(path.join(archive,'manifest.json')));
   const saved = file => {
     const relative = path.relative(root,path.dirname(file)).split(path.sep).join('/');
@@ -246,7 +246,7 @@ test('旧日志目录回滚覆盖已恢复、原地未动、目标冲突和两�
     const before = dirFor('old','one'), after = dirFor('new','one');
     const relative = dir => path.relative(root,dir).split(path.sep).join('/');
     const move = {source:relative(before), target:relative(after), moved:true};
-    const displaced = '.codedaddy-pool-conflicts/old-version/' + relative(after);
+    const displaced = '.codebabby-pool-conflicts/old-version/' + relative(after);
     if (['restored','missing-archive','missing-source'].includes(scenario)) move.displaced = displaced;
     fs.mkdirSync(path.dirname(after), {recursive:true});
     if (['conflict','restored','missing-source'].includes(scenario)) fs.mkdirSync(after);

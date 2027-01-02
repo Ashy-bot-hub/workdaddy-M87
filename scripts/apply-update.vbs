@@ -1,6 +1,6 @@
 Option Explicit
 
-' WorkDaddy Windows auto-update broker script.
+' WorkBabby Windows auto-update broker script.
 '
 ' Why this file exists:
 '   Child processes spawned by Node on Windows are placed in a Job Object; when the
@@ -175,7 +175,7 @@ Sub WriteSpawnFailureReceipt(errNumber, description)
   Set fso = CreateObject("Scripting.FileSystemObject")
   If Err.Number <> 0 Then Exit Sub
   logPath = FindArgument("-LogPath")
-  If logPath = "" Then logPath = fso.BuildPath(fso.GetSpecialFolder(2).Path, "workdaddy-apply-spawn-error.log")
+  If logPath = "" Then logPath = fso.BuildPath(fso.GetSpecialFolder(2).Path, "workbabby-apply-spawn-error.log")
   attemptId = FindArgument("-AttemptId")
   If attemptId = "" Then attemptId = "unknown"
   deadlineAt = FindArgument("-DeadlineAt")

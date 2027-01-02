@@ -105,10 +105,10 @@ function Invoke-WindowsZipBuild {
   # PowerShell 5 会把传给原生程序参数里的双引号剥掉，命令字符串中内嵌的带空格路径
   # （如 Program Files\Python310）会被拆成多个参数，导致 bash 静默失败。
   # 改用进程环境变量传递，由 bash 直接继承，不经过命令行参数拼接。
-  $env:WORKDADDY_BUILD_PROFILE = $Profile
-  $env:WORKDADDY_BUILD_VERSION = $ReleaseVersion
-  if ($CachedPython) { $env:WORKDADDY_PYTHON = $CachedPython }
-  if ($GoExecutable) { $env:WORKDADDY_GO = $GoExecutable }
+  $env:WORKBABBY_BUILD_PROFILE = $Profile
+  $env:WORKBABBY_BUILD_VERSION = $ReleaseVersion
+  if ($CachedPython) { $env:WORKBABBY_PYTHON = $CachedPython }
+  if ($GoExecutable) { $env:WORKBABBY_GO = $GoExecutable }
 
   $bashRepo = ConvertTo-GitBashPath $repoRoot
   $command = "cd '$bashRepo' && bash scripts/build-win-zip.sh"
@@ -166,7 +166,7 @@ try {
   if (-not $nodeCommand) { $nodeCommand = Get-Command node -ErrorAction SilentlyContinue }
   if (-not $nodeCommand) { throw '找不到 Node.js，无法执行发布版本一致性检查。' }
   $versionCheckArgs = @((Join-Path $scriptsRoot 'check-release-config.js'), '--version', $Version)
-  if ($env:WORKDADDY_RELEASE_TAG) { $versionCheckArgs += @('--tag', $env:WORKDADDY_RELEASE_TAG) }
+  if ($env:WORKBABBY_RELEASE_TAG) { $versionCheckArgs += @('--tag', $env:WORKBABBY_RELEASE_TAG) }
   & $nodeCommand.Source @versionCheckArgs
   if ($LASTEXITCODE -ne 0) { throw '发布版本一致性检查失败，已停止构建。' }
 
@@ -217,7 +217,7 @@ try {
     $goCommand = Get-Command go.exe -ErrorAction SilentlyContinue
     if ($goCommand) { $GoPath = $goCommand.Source }
     if (-not $GoPath) {
-      $cachedGo = Join-Path $env:USERPROFILE '.workdaddy-toolchains\go1.27.0\bin\go.exe'
+      $cachedGo = Join-Path $env:USERPROFILE '.workbabby-toolchains\go1.27.0\bin\go.exe'
       if (Test-Path -LiteralPath $cachedGo -PathType Leaf) { $GoPath = $cachedGo }
     }
   }

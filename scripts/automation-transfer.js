@@ -5,6 +5,17 @@ const { readAutomations, writeAutomations, validateTask } = require('./automatio
 const { previewPackage } = require('./automation-packages');
 const { encodeZip, decodeZip, MAX_BYTES, MAX_ENTRY_BYTES } = require('./automation-zip');
 const MAX_TASKS = 200;
+const IMPORT_MARKER = 'x-workbabby-import';
+// 5.2.0.25 及更早导入的任务只带旧键，替换已有导入包时仍须识别。
+const LEGACY_IMPORT_MARKER = 'x-workdaddy-import';
+
+function importMarker(task) {
+  if (!task || typeof task !== 'object') return null;
+  const current = task[IMPORT_MARKER];
+  if (current && typeof current === 'object') return current;
+  const legacy = task[LEGACY_IMPORT_MARKER];
+  return legacy && typeof legacy === 'object' ? legacy : null;
+}
 
 function taskDefinition(task) {
   if (!task || typeof task !== 'object') return null;
@@ -69,8 +80,8 @@ function exportTasks(tasks, ids) {
     if (content.length > MAX_ENTRY_BYTES) throw new Error('单个任务不能超过 1 MiB');
     return { name: String(i + 1).padStart(3, '0') + '-' + String(task.id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80) + '.json', content };
   });
-  if (entries.length === 1) return { count: 1, filename: 'WorkDaddy-task-' + entries[0].name, encoding: 'utf8', content: entries[0].content.toString('utf8'), mimeType: 'application/json' };
-  return { count: entries.length, filename: 'WorkDaddy-tasks-' + new Date().toISOString().slice(0, 10) + '.zip', encoding: 'base64', content: encodeZip(entries).toString('base64'), mimeType: 'application/zip' };
+  if (entries.length === 1) return { count: 1, filename: 'WorkBabby-task-' + entries[0].name, encoding: 'utf8', content: entries[0].content.toString('utf8'), mimeType: 'application/json' };
+  return { count: entries.length, filename: 'WorkBabby-tasks-' + new Date().toISOString().slice(0, 10) + '.zip', encoding: 'base64', content: encodeZip(entries).toString('base64'), mimeType: 'application/zip' };
 }
 function readFiles(payload) {
   if (!payload || typeof payload.content !== 'string' || !payload.content.length) throw new Error('请选择 JSON 或 ZIP 任务文件');
@@ -102,7 +113,8 @@ function previewImport(payload, existingTasks, runtime, profileId) {
       if (preview.kind === 'package') {
         // File content identity is local deduplication, never publisher verification.
         task.id = 'import_' + sha256.slice(0, 32);
-        task['x-workdaddy-import'] = { kind: 'local-file', packageId: preview.package.id, packageVersion: preview.package.version, sha256 };
+        delete task[LEGACY_IMPORT_MARKER];
+        task[IMPORT_MARKER] = { kind: 'local-file', packageId: preview.package.id, packageVersion: preview.package.version, sha256 };
       } else if (!definition.id) task.id = 'import_' + sha256.slice(0, 32);
       const existing = seen.has(task.id); seen.add(task.id);
       return { key, name, compatible: true, existing, issues: [], task };
@@ -124,12 +136,16 @@ function importTasks(dataDir, payload, runtime) {
     return entry;
   });
   const added = [];
+  const importedAt = Date.now();
   let replaced = 0;
   selected.forEach((entry) => {
-    const packageId = entry.task && entry.task['x-workdaddy-import'] && entry.task['x-workdaddy-import'].packageId;
+    delete entry.task[LEGACY_IMPORT_MARKER];
+    const entryMarker = importMarker(entry.task);
+    const packageId = entryMarker && entryMarker.packageId;
     const existingIndex = replaceExisting && packageId
-      ? tasks.findIndex(task => task && task['x-workdaddy-import'] && task['x-workdaddy-import'].packageId === packageId)
+      ? tasks.findIndex(task => { const marker = importMarker(task); return !!(marker && marker.packageId === packageId); })
       : -1;
+    entry.task.updatedAt = importedAt;
     if (existingIndex >= 0) {
       // Keep the local runtime ID so existing run records and UI references remain valid.
       entry.task.id = tasks[existingIndex].id;
@@ -161,4 +177,4 @@ function readTransferBody(req) {
     });
   });
 }
-module.exports = { exportTasks, previewImport, importTasks, exportDefinitions, importDefinitions, readTransferBody };
+module.exports = { exportTasks, previewImport, importTasks, exportDefinitions, importDefinitions, readTransferBody, IMPORT_MARKER, LEGACY_IMPORT_MARKER };

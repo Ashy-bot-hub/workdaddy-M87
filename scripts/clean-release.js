@@ -26,7 +26,7 @@ const LOCK_ERRORS = new Set(['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY']);
 function assertSafeRoot(target) {
   const resolved = path.resolve(target);
   // 白名单：只允许 release/ 下的构建产物，或测试用的系统临时目录。
-  // 旧实现只做黑名单精确比对，`--root E:\WorkDaddy\scripts` 这类路径会被放行，
+  // 旧实现只做黑名单精确比对，`--root E:\WorkBabby\scripts` 这类路径会被放行，
   // 一次误用就能删掉整棵源码树。
   const releaseRoot = path.resolve(ROOT, 'release');
   const tempRoot = path.resolve(os.tmpdir());

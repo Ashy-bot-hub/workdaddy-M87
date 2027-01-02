@@ -1,4 +1,4 @@
-module workdaddy-launcher
+module workbabby-launcher
 
 go 1.24
 

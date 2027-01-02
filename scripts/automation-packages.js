@@ -4,7 +4,10 @@
 const crypto = require('node:crypto');
 const { validateTask, CAPABILITIES } = require('./automation');
 const { stableVersion, versionAtLeast, validateRequirements, assessRequirements } = require('./automation-compatibility');
-const PACKAGE_KIND = 'workdaddy.automation-package';
+const PACKAGE_KIND = 'workbabby.automation-package';
+// 5.2.0.25 及更早分发的旧包继续可预览；新导出/生成一律写 PACKAGE_KIND。
+const LEGACY_PACKAGE_KIND = 'workdaddy.automation-package';
+const ACCEPTED_PACKAGE_KINDS = new Set([PACKAGE_KIND, LEGACY_PACKAGE_KIND]);
 const PACKAGE_FORMAT_VERSION = 1;
 const MAX_BYTES = 1024 * 1024;
 const KNOWN_FIELDS = new Set(['kind','formatVersion','id','version','name','description','author','license','tags','requires','inputs','task']);
@@ -91,7 +94,7 @@ function previewPackage(input, options = {}) {
   const packaged = document.kind != null;
   const metadata = packaged ? {id:document.id,version:document.version} : null;
   const incompatible = code => ({kind:packaged?'package':'legacy-task',compatible:false,issues:[{code}],sha256,package:metadata,task:null,executed:false});
-  if(packaged && document.kind!==PACKAGE_KIND)return incompatible('unsupported_package_kind');
+  if(packaged && !ACCEPTED_PACKAGE_KINDS.has(document.kind))return incompatible('unsupported_package_kind');
   if(packaged && document.formatVersion!==PACKAGE_FORMAT_VERSION)return incompatible('unsupported_package_format');
   let task, requires={}, inputs={};
   if(packaged){
@@ -117,4 +120,4 @@ function previewPackage(input, options = {}) {
   catch(error){issues.push({code:'invalid_task',message:error.message});}
   return {kind:packaged?'package':'legacy-task',compatible:issues.length===0,issues,sha256,package:metadata,inputs,analysis,task:candidate,executed:false};
 }
-module.exports={PACKAGE_KIND,PACKAGE_FORMAT_VERSION,previewPackage,analyzeTask,bindInputs,versionAtLeast};
+module.exports={PACKAGE_KIND,LEGACY_PACKAGE_KIND,PACKAGE_FORMAT_VERSION,previewPackage,analyzeTask,bindInputs,versionAtLeast};

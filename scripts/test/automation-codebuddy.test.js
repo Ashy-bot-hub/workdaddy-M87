@@ -1,5 +1,5 @@
 'use strict';
-// CodeDaddy（Agents 页面）自动化适配：新建入口、输入区、发送按钮与回执探测。
+// CodeBabby（Agents 页面）自动化适配：新建入口、输入区、发送按钮与回执探测。
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -70,7 +70,7 @@ function receiptDocument(options = {}) {
 function probe(documentValue, expected = null) {
   return new Function('document', 'return (' + probeCodeBuddySessionReceipt.toString() + ')(' + JSON.stringify(expected) + ')')(documentValue);
 }
-test('CodeDaddy 回执：生成中 busy、完成后带助手标识，无助手或无容器不判完成', () => {
+test('CodeBabby 回执：生成中 busy、完成后带助手标识，无助手或无容器不判完成', () => {
   const streaming = probe(receiptDocument({
     conversationId: 'conv-a', userIds: ['user-1'], streaming: true, assistants: [{ id: 'asst-1', requestId: 'req-1', text: '正在生成' }],
   }), { userMessageId: 'user-1', requestId: '' });
@@ -85,7 +85,7 @@ test('CodeDaddy 回执：生成中 busy、完成后带助手标识，无助手�
   assert.deepEqual({ assistantId: empty.assistantId, complete: empty.complete, missingContainer: probe(queryMap({})) },
     { assistantId: '', complete: false, missingContainer: null });
 });
-test('CodeDaddy 回执只读当前可见 pane 的消息，隐藏会话不混入', () => {
+test('CodeBabby 回执只读当前可见 pane 的消息，隐藏会话不混入', () => {
   const doc = receiptDocument({ conversationId: 'conv-a', userIds: ['user-a'], assistants: [{ id: 'asst-a', requestId: 'req-a', text: 'ok' }] });
   const root = doc.querySelector('#codebuddy-agents-container');
   const hiddenUser = node({ 'data-discussion-message-type': 'user', 'data-discussion-message-id': 'user-hidden' });
@@ -94,7 +94,7 @@ test('CodeDaddy 回执只读当前可见 pane 的消息，隐藏会话不混入'
   const snapshot = probe(doc, { userMessageId: 'user-a', requestId: '' });
   assert.deepEqual({ userMessageId: snapshot.userMessageId, conversationId: snapshot.conversationId }, { userMessageId: 'user-a', conversationId: 'conv-a' });
 });
-test('CodeDaddy 发送按钮：在输入区内按 aria-label 解析，忽略面板按钮', () => {
+test('CodeBabby 发送按钮：在输入区内按 aria-label 解析，忽略面板按钮', () => {
   const send = node({ role: 'button', 'aria-label': '发送 · Enter' });
   assert.equal(compat.findCodeBuddySendButton(queryMap({ '[data-cb-composer-main]': [node({}, { extra: { querySelectorAll: () => [send] } })] })), send);
   const panelSend = node({ role: 'button', 'aria-label': '发送 · Enter' });

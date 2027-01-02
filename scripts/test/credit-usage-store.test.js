@@ -10,7 +10,7 @@ const { createCreditUsageStore } = require('../credit-usage-store.js');
 const { classifyCheckinResult } = require('../checkin-result.js');
 const { checkinDisplayValue } = require('../lib.js');
 function tempRoot(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-usage-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-usage-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -251,4 +251,56 @@ test('一年期明细留存：markThrough 只标记昨日完整，今天明细�
   assert.deepEqual([todayRow.used, todayRow.complete], [3.5, false], '今天部分明细可读但 complete=false');
   const rows = await store.listRequestRows(['account-a'], dayStart(2026, 1, 1), dayStart(2026, 12, 30));
   assert.deepEqual(rows.map((r) => r.requestId), ['rold', 'ry', 'rt'], '请求明细按时间升序完整返回供会话归属');
+});
+test('今日用量汇总附带按模型拆分，未标注模型的记录不进模型列表但仍计入合计', async t => {
+  const { store } = tempStore(t);
+  await store.saveHistoryUsage({ uid: 'account-a', from: '2026-12-13', to: '2026-12-13', syncedAt: 1000, records: [
+    { requestId: 'r1', requestTime: Date.UTC(2026, 11, 13, 2), usageDate: '2026-12-13', credit: 10.25, model: 'claude-sonnet-4-5' },
+    { requestId: 'r2', requestTime: Date.UTC(2026, 11, 13, 3), usageDate: '2026-12-13', credit: 2.25, model: 'claude-sonnet-4-5' },
+    { requestId: 'r3', requestTime: Date.UTC(2026, 11, 13, 4), usageDate: '2026-12-13', credit: 7, model: 'deepseek-v4.1-flash' },
+    { requestId: 'r4', requestTime: Date.UTC(2026, 11, 13, 5), usageDate: '2026-12-13', credit: 1.5, model: '' },
+  ] });
+  const daily = await store.listDailyUsage(['account-a', 'account-b'], '2026-12-13');
+  assert.deepEqual(daily['account-a'], {
+    date: '2026-12-13', used: 21, count: 4, synced: true,
+    models: [
+      { model: 'claude-sonnet-4-5', used: 12.5, count: 2 },
+      { model: 'deepseek-v4.1-flash', used: 7, count: 1 },
+    ],
+  });
+  assert.equal(daily['account-b'], undefined);
+});
+test('收益账本：同来源同凭证幂等且金额只增，按日汇总；新包追踪首见建基线', async t => {
+  const { store } = tempStore(t);
+  await store.addDailyReward({ uid: 'a', date: '2026-12-31', source: 'checkin', amount: 100, ref: 'checkin' });
+  await store.addDailyReward({ uid: 'a', date: '2026-12-31', source: 'checkin', amount: 100, ref: 'checkin' });
+  await store.addDailyReward({ uid: 'a', date: '2026-12-31', source: 'travel', amount: 10, ref: 'trip-1' });
+  await store.addDailyReward({ uid: 'a', date: '2026-12-31', source: 'travel', amount: 5, ref: 'trip-1' });
+  assert.deepEqual(await store.listDailyRewards(['a', 'b'], '2026-12-31'), {
+    a: [{ key: 'checkin', amount: 100, count: 1 }, { key: 'travel', amount: 10, count: 1 }],
+  });
+  assert.equal(await store.hasDailyReward('a', '2026-12-31', 'travel'), true);
+  assert.equal(await store.hasDailyReward('a', '2026-12-31', 'streak'), false);
+  assert.equal(await store.hasDailyReward('b', '2026-12-31', 'travel'), false);
+  await assert.rejects(() => store.addDailyReward({ uid: 'a', date: '2026-12-31', source: 'bogus', amount: 1, ref: 'x' }), /收益来源无效/);
+  assert.deepEqual(await store.trackGrantLots('a', [{ key: 'lot-1', total: 500 }]), { baseline: true, deltas: [] });
+  assert.deepEqual(await store.trackGrantLots('a', [{ key: 'lot-1', total: 500 }, { key: 'lot-2', total: 300 }]), { baseline: false, deltas: [{ key: 'lot-2', amount: 300, total: 300 }] });
+  // 同一包被第二笔发放累加时只记新增差额，不重复计入已记账的 500
+  assert.deepEqual(await store.trackGrantLots('a', [{ key: 'lot-1', total: 800 }, { key: 'lot-2', total: 300 }]), { baseline: false, deltas: [{ key: 'lot-1', amount: 300, total: 800 }] });
+  assert.deepEqual(await store.trackGrantLots('a', [{ key: 'lot-1', total: 800 }, { key: 'lot-2', total: 300 }]), { baseline: false, deltas: [] });
+  assert.deepEqual(await store.trackGrantLots('b', []), { baseline: true, deltas: [] });
+});
+
+test('额度包裁剪只删除官方列表已不存在的旧包，仍在列表中的旧包不会因裁剪被重复计奖励', async (t) => {
+  const { store } = tempStore(t);
+  const baseLots = Array.from({ length: 165 }, (_, i) => ({ key: 'lot-' + i, total: 100 + i }));
+  assert.deepEqual(await store.trackGrantLots('u', baseLots), { baseline: true, deltas: [] });
+  const extra = { key: 'lot-new', total: 42 };
+  const second = await store.trackGrantLots('u', [...baseLots, extra]);
+  assert.deepEqual(second.deltas, [{ key: 'lot-new', amount: 42, total: 42 }]);
+  // 第三次仍带全部旧包：旧包若被裁剪会以 previous=0 重新计入完整总额，这里必须没有任何增量。
+  assert.deepEqual(await store.trackGrantLots('u', [...baseLots, extra]), { baseline: false, deltas: [] });
+  // 已从官方列表消失的大量旧包会被裁剪，表保持有界。
+  const kept = await store.trackGrantLots('u', [{ key: 'lot-0', total: 100 }, extra]);
+  assert.deepEqual(kept.deltas, []);
 });

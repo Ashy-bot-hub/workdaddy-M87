@@ -1,4 +1,4 @@
-﻿# WorkDaddy Windows 自动更新替换脚本。
+﻿# WorkBabby Windows 自动更新替换脚本。
 # 独立于 daemon 运行：停止 watchdog、替换安装目录、启动新版并验证 API；失败时保留日志并回滚。
 [CmdletBinding()]
 param(
@@ -385,7 +385,7 @@ function Get-ApplyBusyProcessDiagnostics {
       if ([int]$row.ProcessId -eq $PID) { continue }
       $exe = [string]$row.ExecutablePath
       $cmd = [string]$row.CommandLine
-      # 按目录边界匹配 避免把 WorkDaddy AI 等同前缀安装目录与自身诊断进程误报为占用
+      # 按目录边界匹配 避免把 WorkBabby AI 等同前缀安装目录与自身诊断进程误报为占用
       $hitExe = -not [string]::IsNullOrWhiteSpace($exe) -and
         ([StringComparer]::OrdinalIgnoreCase.Equals($exe.TrimEnd('\', '/'), $needle) -or
          $exe.IndexOf($prefix, [StringComparison]::OrdinalIgnoreCase) -ge 0)
@@ -410,7 +410,7 @@ $transcriptStarted = $false
 if ([string]::IsNullOrWhiteSpace($script:LogPath)) {
   $probeProfile = if ([string]::IsNullOrWhiteSpace($Profile) -or $Profile -eq '__WBS_DEFAULT_PROFILE__') { 'workbuddy-cn' } else { $Profile }
   $probeRoot = if (-not [string]::IsNullOrWhiteSpace($DataDir)) { $DataDir } elseif ($env:WBSWITCH_DATA_DIR) { $env:WBSWITCH_DATA_DIR } else {
-    $appDataRoot = Join-Path $env:APPDATA 'WorkDaddy'
+    $appDataRoot = Join-Path $env:APPDATA 'WorkBabby'
     if ($probeProfile -eq 'workbuddy-cn') { $appDataRoot } else { Join-Path $appDataRoot ('profiles\' + $probeProfile) }
   }
   $script:LogPath = Join-Path (Join-Path $probeRoot 'update') 'apply.log'
@@ -476,13 +476,13 @@ if ($Profile -notin @('workbuddy-cn', 'workbuddy-ai', 'codebuddy-cn', 'codebuddy
   Write-ApplyEarlyFailure -ErrorCode 'unknown-profile' -Message "Unknown client profile $Profile"
   exit 1
 }
-$productName = (@{'workbuddy-cn'='WorkDaddy'; 'workbuddy-ai'='WorkDaddy AI'; 'codebuddy-cn'='CodeDaddy CN'; 'codebuddy-intl'='CodeDaddy'})[$Profile]
+$productName = (@{'workbuddy-cn'='WorkBabby'; 'workbuddy-ai'='WorkBabby AI'; 'codebuddy-cn'='CodeBabby'; 'codebuddy-intl'='CodeBabby AI'})[$Profile]
 if ([string]::IsNullOrWhiteSpace($AppDir)) { $AppDir = Join-Path $env:LOCALAPPDATA (Join-Path 'Programs' $productName) }
 if (-not (Test-SameWindowsPath -Left $PSScriptRoot -Right (Join-Path $AppDir 'scripts'))) {
   Write-ApplyEarlyFailure -ErrorCode 'permission-denied' -Message "更新脚本位置与目标安装目录不一致 script=$PSScriptRoot appDir=$AppDir"
   exit 1
 }
-$dataRoot = if ($env:WBSWITCH_DATA_DIR) { $env:WBSWITCH_DATA_DIR } else { Join-Path $env:APPDATA 'WorkDaddy' }
+$dataRoot = if ($env:WBSWITCH_DATA_DIR) { $env:WBSWITCH_DATA_DIR } else { Join-Path $env:APPDATA 'WorkBabby' }
 if ([string]::IsNullOrWhiteSpace($DataDir)) {
   $DataDir = if ($env:WBSWITCH_DATA_DIR) { $dataRoot } elseif ($Profile -eq 'workbuddy-cn') { $dataRoot } else { Join-Path $dataRoot ('profiles\' + $Profile) }
 }
@@ -513,7 +513,7 @@ try {
 }
 
 function Stop-WatchdogAndPort {
-  Stop-VerifiedWorkDaddyLifecycle `
+  Stop-VerifiedWorkBabbyLifecycle `
     -DataDir $DataDir `
     -Port ([int]$Port) `
     -ExpectedWatchdogScript (Join-Path $AppDir 'scripts\watchdog.js') `
@@ -616,7 +616,7 @@ function Wait-ApplyDaemonReady {
     if ($freshToken) { $statusToken = $freshToken }
     $tokenAvailable = -not [string]::IsNullOrWhiteSpace($statusToken)
     $statusHeaders = @{}
-    if ($tokenAvailable) { $statusHeaders['X-WorkDaddy-Token'] = $statusToken }
+    if ($tokenAvailable) { $statusHeaders['X-WorkBabby-Token'] = $statusToken }
     foreach ($probePort in $candidatePorts) {
       $remainingMs = [int][Math]::Floor(($Deadline - [DateTimeOffset]::UtcNow).TotalMilliseconds)
       if ($remainingMs -le 0) { break }
@@ -671,6 +671,8 @@ function Invoke-ApplySetupInstaller {
     $installWaitMs = [int][Math]::Floor(($installDeadline - [DateTimeOffset]::UtcNow).TotalMilliseconds)
     if ($installWaitMs -le 0) { throw 'Setup.exe 启动前安装阶段已超过统一截止时间' }
     if (-not $installer.WaitForExit($installWaitMs)) {
+      # 必须终止整棵进程树：Setup 派生的安装子进程仍会继续写安装目录。
+      try { & (Join-Path $env:WINDIR 'System32\taskkill.exe') /PID $installer.Id /T /F 2>$null | Out-Null } catch {}
       try { Stop-Process -Id $installer.Id -Force -ErrorAction SilentlyContinue } catch {}
       throw ('Setup.exe 超过统一阶段截止时间（' + $installStageSeconds + ' 秒）未结束，已终止')
     }
@@ -1212,6 +1214,24 @@ function Invoke-ApplyRecoverOnly {
   return $false
 }
 
+function Reset-ApplyBackupDir {
+  param([Parameter(Mandatory = $true)][string]$Path)
+  # 旧备份清理失败必须停下：残留目录存在时 Move-Item 会把新目录塞进旧目录里，
+  # 回滚找不到 $oldDir\scripts\daemon.js，还会顺手把上次留存的唯一回退副本删掉。
+  if (-not (Test-Path -LiteralPath $Path)) { return }
+  for ($i = 0; $i -lt 5; $i++) {
+    try {
+      Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+      return
+    } catch {
+      Start-Sleep -Milliseconds 300
+    }
+  }
+  if (Test-Path -LiteralPath $Path) {
+    throw "无法清理旧备份目录 $Path 可能仍被占用 请关闭占用进程后重试"
+  }
+}
+
 function Move-AppDirForBackup {
   param(
     [Parameter(Mandatory = $true)][string]$SourceDir,
@@ -1298,7 +1318,7 @@ function Invoke-SetupBackupCleanup {
 
 function Test-ApplyUserFile {
   param([Parameter(Mandatory = $true)][string]$RelPath)
-  # 与 workdaddy.iss 的 IsInstallerManagedFile 对齐：scripts\ 之外、且不属于 Inno 卸载器的文件才算用户文件。
+  # 与 workbabby.iss 的 IsInstallerManagedFile 对齐：scripts\ 之外、且不属于 Inno 卸载器的文件才算用户文件。
   if ($RelPath -ieq 'scripts' -or $RelPath.StartsWith('scripts\', [StringComparison]::OrdinalIgnoreCase)) { return $false }
   if ($RelPath -ieq 'unins000.exe' -or $RelPath -ieq 'unins000.dat') { return $false }
   if ($RelPath -ieq ('卸载 ' + $productName + '.exe') -or $RelPath -ieq ('卸载 ' + $productName + '.dat')) { return $false }
@@ -1364,7 +1384,7 @@ function Restore-ApplyUserFilesFromBackup {
 }
 
 $oldDir = "$AppDir.old"
-$tmpDir = Join-Path $env:TEMP ("workdaddy-update-" + [guid]::NewGuid().ToString('N'))
+$tmpDir = Join-Path $env:TEMP ("workbabby-update-" + [guid]::NewGuid().ToString('N'))
 $backupMade = $false
 $backupDirCreated = $false
 $lifecycleValidated = $false
@@ -1411,7 +1431,7 @@ try {
   }
   Set-ApplyStage 'stop'
   Stop-WatchdogAndPort
-  # 轻量更新与增量更新只重启 WorkDaddy 自身服务，不打断正在使用的 WorkBuddy 客户端。
+  # 轻量更新与增量更新只重启 WorkBabby 自身服务，不打断正在使用的 WorkBuddy 客户端。
   if (-not $isDeltaPatch) {
     if (-not $isRuntimePatch) { Stop-WorkBuddyForUpdate }
   }
@@ -1431,7 +1451,7 @@ try {
     # 后面的版本校验必然失败（用户表现就是「更新永远装不上」）。
     if (Test-Path -LiteralPath $AppDir) {
       Set-ApplyStage 'backup'
-      if (Test-Path -LiteralPath $oldDir) { Remove-Item -LiteralPath $oldDir -Recurse -Force -ErrorAction SilentlyContinue }
+      Reset-ApplyBackupDir -Path $oldDir
       # 先同卷改名 $AppDir 到唯一回滚点，Setup 看到 {app} 不存在会装进全新目录，
       # 不再 robocopy 整目录复制，也不会再生成 .setup-backup-<时间戳> 双份备份。
       $backupDirCreated = $true
@@ -1455,7 +1475,7 @@ try {
     }
     $targetScripts = Join-Path $AppDir 'scripts'
     $targetScriptsFull = [IO.Path]::GetFullPath($targetScripts).TrimEnd('\') + '\'
-    if (Test-Path -LiteralPath $oldDir) { Remove-Item -LiteralPath $oldDir -Recurse -Force -ErrorAction SilentlyContinue }
+    Reset-ApplyBackupDir -Path $oldDir
     New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
     Set-ApplyStage 'extract'
     Add-Type -AssemblyName System.IO.Compression.FileSystem | Out-Null
@@ -1578,7 +1598,7 @@ try {
     $sourceDaemonVersion = [string]$deltaPrecheck.SourceDaemonVersion
     $sourceBuildId = [string]$deltaPrecheck.SourceBuildId
     Set-ApplyStage 'backup'
-    if (Test-Path -LiteralPath $oldDir) { Remove-Item -LiteralPath $oldDir -Recurse -Force -ErrorAction Stop }
+    Reset-ApplyBackupDir -Path $oldDir
     New-Item -ItemType Directory -Force -Path $oldDir | Out-Null
     $backupDirCreated = $true
     $targetScripts = Join-Path $AppDir 'scripts'
@@ -1673,7 +1693,7 @@ try {
       Move-Item -LiteralPath $oldDir -Destination $keepDir -Force -ErrorAction Stop
       Write-ApplyLog "保留上一次更新的完整备份 $keepDir"
     } else {
-      Remove-Item -LiteralPath $oldDir -Recurse -Force -ErrorAction SilentlyContinue
+      Reset-ApplyBackupDir -Path $oldDir
     }
   }
   if (Test-Path -LiteralPath $AppDir) {
@@ -1749,10 +1769,11 @@ try {
 
   # 新版 daemon 健康确认后才释放回滚点：不再把完整备份改名 .old-<yyyyMMddHHmmss>
   # 永久保留，避免每次升级累积整目录副本；清理失败则保留目录供人工恢复。
-  # 完整 Setup 更新先把旧目录整体改名为回滚点，Setup 看不到旧 {app} 不会触发 iss 的回拷；
-  # 这里在删除回滚点前把旧目录里的用户自有文件补回新目录，回拷失败则保留回滚点避免丢数据。
+  # 完整更新（Setup 与便携/全量 ZIP）都会先把旧目录整体改名为回滚点，新目录里
+  # 只剩安装包内的文件；这里在删除回滚点前把旧目录里的用户自有文件补回新目录，
+  # 回拷失败则保留回滚点避免丢数据。
   $userFilesRestored = $true
-  if ($isSetupPackage -and (Test-Path -LiteralPath $oldDir)) {
+  if ((-not $isRuntimePatch) -and (-not $isDeltaPatch) -and (Test-Path -LiteralPath $oldDir)) {
     try {
       $userFilesRestored = [bool](Restore-ApplyUserFilesFromBackup -BackupDir $oldDir -TargetDir $AppDir)
     } catch {
@@ -1792,6 +1813,11 @@ try {
   $errorCode = Get-ApplyErrorCode -Message $failureMessage
   $recoverySucceeded = $false
   $rollbackMode = [string]$script:ApplyMode
+  # verify 失败前已释放维护锁，回滚期间必须重新持有，否则托盘/启动器/watchdog
+  # 可能在替换或恢复目录时拉起进程重新占住文件。
+  if ($lifecycleValidated -and [string]::IsNullOrWhiteSpace($script:MaintenanceLockPath)) {
+    try { Write-ApplyMaintenanceLock } catch { Write-ApplyLog "回滚前重建维护锁失败 $($_.Exception.Message)" }
+  }
   try {
     if ($backupMade -and $isDeltaPatch) {
       Set-ApplyStage 'rollback'

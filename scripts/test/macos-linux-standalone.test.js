@@ -14,13 +14,13 @@ test('macOS 与 Linux 同样以独立应用窗口启动 不再依赖调试端口
   const read = (name) => fs.readFileSync(path.join(ROOT, name), 'utf8');
   const win = require('../standalone-window.js');
   // Linux 应用窗口用按产品区分的 WM_CLASS 与桌面菜单项匹配 任务栏显示产品图标
-  assert.equal(win.standaloneWindowWmClass('workbuddy-cn'), 'workdaddy-workbuddy-cn');
-  assert.equal(win.standaloneWindowWmClass('codebuddy-intl'), 'workdaddy-codebuddy-intl');
-  assert.equal(win.standaloneWindowWmClass(''), 'workdaddy');
-  assert.equal(win.standaloneWindowWmClass('../../Bad Name'), 'workdaddy-badname');
+  assert.equal(win.standaloneWindowWmClass('workbuddy-cn'), 'workbabby-workbuddy-cn');
+  assert.equal(win.standaloneWindowWmClass('codebuddy-intl'), 'workbabby-codebuddy-intl');
+  assert.equal(win.standaloneWindowWmClass(''), 'workbabby');
+  assert.equal(win.standaloneWindowWmClass('../../Bad Name'), 'workbabby-badname');
   const linuxArgs = win.buildBrowserArgs({ port: 47832, profileDir: '/tmp/wdd', platform: 'linux', profileId: 'workbuddy-ai' });
   assert.ok(linuxArgs.includes('--app=http://127.0.0.1:47832/panel?window=1'));
-  assert.ok(linuxArgs.includes('--class=workdaddy-workbuddy-ai'), 'Linux 应用窗口需带产品 WM_CLASS');
+  assert.ok(linuxArgs.includes('--class=workbabby-workbuddy-ai'), 'Linux 应用窗口需带产品 WM_CLASS');
   const winArgs = win.buildBrowserArgs({ port: 47832, profileDir: 'C:\\tmp\\wdd', platform: 'win32', profileId: 'workbuddy-ai' });
   assert.ok(!winArgs.some((item) => item.startsWith('--class=')), 'Windows 不需要 --class');
   // macOS 与 Linux 都能发现常见的 Chromium 内核浏览器 以应用窗口模式打开面板
@@ -52,14 +52,14 @@ test('macOS 与 Linux 同样以独立应用窗口启动 不再依赖调试端口
   }
   // Linux 桌面入口与发行包按产品声明窗口 WM_CLASS 并携带窗口图标
   const deb = read('build-linux-deb.sh');
-  assert.ok(deb.includes('StartupWMClass=workdaddy-$profile'), 'Linux 桌面入口缺少窗口 WM_CLASS 声明');
-  assert.ok(deb.includes('standalone-window.js') && deb.includes('scripts/WorkDaddy.ico'), 'Linux 发行包未校验独立窗口模块或窗口图标');
-  assert.ok(deb.includes('cp release/WorkDaddy.ico "$COMMON_SCRIPTS/WorkDaddy.ico"') && deb.includes('cp scripts/WorkDaddy-1.2.23.ico "$COMMON_SCRIPTS/WorkDaddy.ico"'), 'Linux 发行包需复制窗口图标');
+  assert.ok(deb.includes('StartupWMClass=workbabby-$desktop_profile') && deb.includes('cn) desktop_profile="workbuddy-cn"'), 'Linux 桌面入口 WM_CLASS 必须与真实 profile id 一致');
+  assert.ok(deb.includes('standalone-window.js') && deb.includes('scripts/WorkBabby.ico'), 'Linux 发行包未校验独立窗口模块或窗口图标');
+  assert.ok(deb.includes('cp release/WorkBabby.ico "$COMMON_SCRIPTS/WorkBabby.ico"') && deb.includes('cp scripts/WorkBabby-1.2.23.ico "$COMMON_SCRIPTS/WorkBabby.ico"'), 'Linux 发行包需复制窗口图标');
   assert.ok(!deb.includes('Local CDP integration'), 'Debian 包描述不应再写 CDP 集成');
   const mac = read('build-mac-dmg.sh');
-  assert.ok(mac.includes('cp release/WorkDaddy.ico "$APP/Contents/Resources/scripts/WorkDaddy.ico"') && mac.includes('cp scripts/WorkDaddy-1.2.23.ico "$APP/Contents/Resources/scripts/WorkDaddy.ico"'), 'macOS 应用包需复制窗口图标');
+  assert.ok(mac.includes('cp release/WorkBabby.ico "$APP/Contents/Resources/scripts/WorkBabby.ico"') && mac.includes('cp scripts/WorkBabby-1.2.23.ico "$APP/Contents/Resources/scripts/WorkBabby.ico"'), 'macOS 应用包需复制窗口图标');
   const desktop = read('install-desktop-linux.sh');
-  assert.ok(desktop.includes('StartupWMClass=$wm') && desktop.includes('workdaddy-workbuddy-cn'), 'Linux 桌面快捷方式需声明窗口 WM_CLASS');
+  assert.ok(desktop.includes('StartupWMClass=$wm') && desktop.includes('workbabby-workbuddy-cn'), 'Linux 桌面快捷方式需声明窗口 WM_CLASS');
   const workflow = fs.readFileSync(path.join(ROOT, '..', '.github', 'workflows', 'release-windows.yml'), 'utf8');
   assert.ok(workflow.includes('缺少 standalone-window.js') && workflow.includes('缺少窗口图标'), 'macOS 发布校验需覆盖独立窗口模块与图标');
 });
@@ -69,7 +69,7 @@ test('macOS 与 Linux 独立应用优先启动原生窗口壳 缺失或失败时
   const win = require('../standalone-window.js');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wdd-native-shell-'));
   try {
-    const fakeShell = path.join(tmp, 'workdaddy-shell');
+    const fakeShell = path.join(tmp, 'workbabby-shell');
     fs.writeFileSync(fakeShell, '#!/bin/sh\nexit 0\n');
     try { fs.chmodSync(fakeShell, 0o755); } catch (_) {}
     // 仅 macOS 与 Linux 使用原生壳，Windows 继续由 windows-native 启动器负责
@@ -77,8 +77,8 @@ test('macOS 与 Linux 独立应用优先启动原生窗口壳 缺失或失败时
     assert.equal(win.findNativeShell({ platform: 'darwin', nativeShellPath: fakeShell }), fakeShell);
     assert.equal(win.findNativeShell({ platform: 'linux', nativeShellPath: fakeShell }), fakeShell);
     assert.equal(win.findNativeShell({ platform: 'darwin', nativeShellPath: path.join(tmp, 'missing') }), '', '原生壳缺失时回退 Chromium 应用窗口');
-    const args = win.buildNativeShellArgs({ profileId: 'codebuddy-cn', dataDir: '/tmp/wdd-data', port: 47834, iconPath: '/tmp/WorkDaddy.ico' });
-    assert.deepEqual(args, ['--profile', 'codebuddy-cn', '--data-dir', '/tmp/wdd-data', '--port', '47834', '--icon', '/tmp/WorkDaddy.ico']);
+    const args = win.buildNativeShellArgs({ profileId: 'codebuddy-cn', dataDir: '/tmp/wdd-data', port: 47834, iconPath: '/tmp/WorkBabby.ico' });
+    assert.deepEqual(args, ['--profile', 'codebuddy-cn', '--data-dir', '/tmp/wdd-data', '--port', '47834', '--icon', '/tmp/WorkBabby.ico']);
     const dry = win.openStandaloneWindow({ port: 47832, dataDir: tmp, profileId: 'workbuddy-ai', platform: 'darwin', nativeShellPath: fakeShell, dryRun: true, iconPath: '' });
     assert.equal(dry.ok, true);
     assert.equal(dry.native, true);
@@ -95,6 +95,13 @@ test('macOS 与 Linux 独立应用优先启动原生窗口壳 缺失或失败时
       if (marker === 'wddWindowAction') continue;
       assert.ok(core.includes(marker), `原生壳共享逻辑缺少 ${marker}`);
     }
+    for (const [name, marker] of [
+      ['shell.go', 'HostWindowMinimized'], ['shell_darwin.go', 'platform_host_minimized'],
+      ['platform_darwin.m', 'int platform_host_minimized('], ['shell_linux.go', 'platform_host_minimized'],
+      ['platform_linux.c', 'int platform_host_minimized('],
+    ]) {
+      assert.ok(fs.readFileSync(path.join(shellDir, name), 'utf8').includes(marker), `${name} 需同步宿主最小化判定`);
+    }
     const bridge = fs.readFileSync(path.join(shellDir, 'bridge.go'), 'utf8');
     for (const marker of ['wddWindowAction', 'wddSetRobotAutoDock', 'wddSetRobotStyle', 'wddRobotState', 'wddRobotPointerDown']) {
       assert.ok(bridge.includes(marker), `页面桥接缺少 ${marker}`);
@@ -102,16 +109,16 @@ test('macOS 与 Linux 独立应用优先启动原生窗口壳 缺失或失败时
     // 打包脚本编译原生壳（失败时回退），CI 提供 Go 与 Linux GTK/WebKit 开发包
     const mac = read('build-mac-dmg.sh');
     const deb = read('build-linux-deb.sh');
-    assert.ok(mac.includes('native-shell/build.sh') && mac.includes('scripts/workdaddy-shell'), 'macOS 打包需编译原生窗口壳');
-    assert.ok(deb.includes('native-shell/build.sh') && deb.includes('COMMON_SCRIPTS/workdaddy-shell'), 'Linux 打包需编译原生窗口壳');
+    assert.ok(mac.includes('native-shell/build.sh') && mac.includes('scripts/workbabby-shell'), 'macOS 打包需编译原生窗口壳');
+    assert.ok(deb.includes('native-shell/build.sh') && deb.includes('COMMON_SCRIPTS/workbabby-shell'), 'Linux 打包需编译原生窗口壳');
     const workflow = fs.readFileSync(path.join(ROOT, '..', '.github', 'workflows', 'release-windows.yml'), 'utf8');
     assert.ok(workflow.includes('libgtk-3-dev') && workflow.includes('libwebkit2gtk-4.1-dev'), 'Linux 构建需安装 GTK/WebKit 开发包');
     assert.match(deb, /SHELL_RECOMMENDS="libgtk-3-0"/, '原生壳运行库只能声明为 Recommends，缺库时回退浏览器窗口');
     assert.doesNotMatch(deb, /SHELL_RUNTIME_DEPS/, '原生壳运行库不能写成 Depends，否则 dpkg -i 覆盖更新会因缺库失败');
     assert.match(deb, /Recommends: \$SHELL_RECOMMENDS/, 'deb control 必须写入 Recommends 字段');
-    assert.match(workflow, /apt-get install -y -qq "\$PWD\/artifacts\/WorkDaddy-CN_\$\{VERSION\}_amd64\.deb"/, 'Linux 冒烟必须走 apt 安装本地 deb 解析依赖');
+    assert.match(workflow, /apt-get install -y -qq "\$PWD\/artifacts\/WorkBabby-CN_\$\{VERSION\}_amd64\.deb"/, 'Linux 冒烟必须走 apt 安装本地 deb 解析依赖');
     const linuxApply = read('apply-update-linux.sh');
-    assert.match(linuxApply, /DEBIAN_FRONTEND=noninteractive "\$apt_bin" install -y "\$stage\/package\.deb"/, 'Linux 自动更新需优先 apt 安装以补齐依赖');
+    assert.match(linuxApply, /DEBIAN_FRONTEND=noninteractive "\$apt_bin" install -y --reinstall "\$stage\/package\.deb"/, 'Linux 自动更新需优先 apt 安装以补齐依赖，并使用 --reinstall 覆盖同版本残留');
     assert.match(linuxApply, /"\$dpkg_bin" -i "\$stage\/package\.deb"/, 'apt 不可用或失败时需回退 dpkg 覆盖安装');
     assert.ok((workflow.match(/Setup Go for native shell/g) || []).length >= 2, 'macOS 与 Linux 构建任务需安装 Go');
   } finally {

@@ -30,7 +30,7 @@ function sampleRawSnapshot() {
         dailyBreakdown: [{ day: '2026-12-28', account: '1234567890', model: 'kimi-k2.7', total: 1000 }],
         sessionBreakdown: [{ day: '2026-12-28', sessionId: 'sess-uuid-1', account: '1234567890', total: 1000, calls: 5 }],
         hourlyBreakdown: [{ day: '2026-12-28', hour: 10, account: '1234567890', total: 1000, calls: 5 }],
-        sessionCwds: { 'sess-uuid-1': 'E:/WorkDaddy/secret-project' },
+        sessionCwds: { 'sess-uuid-1': 'E:/WorkBabby/secret-project' },
       },
       accounts: [{ uid: '1234567890', nickname: '13812345678' }],
     },
@@ -53,17 +53,17 @@ function sampleRawSnapshot() {
       sessionDirectory: {
         'sess-uuid-1': {
           title: '和 13812345678 聊 secret-project 的报案材料',
-          cwd: 'E:/WorkDaddy/secret-project',
-          workspaceKey: 'cwd:e:/workdaddy/secret-project',
+          cwd: 'E:/WorkBabby/secret-project',
+          workspaceKey: 'cwd:e:/workbabby/secret-project',
           workspaceName: 'secret-project 13812345678',
-          workspacePath: 'E:/WorkDaddy/secret-project',
+          workspacePath: 'E:/WorkBabby/secret-project',
           account: '1234567890',
           isSpace: false, spaceDeleted: false, noWorkspace: false,
-          wsSpans: [['2026-12-01', '2026-12-28', 'cwd:e:/workdaddy/secret-project']],
+          wsSpans: [['2026-12-01', '2026-12-28', 'cwd:e:/workbabby/secret-project']],
         },
       },
       workspaceMeta: {
-        'cwd:e:/workdaddy/secret-project': { name: 'secret-project', path: 'E:/WorkDaddy/secret-project', isSpace: false, spaceDeleted: false, noWorkspace: false },
+        'cwd:e:/workbabby/secret-project': { name: 'secret-project', path: 'E:/WorkBabby/secret-project', isSpace: false, spaceDeleted: false, noWorkspace: false },
         '__no_workspace__': { name: '', path: '', isSpace: false, spaceDeleted: false, noWorkspace: true },
       },
     },
@@ -94,7 +94,7 @@ test('导出脱敏开关默认开启，手机号 会话标题 工作区与账号
   const sanitize = loadSanitizer();
   const clean = sanitize(sampleRawSnapshot());
   const serialized = JSON.stringify(clean);
-  for (const secret of ['13812345678', '1234567890', '张三', 'secret-project', 'E:/WorkDaddy', 'sess-uuid-1', 'cwd:e:', '报案材料']) {
+  for (const secret of ['13812345678', '1234567890', '张三', 'secret-project', 'E:/WorkBabby', 'sess-uuid-1', 'cwd:e:', '报案材料']) {
     assert.ok(!serialized.includes(secret), '脱敏快照不得泄露明文: ' + secret);
   }
   assert.equal(clean.accountLabels['masked-account-1'], '账号 1');
@@ -134,7 +134,7 @@ test('导出脱敏开关默认开启，手机号 会话标题 工作区与账号
   assert.equal(enClean.insights.workspaceMeta['masked-workspace-1'].name, 'Workspace 1');
 
   const html = renderUsageExportHtml(clean, { noCache: true });
-  for (const secret of ['13812345678', '1234567890', '张三', 'secret-project', 'E:/WorkDaddy', 'sess-uuid-1', '报案材料']) {
+  for (const secret of ['13812345678', '1234567890', '张三', 'secret-project', 'E:/WorkBabby', 'sess-uuid-1', '报案材料']) {
     assert.ok(!html.includes(secret), '导出 HTML 不得包含明文: ' + secret);
   }
   assert.equal((html.match(/<script\b/g) || []).length, 2, '脱敏导出仍是单文件两个脚本块');

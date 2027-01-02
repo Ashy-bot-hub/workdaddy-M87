@@ -17,7 +17,7 @@ const root = path.join(__dirname, '..', '..');
 const daemonSource = fs.readFileSync(path.join(root, 'scripts', 'daemon.js'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
 
 function temporaryDir(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-session-transfer-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-session-transfer-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }

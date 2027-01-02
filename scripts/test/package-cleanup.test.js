@@ -11,7 +11,7 @@ const test = require('node:test');
 const C = require('../package-cleanup.js');
 
 function tempDir(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-cleanup-test-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-cleanup-test-'));
   t.after(() => {
     // 模拟回滚验证后留下的 node.exe 在 Windows 上偶尔短暂占用，清理加 retries。
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -31,7 +31,7 @@ function writeManifest(appDir, files) {
 }
 
 function runPowerShellHarness(script, timeoutMs = 60000) {
-  const harnessDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-ps-harness-'));
+  const harnessDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-ps-harness-'));
   try {
     const psPath = path.join(harnessDir, 'run.ps1');
     fs.writeFileSync(psPath, '\uFEFF' + script, 'utf8');
@@ -72,7 +72,7 @@ test('清理只删旧包清单差集与已知历史包残留，绝不碰用户�
     'daemon.js', 'inject.js', 'new-feature.js', 'package-cleanup.js',
     'apply-update.ps1', 'windows-process-boundary.ps1', 'launcher.cmd', 'launcher-hidden.vbs',
     'runtime/node/node.exe', 'runtime/custom-note.txt',
-    'rcedit-x64.exe', 'WorkDaddy.ico', 'assets/logo.svg',
+    'rcedit-x64.exe', 'WorkBabby.ico', 'assets/logo.svg',
   ];
   for (const rel of keepFiles) writeFile(appDir, 'scripts/' + rel, 'keep:' + rel);
   const userFiles = [

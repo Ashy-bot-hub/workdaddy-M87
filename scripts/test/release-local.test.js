@@ -14,7 +14,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const VALID = '# v5.2.0.12\n\n## 更新\n\n- 新增能力\n\n## 修复\n\n- 修复问题\n';
 
 function tempRoot(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workdaddy-release-notes-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-release-notes-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -71,6 +71,10 @@ test('buildWindowsCommand 与 publishArgs 透传版本和发布开关', () => {
   assert.ok(args.includes('--dry-run') && args.includes('--replace-existing') && !args.includes('--skip-refs'));
   const remote = publishArgs({ root: ROOT, version: '5.2.0.14', options: { ...parseArgs(['--version', '5.2.0.14', '--from-github'], {}), fromGithub: true } });
   assert.ok(remote.includes('--from-github') && !remote.includes('--asset-dir'));
+  const defaults = publishArgs({ root: ROOT, version: '5.2.0.14', options: parseArgs([], {}) });
+  assert.ok(defaults.includes('--force-refs') && defaults.includes('--replace-existing') && !defaults.includes('--remote-mirror-pull'));
+  const disabled = publishArgs({ root: ROOT, version: '5.2.0.14', options: parseArgs(['--no-force-refs', '--no-replace-existing', '--remote-mirror-pull'], {}) });
+  assert.ok(disabled.includes('--no-force-refs') && disabled.includes('--no-replace-existing') && disabled.includes('--remote-mirror-pull'));
 });
 
 test('main 先构建再发布；跳过构建、失败与版本非法分支正确', async () => {
@@ -146,7 +150,7 @@ test('格式不合规的说明文件被拒绝', (t) => {
   const root = tempRoot(t);
   const cases = [
     '## 更新\n\n- 缺版本标题\n\n## 修复\n\n- 内容',
-    '# WorkDaddy v5.2.0.12\n\n## 更新\n\n- 标题多余\n\n## 修复\n\n- 内容',
+    '# WorkBabby v5.2.0.12\n\n## 更新\n\n- 标题多余\n\n## 修复\n\n- 内容',
     '# v5.2.0.12\n\n## 修复\n\n- 缺更新板块',
     '# v5.2.0.12\n\n## 更新\n\n- 缺修复板块',
     '# v5.2.0.12\n\n## 更新\n\n- 内容\n\n## 修复\n\n- 内容\n\n## 其他\n\n- 多余板块',

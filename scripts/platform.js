@@ -3,7 +3,7 @@
 /**
  * 平台常量与路径解析（macOS / Windows / Linux）
  *
- * 背景：WorkDaddy 上游只发布了 macOS(.dmg) 与 Windows(.exe) 两个安装包，
+ * 背景：WorkBabby 上游只发布了 macOS(.dmg) 与 Windows(.exe) 两个安装包，
  * 代码里「非 Windows」一律按 macOS 处理（~/Library/Application Support、
  * /Applications/*.app、launchctl、osascript）。本模块把三平台差异集中到一处，
  * 其余模块只引用这里的常量，避免到处散落平台判断。
@@ -33,7 +33,7 @@ function envOr(key, fallback) {
   return value && String(value).trim() ? String(value).trim() : fallback;
 }
 
-// 应用支持根：用于 WorkDaddy 自身备份目录、CodeBuddy IDE 的 profile 数据
+// 应用支持根：用于 WorkBabby 自身备份目录、CodeBuddy IDE 的 profile 数据
 const appSupport = IS_WIN
   ? envOr('APPDATA', path.join(home, 'AppData', 'Roaming'))
   : IS_MAC

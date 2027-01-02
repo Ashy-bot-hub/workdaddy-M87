@@ -1,11 +1,11 @@
 'use strict';
 
-// C4 回归：四个产品（workdaddy / workdaddyai / codedaddycn / codedaddy）同源运行时里，
-// 面向用户的文案不能把产品名写死成 WorkDaddy，否则 CodeDaddy 用户会看到 WorkDaddy。
+// C4 回归：四个产品（workbabby / workbabbyai / codebabbycn / codebabby）同源运行时里，
+// 面向用户的文案不能把产品名写死成 WorkBabby，否则 CodeBabby 用户会看到 WorkBabby。
 // 产品名的唯一来源是 profiles.js 的 PROFILES[id].appName，这里做两件事：
 //   1) 扫描 7 个源文件，除逐条登记的白名单（协议标识 / 文件名 / 注释）外不允许再出现
-//      把 'WorkDaddy' 直接拼进字符串的写法，白名单条目必须写清理由且不得失效；
-//   2) 用 PROFILES 数据驱动纯函数断言：传入 codebuddy profile 时的动态文案必须是 CodeDaddy。
+//      把 'WorkBabby' 直接拼进字符串的写法，白名单条目必须写清理由且不得失效；
+//   2) 用 PROFILES 数据驱动纯函数断言：传入 codebuddy profile 时的动态文案必须是 CodeBabby。
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -33,55 +33,55 @@ const SOURCE_FILES = [
 const WHITELIST = [
   {
     file: 'scripts/automation.js',
-    snippet: 'minWorkDaddyVersion',
+    snippet: 'minWorkBabbyVersion',
     reason: '任务 requires 的协议字段名，跨版本识别内置任务依赖，属于协议标识而非文案',
   },
   {
     file: 'scripts/secure-transfer.js',
-    snippet: "'WorkDaddy-'",
+    snippet: "'WorkBabby-'",
     reason: 'exportType 前缀（导出报文类型标识），改了会让旧导出文件无法打开',
   },
   {
     file: 'scripts/secure-transfer.js',
-    snippet: "wbsExport: 'WorkDaddy'",
-    reason: '加密导出信封的 MAGIC 值，属于协议标识，必须保持四产品一致',
+    snippet: "'WorkBabby'",
+    reason: '读取端兼容改名过渡期写出的 WorkBabby 信封 MAGIC（写出仍固定 WorkDaddy）',
   },
   {
     file: 'scripts/secure-transfer.js',
-    snippet: "envelope.wbsExport !== 'WorkDaddy'",
-    reason: '读取旧导出文件时校验同一个 MAGIC，不能随产品名变化',
+    snippet: "'WorkBabby-'",
+    reason: '读取端兼容改名过渡期写出的 WorkBabby-exportType 前缀（写出仍固定 WorkDaddy-）',
   },
   {
     file: 'scripts/windows-process-boundary.js',
-    snippet: "'WorkDaddyLauncher.exe'",
+    snippet: "'WorkBabbyLauncher.exe'",
     reason: '旧安装包里唯一的原生启动器文件名，回退兼容用的文件标识而非用户文案',
   },
   {
     file: 'scripts/windows-process-boundary.js',
-    snippet: 'WorkDaddyProcessError',
+    snippet: 'WorkBabbyProcessError',
     reason: 'PowerShell CIM 记录里注入的错误字段名，属于跨进程数据结构标识',
   },
   {
     file: 'scripts/windows-process-boundary.js',
-    snippet: 'ConvertTo-WorkDaddyProcessRecordIfPresent',
+    snippet: 'ConvertTo-WorkBabbyProcessRecordIfPresent',
     reason: 'PowerShell 辅助函数名，进程记录转换脚本里的固定标识',
   },
   {
     file: 'scripts/win-launcher.js',
-    snippet: "'WorkDaddyLauncher.exe'",
+    snippet: "'WorkBabbyLauncher.exe'",
     reason: '开发目录/旧包只有旧启动器名的回退路径，属于文件标识',
   },
   {
     file: 'scripts/win-launcher.js',
-    snippet: "'X-WorkDaddy-Token'",
+    snippet: "'X-WorkBabby-Token'",
     reason: '本地 API 认证头名，daemon 与启动器之间的协议标识',
   },
 ];
 
-const BRAND = 'WorkDaddy';
+const BRAND = 'WorkBabby';
 
 // 第二轮门禁（C4 收尾）：宿主官方名同样不能写死。四个 profile 的宿主是 WorkBuddy /
-// WorkBuddy AI / CodeBuddy CN / CodeBuddy，CodeDaddy 用户不该被告知去操作 WorkBuddy。
+// WorkBuddy AI / CodeBuddy CN / CodeBuddy，CodeBabby 用户不该被告知去操作 WorkBuddy。
 // 宿主名的唯一来源是 PROFILES[id].name（automation.currentClientName / 启动器的 PROFILE.name）。
 const HOST_BRAND = 'WorkBuddy';
 
@@ -116,7 +116,7 @@ function readSource(relative) {
 }
 
 // 注释不面向用户，C4 只约束用户可见文案；先去掉整行注释与行尾注释再扫描，
-// 这样「注释里说明 WorkDaddy 与 CodeDaddy 的差异」不会被误判。
+// 这样「注释里说明 WorkBabby 与 CodeBabby 的差异」不会被误判。
 function stripComments(source) {
   return source.split(/\r?\n/).map((line) => {
     const trimmed = line.trim();
@@ -135,15 +135,15 @@ test('四个 profile 的 appName 是产品名唯一来源', () => {
   assert.deepEqual(
     Object.fromEntries(Object.keys(PROFILES).map((id) => [id, PROFILES[id].appName])),
     {
-      'workbuddy-cn': 'WorkDaddy',
-      'workbuddy-ai': 'WorkDaddy AI',
-      'codebuddy-cn': 'CodeDaddy CN',
-      'codebuddy-intl': 'CodeDaddy',
+      'workbuddy-cn': 'WorkBabby',
+      'workbuddy-ai': 'WorkBabby AI',
+      'codebuddy-cn': 'CodeBabby',
+      'codebuddy-intl': 'CodeBabby AI',
     },
   );
 });
 
-test('7 个源文件里的 WorkDaddy 只允许出现在白名单条目中', () => {
+test('7 个源文件里的 WorkBabby 只允许出现在白名单条目中', () => {
   const violations = [];
   for (const file of SOURCE_FILES) {
     const lines = stripComments(readSource(file));
@@ -205,20 +205,20 @@ test('currentClientName 取宿主官方名，与产品名共用同一条解析�
 });
 
 test('currentAppName 按显式 profile、环境变量与缺省回退解析', () => {
-  assert.equal(automation.currentAppName('codebuddy-intl'), 'CodeDaddy');
-  assert.equal(automation.currentAppName('codebuddy-cn'), 'CodeDaddy CN');
-  assert.equal(automation.currentAppName('workbuddy-ai'), 'WorkDaddy AI');
+  assert.equal(automation.currentAppName('codebuddy-intl'), 'CodeBabby AI');
+  assert.equal(automation.currentAppName('codebuddy-cn'), 'CodeBabby');
+  assert.equal(automation.currentAppName('workbuddy-ai'), 'WorkBabby AI');
   assert.equal(automation.currentAppName('unknown-profile'), PROFILES['workbuddy-cn'].appName);
   // 四个模块共用同一条解析规则，不能各抄一份。
   for (const api of [secureTransfer, boundary]) {
-    assert.equal(api.currentAppName('codebuddy-intl'), 'CodeDaddy');
-    assert.equal(api.currentAppName('codebuddy-cn'), 'CodeDaddy CN');
+    assert.equal(api.currentAppName('codebuddy-intl'), 'CodeBabby AI');
+    assert.equal(api.currentAppName('codebuddy-cn'), 'CodeBabby');
     assert.equal(api.currentAppName('unknown-profile'), PROFILES['workbuddy-cn'].appName);
   }
   const previous = process.env.WBSWITCH_PROFILE;
   process.env.WBSWITCH_PROFILE = 'codebuddy-intl';
   try {
-    assert.equal(automation.currentAppName(), 'CodeDaddy', '未显式传 profile 时必须按 WBSWITCH_PROFILE 解析');
+    assert.equal(automation.currentAppName(), 'CodeBabby AI', '未显式传 profile 时必须按 WBSWITCH_PROFILE 解析');
   } finally {
     if (previous === undefined) delete process.env.WBSWITCH_PROFILE;
     else process.env.WBSWITCH_PROFILE = previous;
@@ -226,21 +226,21 @@ test('currentAppName 按显式 profile、环境变量与缺省回退解析', () 
 });
 
 test('自动化协议标题与 Agent 桥接说明跟随 profile', () => {
-  assert.match(automation.capabilityText('zh', 'codebuddy-intl'), /^CodeDaddy 自动化任务协议 v3/);
-  assert.match(automation.capabilityText('en', 'codebuddy-cn'), /^CodeDaddy CN Automation Task Protocol v3/);
-  assert.doesNotMatch(automation.capabilityText('zh', 'codebuddy-intl'), /WorkDaddy 自动化任务协议/);
-  assert.doesNotMatch(automation.capabilityText('en', 'codebuddy-cn'), /WorkDaddy Automation Task Protocol/);
+  assert.match(automation.capabilityText('zh', 'codebuddy-intl'), /^CodeBabby AI 自动化任务协议 v3/);
+  assert.match(automation.capabilityText('en', 'codebuddy-cn'), /^CodeBabby Automation Task Protocol v3/);
+  assert.doesNotMatch(automation.capabilityText('zh', 'codebuddy-intl'), /WorkBabby 自动化任务协议/);
+  assert.doesNotMatch(automation.capabilityText('en', 'codebuddy-cn'), /WorkBabby Automation Task Protocol/);
 });
 
 test('加密导出、会话同步与权限提示跟随 profile', () => {
   assert.throws(
-    () => secureTransfer.openEncryptedExport(JSON.stringify({ wbsExport: 'not-workdaddy', version: 3 }), 'sessions', 'pw', 'codebuddy-cn'),
-    (error) => error.message === '不是有效的 CodeDaddy CN 加密导出文件',
+    () => secureTransfer.openEncryptedExport(JSON.stringify({ wbsExport: 'not-workbabby', version: 3 }), 'sessions', 'pw', 'codebuddy-cn'),
+    (error) => error.message === '不是有效的 CodeBabby 加密导出文件',
   );
-  assert.match(sanitizeSessionCopyError(new Error('SQLITE_ERROR: no such column'), 'codebuddy-intl'), /CodeDaddy 后重新同步/);
-  assert.doesNotMatch(sanitizeSessionCopyError(new Error('SQLITE_ERROR: no such column'), 'codebuddy-intl'), /WorkDaddy/);
+  assert.match(sanitizeSessionCopyError(new Error('SQLITE_ERROR: no such column'), 'codebuddy-intl'), /CodeBabby AI 后重新同步/);
+  assert.doesNotMatch(sanitizeSessionCopyError(new Error('SQLITE_ERROR: no such column'), 'codebuddy-intl'), /WorkBabby/);
   assert.throws(
     () => boundary.assertStandardWindowsPrivilege(() => ({ status: 0, stdout: 'true' }), 'codebuddy-cn'),
-    (error) => error.message === '拒绝以管理员或 elevated 权限运行 CodeDaddy CN',
+    (error) => error.message === '拒绝以管理员或 elevated 权限运行 CodeBabby',
   );
 });

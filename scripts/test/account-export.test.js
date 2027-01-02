@@ -19,7 +19,7 @@ const daemonSource = fs.readFileSync(path.join(scriptsDir, 'daemon.js'), 'utf8')
 const injectSource = fs.readFileSync(path.join(scriptsDir, 'inject.js'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
 
 function tempDataDir(t, prefix) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix || 'workdaddy-transfer-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix || 'workbabby-transfer-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(dir, 'accounts'), { recursive: true });
   return dir;
@@ -66,7 +66,7 @@ async function invokeTransfer(pathname, body, dataDir, overrides = {}) {
     normalizeAccountImportJson: lib.normalizeAccountImportJson, migrateAccountIdentities: lib.migrateAccountIdentities,
     wdCompatText: lib.wdCompatText, updateMeta: lib.updateMeta, invalidateCurrentAccountCache: () => {},
     parseAuthJson: lib.parseAuthJson, decryptLegacyExport: () => { throw new Error('legacy export should not be used'); },
-    EXPORT_PASSPHRASE: 'workdaddy', normalizeSyncPreferences: lib.normalizeSyncPreferences, applyAccountNotes: lib.applyAccountNotes,
+    EXPORT_PASSPHRASE: 'workbabby', normalizeSyncPreferences: lib.normalizeSyncPreferences, applyAccountNotes: lib.applyAccountNotes,
     readTokenRefreshSettings: tokenRefreshSettings.readTokenRefreshSettings,
     setTokenRefreshSettings: tokenRefreshSettings.setTokenRefreshSettings,
     applyThemeByCdp: () => Promise.resolve({ ok: true }), notifyAccountsUpdated: () => {}, ensureDirs: lib.ensureDirs,
@@ -123,7 +123,7 @@ test('导出拆分：迁移导出含凭据，导出设置不含令牌与排序�
   assert.equal(migration.code, 200);
   assert.equal(migration.obj.mode, 'migration');
   assert.equal(migration.obj.count, 2);
-  assert.match(migration.obj.filename, /^WorkDaddy-账号导出-/);
+  assert.match(migration.obj.filename, /^WorkBabby-账号导出-/);
   const migrationPayload = secureTransfer.openEncryptedExport(migration.obj.content, 'accounts', 'pw', 'workbuddy-cn');
   assert.equal(migrationPayload.migration, true);
   assert.match(JSON.stringify(migrationPayload), /refresh-uid-a/);
@@ -133,7 +133,7 @@ test('导出拆分：迁移导出含凭据，导出设置不含令牌与排序�
     preferences: { language: 'zh', accountMask: true, accountNoteHover: false, growthPlanHover: true, creditDetailHover: true, tokenDetailHover: false, injected: 'x' },
   }, dir);
   assert.equal(settings.obj.mode, 'settings');
-  assert.match(settings.obj.filename, /^WorkDaddy-账号设置-/);
+  assert.match(settings.obj.filename, /^WorkBabby-账号设置-/);
   assert.match(settings.obj.content, /"exportType":"account-settings"/);
   const payload = secureTransfer.openEncryptedExport(settings.obj.content, 'account-settings', 'pw', 'workbuddy-cn');
   assert.equal(payload.exportType, 'WorkDaddy-account-settings');
