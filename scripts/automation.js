@@ -856,7 +856,17 @@ function installBuiltinTask(dataDir, file, profile) {
   const managedMarker = () => ({ managed: true, revision: revision || 1, contentHash: builtinContentHash(task), templateScheduleHash: builtinAuxHash(task.schedule), templateTriggerHash: builtinAuxHash(task.trigger) });
 
   if (index === -1) {
-    if (previous || tasks.length >= MAX_TASKS) return { status: 'skipped', revision };
+    // 入口统一规则（任务本体不存在时如何对待旧标记）：
+    // - 任务数已达上限：仍跳过，内置模板不挤占用户额度。
+    // - 无标记（automation-builtins.json 里没有该 id，previous 为 undefined）：新任务，照旧安装。
+    // - 标记是「程序托管标记」（isManagedBuiltinMarker：旧格式布尔 true 或 {managed:true,...}）：
+    //   这只是程序侧遗留标记（上一版本清场/下架或曾分发过但任务本体已丢失），不是用户的选择，
+    //   允许直接重新安装；下面的 writeMarker 会用新标记覆盖旧标记，等价于自动清旧标记再装。
+    //   这样分发名单变化（例如国内版补发曾被清场的模板）不再依赖调用方预先 reAdmit。
+    // - 其它任何已存在的标记（{managed:false} 删除墓碑/用户解除/用户所有，或 false、null 等脏值）：
+    //   不是程序托管标记，仍跳过，绝不复活用户删除、解除或接管的模板。
+    if (tasks.length >= MAX_TASKS) return { status: 'skipped', revision };
+    if (previous !== undefined && !isManagedBuiltinMarker(previous)) return { status: 'skipped', revision };
     task.updatedAt = Date.now();
     writeAutomations(dataDir, tasks.concat(task));
     writeMarker(revision ? managedMarker() : true);
@@ -1012,8 +1022,10 @@ function removeUnlistedBuiltinTasks(dataDir, keepIds) {
   return removed;
 }
 
-// 用户明确要求恢复某个曾下架的内置任务时使用：仅当任务本体不存在时移除旧标记，
-// 让 installBuiltinTask 能重新安装。任务仍存在（用户自己保留/改过）时完全不动。
+// 用户明确要求恢复某个曾下架的内置任务时可显式调用：仅当标记是程序托管标记且任务本体
+// 不存在时移除旧标记。注意常规启动流程已不需要它——installBuiltinTask 入口对「任务不存在 +
+// 托管标记」直接允许重装并覆盖标记；本函数仍保留给显式恢复调用方与测试。
+// managed:false 是用户所有/已解除/删除墓碑，不是可清掉的旧标记，绝不复活。
 function reAdmitBuiltinTask(dataDir, id) {
   const markerFile = path.join(dataDir, 'automation-builtins.json');
   const markers = readBuiltinMarkers(dataDir);

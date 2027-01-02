@@ -226,3 +226,175 @@ test('签到失败不伪装运行成功，暂时性网络失败按 15/30/60 秒�
   assert.equal(recovered.status, 'success');
   assert.equal(timers.length, 3, '签到成功后不再安排重试');
 });
+
+// 复用一个 vm 沙箱切片（从「逐账号失败原因脱敏」到 todayStr 之前，含 startAutomationRun
+// 与暂时性失败重试函数），让自定义任务也能按同样方式验证整轮重试与边界。
+function createTransientRetryHarness() {
+  const src = daemonSource();
+  const summaryStart = src.indexOf('// 逐账号失败原因脱敏');
+  const start = src.indexOf('function startAutomationRun(');
+  const end = src.indexOf('\nfunction todayStr(', start);
+  assert.ok(summaryStart > 0 && summaryStart < start && end > start, 'startAutomationRun 切片必须可定位');
+  const state = {
+    automationRuns: new Map(),
+    timers: [],
+    claimResult: { uid: 'account-a', ok: false, transient: true, code: -1, message: 'fetch failed' },
+    currentTasks: [],
+    skipCheckin: false,
+    cancelTaskIds: new Set(),
+    followUpSteps: 0,
+    notified: 0,
+  };
+  const sandbox = {
+    Date, Math, String, Object, Number, Array, JSON, Error, RegExp, Map, Set, crypto,
+    STANDALONE_WINDOW: true, blockingOpsForStandalone: () => [],
+    standaloneScheduleSlot: () => 'slot', standaloneSkippedSlots: new Map(), standaloneBlockLog: new Map(),
+    automationRuns: state.automationRuns, noteStandaloneBlockedRun: () => {}, log: () => {},
+    createTaskState: () => ({ get: async () => undefined, set: async () => {} }),
+    readAutomationState: () => ({}), writeAutomationState: () => {},
+    DATA_DIR: '', listAccounts: () => [{ uid: 'account-a' }], primaryAccountStore: { get: () => '' }, currentAccount: () => null,
+    accountCreditCache: { order: (accounts) => accounts },
+    claimDailyForUid: async () => state.claimResult,
+    notifyAccountsUpdated: () => { state.notified += 1; },
+    automationHttpRequest: async () => ({}), automationAccountStatus: async () => ({}), routineCloudSend: async () => ({}),
+    normalizeToastOptions: (options) => ({ level: 'info', id: '', duration: 4000, ...options }), pushToastEvent: () => {},
+    usageAnalytics: { track: () => {} },
+    automationFailure: { failureStageOf: () => 'execute_task', readableFailureReason: () => '任务执行失败' },
+    automationSessionRetention: { markRunResult: () => {} },
+    pruneAutomationSessionsForTask: async () => ({ deleted: 0 }),
+    cleanupRoutineCloudSessionsForRun: async () => ({ cleaned: 0, failed: 0 }),
+    refreshWorkBuddySessionList: async () => {},
+    // 定时器触发时会重新读取任务列表：用可变的 currentTasks 模拟禁用/删除。
+    readCurrentAutomations: () => state.currentTasks,
+    setTimeout: (fn, ms) => { state.timers.push({ fn, ms, cleared: false }); return state.timers.length - 1; },
+    clearTimeout: (id) => { if (state.timers[id]) state.timers[id].cleared = true; },
+    PROFILE: { id: 'workbuddy-cn' },
+    executeTask: async (task, opts) => {
+      if (!sandbox.skipCheckin) await opts.accountCheckin({ uid: 'account-a' });
+      if (state.cancelTaskIds.has(task.id)) {
+        const active = Array.from(state.automationRuns.values()).find((run) => run.taskId === task.id && run.status === 'running');
+        if (active) active.stopRequested = true;
+      }
+      // 模拟签到之后的查询状态 / 派猫猫旅行 / 写面板状态等后续步骤：整轮重试会再次执行它们。
+      state.followUpSteps += 1;
+      return { ok: true };
+    },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(src.slice(summaryStart, end) + '\nthis.startAutomationRun = startAutomationRun;', sandbox);
+  state.sandbox = sandbox;
+  return state;
+}
+
+test('自定义任务遇暂时性签到失败同样按 15/30/60 秒重试整轮并重跑后续步骤', async () => {
+  const harness = createTransientRetryHarness();
+  const { sandbox, timers } = harness;
+  const customId = 'daily-checkin-cat-travel-panel-status';
+  const customTask = { id: customId, enabled: true };
+  harness.currentTasks = [customTask];
+
+  // 1) 自定义任务整轮瞬态失败：安排 15 秒重试，且任务后续步骤已执行
+  const failedRun = sandbox.startAutomationRun(customTask, { type: 'pageReady', source: 'panel' });
+  await failedRun.completion;
+  assert.equal(failedRun.status, 'failed', '自定义任务瞬态失败同样如实标记失败');
+  assert.equal(failedRun.error, '部分账号签到失败 请查看运行记录');
+  const firstTimer = timers.filter((item) => !item.cleared).pop();
+  assert.equal(firstTimer && firstTimer.ms, 15000, '自定义任务暂时性失败 15 秒后自动重试整轮');
+  const followUpsAfterFirst = harness.followUpSteps;
+  assert.ok(followUpsAfterFirst >= 1, '签到后的后续步骤已执行');
+
+  // 2) 冷却期跳过（未发起任何签到尝试）不得清掉待执行的重试定时器
+  sandbox.skipCheckin = true;
+  const skippedRun = sandbox.startAutomationRun(customTask, { type: 'retry', source: 'detect' });
+  await skippedRun.completion;
+  assert.equal(skippedRun.status, 'success', skippedRun.error);
+  assert.equal(firstTimer.cleared, false, '冷却期跳过不清掉待执行的重试定时器');
+  sandbox.skipCheckin = false;
+
+  // 3) 定时器到点：重新读取任务并以 retry/network-retry 重跑该自定义任务
+  const realStart = sandbox.startAutomationRun;
+  const started = [];
+  sandbox.startAutomationRun = (current, event) => { started.push([current.id, event]); return { status: 'running' }; };
+  firstTimer.fn();
+  assert.equal(JSON.stringify(started), JSON.stringify([[customId, { type: 'retry', source: 'network-retry' }]]));
+
+  // 4) 后续重试仍按 30s/60s 退避，且整轮重跑包含后续步骤，最多 3 次
+  const followUpsBeforeRetries = harness.followUpSteps;
+  const retryRun1 = realStart(customTask, { type: 'retry', source: 'network-retry' });
+  await retryRun1.completion;
+  assert.ok(harness.followUpSteps > followUpsBeforeRetries, '重试整轮会重跑任务后续步骤');
+  const timer2 = timers[timers.length - 1];
+  assert.equal(timer2.ms, 30000);
+  timer2.fn();
+  const retryRun2 = realStart(customTask, { type: 'retry', source: 'network-retry' });
+  await retryRun2.completion;
+  const timer3 = timers[timers.length - 1];
+  assert.equal(timer3.ms, 60000);
+  timer3.fn();
+  assert.equal(started.length, 3, '每次重试都携带 network-retry 来源');
+  assert.equal(timers.length, 3, '最多自动重试 3 次');
+  const exhausted = realStart(customTask, { type: 'retry', source: 'network-retry' });
+  await exhausted.completion;
+  assert.equal(exhausted.status, 'failed');
+  assert.equal(timers.length, 3, '重试次数用尽后不再安排定时器');
+
+  // 5) 成功一次后停止重试
+  harness.claimResult = { uid: 'account-a', ok: true, code: 0, message: 'OK' };
+  const recovered = realStart(customTask, { type: 'retry', source: 'network-retry' });
+  await recovered.completion;
+  assert.equal(recovered.status, 'success');
+  assert.equal(timers.length, 3, '签到成功后不再安排重试');
+});
+
+test('暂时性签到失败重试保留边界：取消不排重试，任务禁用或删除后到点不再启动', async () => {
+  const harness = createTransientRetryHarness();
+  const { sandbox, timers } = harness;
+  const realStart = sandbox.startAutomationRun;
+  const started = [];
+
+  // 取消的自定义任务即使出现暂时性失败也不排重试
+  const cancelId = 'custom-checkin-cancelled';
+  const cancelTask = { id: cancelId, enabled: true };
+  harness.currentTasks = [cancelTask];
+  harness.cancelTaskIds.add(cancelId);
+  const cancelledRun = realStart(cancelTask, { type: 'pageReady', source: 'panel' });
+  await cancelledRun.completion;
+  assert.equal(cancelledRun.status, 'cancelled');
+  assert.equal(timers.length, 0, '取消的运行不安排重试定时器');
+  harness.cancelTaskIds.clear();
+
+  sandbox.startAutomationRun = (current, event) => { started.push([current.id, event]); return { status: 'running' }; };
+
+  // 任务被禁用：定时器触发时重新读取任务发现 enabled:false，删除状态且不启动重试
+  const disabledId = 'custom-checkin-disabled';
+  const disabledTask = { id: disabledId, enabled: true };
+  harness.currentTasks = [disabledTask];
+  const disabledRun = realStart(disabledTask, { type: 'pageReady', source: 'panel' });
+  await disabledRun.completion;
+  assert.equal(disabledRun.status, 'failed');
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, 15000);
+  harness.currentTasks = [{ ...disabledTask, enabled: false }];
+  timers[0].fn();
+  assert.equal(started.length, 0, '任务禁用后定时器到点不再启动重试');
+  assert.equal(timers.length, 1, '禁用后不再续排下一次重试');
+
+  // 任务被删除：定时器触发时重新读取找不到任务，同样不启动重试
+  const deletedId = 'custom-checkin-deleted';
+  const deletedTask = { id: deletedId, enabled: true };
+  harness.currentTasks = [deletedTask];
+  const deletedRun = realStart(deletedTask, { type: 'pageReady', source: 'panel' });
+  await deletedRun.completion;
+  assert.equal(deletedRun.status, 'failed');
+  assert.equal(timers.length, 2);
+  assert.equal(timers[1].ms, 15000);
+  harness.currentTasks = [];
+  timers[1].fn();
+  assert.equal(started.length, 0, '任务删除后定时器到点不再启动重试');
+  assert.equal(timers.length, 2, '删除后不再续排下一次重试');
+
+  // 空 taskId 不排定时器（仅保留空 id 保护）
+  const anonymousRun = realStart({ enabled: true }, { type: 'pageReady', source: 'panel' });
+  await anonymousRun.completion;
+  assert.equal(timers.length, 2, '空 taskId 不安排重试定时器');
+});

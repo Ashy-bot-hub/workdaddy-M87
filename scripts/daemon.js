@@ -362,7 +362,6 @@ const {
   installBuiltinTask,
   removeBuiltinTasks,
   removeUnlistedBuiltinTasks,
-  reAdmitBuiltinTask,
   detachBuiltinTask,
   tombstoneBuiltinTasks,
   syncBuiltinMarkerAfterManualChange,
@@ -11177,12 +11176,13 @@ function startAutomationRun(task, event = null) {
       if (run.catchUp && typeof wakeAutomationScheduler === 'function') {
         try { wakeAutomationScheduler(); } catch (_) {}
       }
-      if (task.id === 'daily-account-checkin') {
-        // 网络未就绪等暂时性失败在短延迟后自动重试整轮，用户打开应用等待片刻即可完成签到。
-        // 冷却期跳过的运行没有发起任何签到尝试，不能清掉仍在等待的重试定时器。
-        if (transientCheckinFailure && run.status !== 'cancelled') scheduleTransientCheckinRetry(task);
-        else if (checkinAttempts > 0) clearTransientCheckinRetry(task.id);
-      }
+      // 任何使用 account.checkin 的任务（内置或自定义）遇网络未就绪、超时等暂时性失败时，
+      // 都在短延迟后按 15s/30s/60s 自动重试整轮，用户打开应用等待片刻即可完成签到。
+      // 这是选定行为：整轮重试会重跑该任务的后续步骤（如状态查询、猫猫旅行、写面板状态等）；
+      // 用户取消、删除或禁用任务后即停止重试（定时器触发时也会复查任务状态）。
+      // 冷却期跳过的运行没有发起任何签到尝试（checkinAttempts 为 0），不能清掉仍在等待的重试定时器。
+      if (transientCheckinFailure && run.status !== 'cancelled') scheduleTransientCheckinRetry(task);
+      else if (checkinAttempts > 0) clearTransientCheckinRetry(task.id);
       // 云端发送只用于保活跃度：运行结束（无论成功失败）清理本次新建的云端会话，
       // 同时补偿历史失败条目；清理失败保留账本条目并按退避重试。
       try {
@@ -11222,8 +11222,10 @@ function startAutomationRun(task, event = null) {
   return run;
 }
 
-// 内置签到遇网络未就绪、超时等暂时性失败时按 15s/30s/60s 自动重试整轮：
-// 用户打开应用就能完成当天签到，账号页随成功结果通过 notifyAccountsUpdated 即时刷新。
+// 任何使用 account.checkin 的任务（内置或自定义）遇网络未就绪、超时等暂时性失败时，
+// 按 15s/30s/60s 自动重试整轮：用户打开应用就能完成当天签到，账号页随成功结果通过
+// notifyAccountsUpdated 即时刷新。整轮重试会重跑任务后续步骤，这是选定行为；
+// 重试 state 按 taskId 存于 transientCheckinRetries，取消/删除/禁用即停。
 const TRANSIENT_CHECKIN_RETRY_DELAYS_MS = [15000, 30000, 60000];
 const transientCheckinRetries = new Map();
 function clearTransientCheckinRetry(taskId) {
@@ -11235,7 +11237,8 @@ function clearTransientCheckinRetry(taskId) {
 }
 function scheduleTransientCheckinRetry(task) {
   const taskId = String(task && task.id || '');
-  if (taskId !== 'daily-account-checkin') return;
+  // 不再限定内置签到任务：任何任务的暂时性签到失败都适用，仅做空 id 保护。
+  if (!taskId) return;
   const state = transientCheckinRetries.get(taskId) || { attempts: 0, timer: null };
   if (state.timer) clearTimeout(state.timer);
   const delay = TRANSIENT_CHECKIN_RETRY_DELAYS_MS[state.attempts];
@@ -11265,7 +11268,7 @@ function scheduleTransientCheckinRetry(task) {
       }
     } catch (error) {
       transientCheckinRetries.delete(taskId);
-      log('[automation] 暂时性失败后重试签到启动失败: ' + ((error && error.message) || error));
+      log('[automation] 暂时性失败后重试任务启动失败: ' + ((error && error.message) || error));
     }
   }, delay);
   if (state.timer && typeof state.timer.unref === 'function') state.timer.unref();
@@ -24416,6 +24419,8 @@ function handleApi(req, res) {
         writeAutomations(DATA_DIR, allTasks);
         invalidateAutomationsCache();
         wakeAutomationScheduler();
+        // 保存时任务被禁用：顺手清掉尚未触发的暂时性失败重试定时器。
+        if (stored.enabled === false) clearTransientCheckinRetry(stored.id);
         // 签到自动化开关由任务步骤推导 保存任务后通知面板重拉账号快照 避免卡片状态停在旧开关
         try { if (typeof notifyAccountsUpdated === 'function') notifyAccountsUpdated(); } catch (_) {}
         const blockingOps = STANDALONE_WINDOW && typeof blockingOpsForStandalone === 'function' ? blockingOpsForStandalone(stored) : [];
@@ -24563,6 +24568,8 @@ function handleApi(req, res) {
           writeAutomations(DATA_DIR, tasks.filter((task) => !selected.some((item) => item.id === task.id)));
           if (typeof tombstoneBuiltinTasks === 'function') tombstoneBuiltinTasks(DATA_DIR, deletedIds);
           invalidateBuiltinAutomationMarkers();
+          // 删除任务时顺手清掉该任务尚未触发的暂时性失败重试定时器。
+          deletedIds.forEach((id) => clearTransientCheckinRetry(id));
         } else if (action === 'enable' || action === 'disable') {
           if (selected.some(task => !isTaskCompatible(task))) throw new Error('任务使用更新的协议 请升级 WorkBabby 后再编辑');
           const nextEnabled = action === 'enable';
@@ -24572,6 +24579,8 @@ function handleApi(req, res) {
             task.updatedAt = Date.now();
           });
           writeAutomations(DATA_DIR, tasks);
+          // 批量禁用任务时顺手清掉该任务尚未触发的暂时性失败重试定时器。
+          if (!nextEnabled) selected.forEach((task) => clearTransientCheckinRetry(task.id));
         } else if (action === 'run') {
           if (STANDALONE_WINDOW && action === 'run') {
             const blockingOps = [...new Set(selected.flatMap((task) => typeof blockingOpsForStandalone === 'function' ? blockingOpsForStandalone(task) : (taskRunsWithoutHostPage(task) ? [] : ['dom.*'])))].sort();
@@ -31898,13 +31907,9 @@ if (!presetFiles.length) {
   for (const preset of presetFiles) {
     try {
       const file = path.join(__dirname, 'builtin/automations', preset);
-      // 国际版此前不安装任何内置任务，旧版本清场会留下托管标记，installBuiltinTask
-      // 见到标记会当成已下架预设直接跳过。签到模板对它们是新增分发，安装前先清掉
-      // 这类遗留标记，让任务能重新装上。
-      if (PROFILE.capabilities.builtinAutomations === false) {
-        const raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
-        reAdmitBuiltinTask(DATA_DIR, String(raw && raw.id || '').trim());
-      }
+      // 旧托管标记（布尔 true 或 {managed:true,...}）且任务本体不存在时，installBuiltinTask
+      // 入口已统一允许重装并覆盖为新标记，这里不再需要按版本预先清标记；
+      // 墓碑 {managed:false} 仍不会被安装流程复活。
       const result = installBuiltinTask(DATA_DIR, file, PROFILE);
       if (result && result.status === 'upgraded') log(`[automation] 内置任务已升级: ${preset} (revision ${result.revision})`);
       if (preset === 'daily-account-checkin.json') clearCheckinRetryCooldownState();

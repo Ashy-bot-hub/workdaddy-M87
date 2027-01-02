@@ -157,18 +157,57 @@ test('连续登录奖励任务结构合法，只装有两个国产产品，带�
   assert.match(rawTravel, /"key":"detectNextAt","value":"\{\{runtime\.time\.nextDayMs\}\}"/, '次数用完与未领养时下次检测放到次日零点');
   assert.match(rawTravel, /"values":\["\{\{runtime\.time\.epochMs\}\}",300000\],"saveAs":"nextDetectAt"/, '失败后 5 分钟重试');
 });
-test('WorkBuddy AI 首次分发每日签到模板时越过旧清场标记装上', (t) => {
-  const root = tempDir(t, 'workbabby-builtin-ai-');
+test('旧托管标记且任务不存在时 installBuiltinTask 直接重新安装并覆盖标记', (t) => {
   const file = path.join(builtinDir, 'daily-account-checkin.json');
-  fs.writeFileSync(path.join(root, 'automation-builtins.json'), JSON.stringify({
-    'daily-account-checkin': { managed: true, revision: 3, contentHash: 'old' },
-  }));
-  assert.equal(installBuiltinTask(root, file, PROFILES['workbuddy-ai']).status, 'skipped', '没有重新接纳会被旧标记挡住');
-  assert.equal(reAdmitBuiltinTask(root, 'daily-account-checkin'), true, '任务本体不存在时清掉旧标记');
-  assert.equal(installBuiltinTask(root, file, PROFILES['workbuddy-ai']).status, 'installed');
-  const task = JSON.parse(fs.readFileSync(path.join(root, 'automations.json'), 'utf8')).find((item) => item.id === 'daily-account-checkin');
-  assert.equal(task.enabled, true, '签到模板装上后默认开启');
-  assert.equal(reAdmitBuiltinTask(root, 'daily-account-checkin'), false, '任务已存在时不得动标记');
+  const preset = readPreset('daily-account-checkin.json');
+  // 旧格式布尔 true（国内版守住旧清场标记的场景）与托管对象标记（国际版新增分发）
+  // 都只是程序侧遗留标记，且任务本体不存在，入口应直接安装并写成新的托管对象标记。
+  for (const [profileId, marker] of [
+    ['workbuddy-ai', { managed: true, revision: 3, contentHash: 'old' }],
+    ['workbuddy-cn', true],
+  ]) {
+    const root = tempDir(t, 'workbabby-builtin-readmit-');
+    const markerFile = path.join(root, 'automation-builtins.json');
+    fs.writeFileSync(markerFile, JSON.stringify({ [preset.id]: marker }));
+    assert.equal(installBuiltinTask(root, file, PROFILES[profileId]).status, 'installed', profileId + ' 任务缺失时旧托管标记不再挡住安装');
+    const task = JSON.parse(fs.readFileSync(path.join(root, 'automations.json'), 'utf8')).find((item) => item.id === preset.id);
+    assert.equal(task.enabled, true, '签到模板装上后默认开启');
+    const written = JSON.parse(fs.readFileSync(markerFile, 'utf8'))[preset.id];
+    assert.equal(written.managed, true, '旧标记被覆盖为新的托管对象标记');
+    assert.equal(written.revision, preset.revision, '标记记录当前模板 revision');
+    assert.match(String(written.contentHash || ''), /^[0-9a-f]{64}$/, '标记记录模板内容哈希');
+    assert.ok(written.templateScheduleHash && written.templateTriggerHash, '标记记录模板调度与触发哈希');
+    assert.equal(reAdmitBuiltinTask(root, preset.id), false, '任务已存在时 reAdmit 不得动标记');
+  }
+});
+test('任务已存在时旧布尔标记的升级语义不受入口改动影响', (t) => {
+  const file = path.join(builtinDir, 'daily-account-checkin.json');
+  const preset = readPreset('daily-account-checkin.json');
+  const root = tempDir(t, 'workbabby-builtin-legacy-upgrade-');
+  const profile = PROFILES['workbuddy-cn'];
+  assert.equal(installBuiltinTask(root, file, profile).status, 'installed');
+  const markerFile = path.join(root, 'automation-builtins.json');
+  // 回退成旧版「只有布尔 true」的标记：任务本体内容未改，仍应走升级而不是被当成用户改动。
+  fs.writeFileSync(markerFile, JSON.stringify({ [preset.id]: true }));
+  assert.equal(installBuiltinTask(root, file, profile).status, 'upgraded', '任务已存在且内容未改时旧布尔标记照旧升级');
+  const marker = JSON.parse(fs.readFileSync(markerFile, 'utf8'))[preset.id];
+  assert.equal(marker.managed, true);
+  assert.equal(marker.revision, preset.revision);
+  const tasks = JSON.parse(fs.readFileSync(path.join(root, 'automations.json'), 'utf8'));
+  assert.equal(tasks.filter((item) => item.id === preset.id).length, 1, '升级不新建重复任务');
+});
+
+test('非托管标记（墓碑或缺少 managed:true 的对象）且任务不存在时仍跳过不复活', (t) => {
+  const file = path.join(builtinDir, 'daily-account-checkin.json');
+  for (const marker of [{ managed: false }, { revision: 2, contentHash: 'x' }, false, null, 'legacy']) {
+    const root = tempDir(t, 'workbabby-builtin-tombstone-');
+    fs.writeFileSync(path.join(root, 'automation-builtins.json'), JSON.stringify({ 'daily-account-checkin': marker }));
+    assert.equal(installBuiltinTask(root, file, PROFILES['workbuddy-cn']).status, 'skipped', '非托管标记不得被当成旧托管标记: ' + JSON.stringify(marker));
+    assert.equal(fs.existsSync(path.join(root, 'automations.json')), false, '不写入任何任务');
+    const markers = JSON.parse(fs.readFileSync(path.join(root, 'automation-builtins.json'), 'utf8'));
+    assert.deepEqual(markers['daily-account-checkin'], marker, '原标记保持原样');
+    assert.equal(reAdmitBuiltinTask(root, 'daily-account-checkin'), false, 'reAdmit 也不复活用户侧标记');
+  }
 });
 test('CodeBabby 拒绝为 session.create 指定工作目录，协议文案按产品如实说明', () => {
   const task = (step, wrapper) => ({
