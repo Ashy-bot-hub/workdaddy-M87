@@ -2,9 +2,12 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
+const childProcess = require('node:child_process');
 const clientTemp = require('./client-temp.js');
 const sessionSync = require('./session-sync.js');
 const setupBackupCleanup = require('./setup-backup-cleanup.js');
+const dataDirMigration = require('./data-dir-migration.js');
 
 const LOG_AUX_MAX_AGE_DAYS = 7;
 const SYNC_BACKUP_KEEP_DEFAULT = 1;
@@ -636,6 +639,180 @@ async function inspectBackups(layout, options = {}) {
   return (await inspectBackupsDetailed(layout, options)).data;
 }
 
+// —— 旧版数据目录（品牌改名 WorkDaddy → WorkBabby 后保留的旧目录）——
+// 只在存在迁移标记且旧品牌根目录仍是真实目录（非兼容链接）、路径严格等于
+// appSupport 下的旧品牌根目录、且与当前数据目录互不包含时才可清理。
+// 清理动作只移入系统回收站，任何平台找不到回收站方式时失败，绝不永久删除。
+function resolveLegacyDataDirOptions(options = {}) {
+  return {
+    appSupport: absolutePath(options.appSupport),
+    dataDir: absolutePath(options.dataDir),
+    platform: options.platform || process.platform,
+    moveToTrash: typeof options.moveToTrash === 'function' ? options.moveToTrash : null,
+  };
+}
+
+function inspectLegacyDataDir(options = {}) {
+  const resolved = resolveLegacyDataDirOptions(options);
+  const result = { supported: false, path: '', reason: '', marker: null };
+  if (!resolved.appSupport) { result.reason = 'unsupported'; return result; }
+  const currentRoot = dataDirMigration.currentBrandDataRoot(resolved.appSupport);
+  const expectedLegacy = dataDirMigration.legacyBrandDataRoot(resolved.appSupport);
+  const marker = dataDirMigration.readMarker(currentRoot);
+  result.marker = marker;
+  if (!marker) { result.reason = 'marker-missing'; return result; }
+  // 已清理过的标记不再展示入口。
+  if (marker.legacyCleanedAt) { result.reason = 'already-cleaned'; return result; }
+  const claimed = String(marker.legacyRoot || marker.source || '').trim();
+  // 标记里的旧路径必须严格指向默认旧品牌根目录，拒绝任意路径。
+  if (claimed && !samePath(claimed, expectedLegacy)) { result.reason = 'unsafe-path'; return result; }
+  const keepsLegacy = marker.keptLegacy === true || marker.mode === 'merge' || marker.mode === 'copy' || !!marker.legacyRoot;
+  if (!keepsLegacy) { result.reason = 'legacy-not-kept'; return result; }
+  let stat;
+  try { stat = fs.lstatSync(expectedLegacy); } catch (_) { result.reason = 'legacy-missing'; return result; }
+  // 兼容链接（junction/符号链接）不占额外空间，不视为可清理的旧目录。
+  if (stat.isSymbolicLink() || !stat.isDirectory()) { result.reason = 'legacy-not-directory'; return result; }
+  if (resolved.dataDir) {
+    if (samePath(expectedLegacy, resolved.dataDir)) { result.reason = 'current-data-dir'; return result; }
+    if (dataDirMigration.isPathInside(expectedLegacy, resolved.dataDir)) { result.reason = 'inside-current-data-dir'; return result; }
+    if (dataDirMigration.isPathInside(resolved.dataDir, expectedLegacy)) { result.reason = 'contains-current-data-dir'; return result; }
+  }
+  result.supported = true;
+  result.path = expectedLegacy;
+  result.reason = '';
+  return result;
+}
+
+async function measureLegacyDataDir(target) {
+  const empty = { supported: false, path: '', bytes: 0, files: 0, cleanableBytes: 0, cleanableCount: 0, incomplete: false, reason: target.reason || '' };
+  if (!target || !target.supported) return empty;
+  const measured = await measureTree(target.path);
+  return {
+    supported: true,
+    path: target.path,
+    bytes: measured.bytes,
+    files: measured.files,
+    cleanableBytes: measured.bytes,
+    cleanableCount: 1,
+    incomplete: !!measured.incomplete,
+    reason: '',
+  };
+}
+
+async function previewLegacyDataCleanup(options = {}) {
+  return measureLegacyDataDir(inspectLegacyDataDir(options));
+}
+
+// 平台默认回收站实现：Windows 走 VisualBasic.FileIO 发送到回收站（路径经环境变量传入
+// 避免命令行注入），macOS 移入 ~/.Trash，Linux 用 gio trash / trash-put；失败抛错不永久删除。
+function movePathToSystemTrash(targetPath, platform) {
+  const platformName = platform || process.platform;
+  if (platformName === 'win32') {
+    const script = "Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($env:WORKBABBY_TRASH_TARGET, [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs, [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin)";
+    const result = childProcess.spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      env: { ...process.env, WORKBABBY_TRASH_TARGET: targetPath },
+      windowsHide: true,
+      timeout: 120000,
+    });
+    if (result.error || result.status !== 0) throw new Error('recycle-bin-unavailable');
+    return;
+  }
+  if (platformName === 'darwin') {
+    const trashDir = path.join(os.homedir(), '.Trash');
+    fs.mkdirSync(trashDir, { recursive: true });
+    const destination = path.join(trashDir, path.basename(targetPath) + '-' + Date.now());
+    fs.renameSync(targetPath, destination);
+    return;
+  }
+  if (platformName === 'linux') {
+    const attempts = [
+      ['gio', ['trash', '--', targetPath]],
+      ['trash-put', ['--', targetPath]],
+    ];
+    for (const [command, args] of attempts) {
+      const result = childProcess.spawnSync(command, args, { windowsHide: true, timeout: 120000 });
+      if (!result.error && result.status === 0) return;
+    }
+    throw new Error('recycle-bin-unavailable');
+  }
+  throw new Error('recycle-bin-unavailable');
+}
+
+async function moveLegacyDataDirToTrash(targetPath, options = {}) {
+  const resolved = resolveLegacyDataDirOptions(options);
+  const impl = resolved.moveToTrash || ((target) => movePathToSystemTrash(target, resolved.platform));
+  await impl(targetPath);
+  // 移入回收站后原路径必须消失；仍存在视为失败，保留原状由调用方如实返回。
+  let stillExists = false;
+  try { fs.lstatSync(targetPath); stillExists = true; } catch (_) {}
+  if (stillExists) throw new Error('recycle-bin-failed');
+}
+
+function updateMarkerAfterLegacyCleanup(appSupport, cleanedAt, bytes) {
+  try {
+    const currentRoot = dataDirMigration.currentBrandDataRoot(appSupport);
+    const marker = dataDirMigration.readMarker(currentRoot);
+    if (!marker) return false;
+    const next = {
+      ...marker,
+      keptLegacy: false,
+      legacyCleanedAt: new Date(cleanedAt).toISOString(),
+      legacyCleanedBytes: Math.max(0, Math.floor(Number(bytes) || 0)),
+    };
+    delete next.source;
+    delete next.legacyRoot;
+    fs.mkdirSync(currentRoot, { recursive: true });
+    const file = dataDirMigration.markerPath(currentRoot);
+    const temporary = file + '.tmp.' + process.pid;
+    fs.writeFileSync(temporary, JSON.stringify(next, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(temporary, file);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function runLegacyDataCleanup(options = {}) {
+  const resolved = resolveLegacyDataDirOptions(options);
+  const empty = { ok: false, supported: false, removed: 0, removedBytes: 0, skipped: 0, files: 0, error: '' };
+  // 清理前重做安全校验：路径严格等于期望旧目录、非链接、与当前数据目录不重叠。
+  const target = inspectLegacyDataDir(resolved);
+  if (!target.supported) {
+    return { ...empty, reason: target.reason || 'unsupported', error: '旧版数据目录不可清理' };
+  }
+  // 旧品牌 daemon 仍在运行时不清理，避免移走正在写入的旧目录。
+  if (dataDirMigration.legacyDaemonRunning(target.path)) {
+    return { ...empty, supported: true, reason: 'legacy-daemon-running', error: '旧版程序仍在运行 请先退出' };
+  }
+  const presetMeasured = options.measured && typeof options.measured === 'object'
+    && Number.isFinite(Number(options.measured.bytes)) && Number.isFinite(Number(options.measured.files))
+    ? { bytes: Math.max(0, Number(options.measured.bytes) || 0), files: Math.max(0, Number(options.measured.files) || 0) }
+    : null;
+  const measured = presetMeasured || await measureTree(target.path);
+  try {
+    await moveLegacyDataDirToTrash(target.path, resolved);
+  } catch (error) {
+    return {
+      ...empty,
+      supported: true,
+      reason: 'trash-failed',
+      error: '移入回收站失败 请重试',
+    };
+  }
+  const cleanedAt = Date.now();
+  const markerUpdated = updateMarkerAfterLegacyCleanup(resolved.appSupport, cleanedAt, measured.bytes);
+  return {
+    ok: true,
+    supported: true,
+    removed: 1,
+    removedBytes: measured.bytes,
+    skipped: 0,
+    files: measured.files,
+    cleanedAt,
+    markerUpdated,
+  };
+}
+
 // 数据所在磁盘的剩余与总容量。Node 18.15+ 的 statfsSync 在三平台可用；
 // 老运行时或受限环境返回 null，由界面隐藏该行，不影响存储统计。
 function readDiskSpaceSync(dir, statfsImpl) {
@@ -655,13 +832,13 @@ function readDiskSpaceSync(dir, statfsImpl) {
 
 // 上次清理摘要：只记录时间、数量与字节数，不落任何路径或文件名。
 function readCleanupState(dataDir) {
-  const state = { logs: null, backups: null, setupBackup: null };
+  const state = { logs: null, backups: null, setupBackup: null, legacyDataDir: null };
   try {
     const file = path.join(dataDir, CLEANUP_STATE_FILE);
     const stat = fs.lstatSync(file);
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size > CLEANUP_STATE_MAX_BYTES) return state;
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    for (const key of ['logs', 'backups', 'setupBackup']) {
+    for (const key of ['logs', 'backups', 'setupBackup', 'legacyDataDir']) {
       const item = parsed && parsed[key];
       if (!item || typeof item !== 'object') continue;
       const at = Number(item.at);
@@ -675,7 +852,7 @@ function readCleanupState(dataDir) {
       if (key !== 'logs') {
         record.retainedRecovery = Math.max(0, Math.floor(Number(item.retainedRecovery) || 0));
       }
-      if (key === 'setupBackup') {
+      if (key === 'setupBackup' || key === 'legacyDataDir') {
         record.failed = Math.max(0, Math.floor(Number(item.failed) || 0));
       }
       state[key] = record;
@@ -692,6 +869,7 @@ function writeCleanupState(dataDir, state) {
       logs: state.logs || null,
       backups: state.backups || null,
       setupBackup: state.setupBackup || null,
+      legacyDataDir: state.legacyDataDir || null,
     }) + '\n', { mode: 0o600 });
     fs.renameSync(temp, file);
   } catch (_) {}
@@ -708,7 +886,7 @@ function readUsageCache(dataDir, profile) {
     const categories = parsed.categories && typeof parsed.categories === 'object' ? parsed.categories : {};
     const previews = parsed.previews && typeof parsed.previews === 'object' ? parsed.previews : {};
     const result = { categories: {}, previews: {} };
-    for (const key of ['clientTemp', 'logs', 'backups', 'clientData', 'setupBackup']) {
+    for (const key of ['clientTemp', 'logs', 'backups', 'clientData', 'setupBackup', 'legacyDataDir']) {
       const item = categories[key];
       if (!item || typeof item !== 'object' || !item.data || typeof item.data !== 'object') continue;
       const updatedAt = Number(item.updatedAt);
@@ -733,7 +911,7 @@ function readUsageCache(dataDir, profile) {
   } catch (_) { return null; }
 }
 
-function writeUsageCache(dataDir, profile, states, previews) {
+function writeUsageCache(dataDir, profile, states, previews, legacyState) {
   try {
     const payload = {
       version: USAGE_CACHE_VERSION,
@@ -746,6 +924,10 @@ function writeUsageCache(dataDir, profile, states, previews) {
       const state = states[key];
       if (!state || !state.data || !state.updatedAt) continue;
       payload.categories[key] = { data: state.data, updatedAt: state.updatedAt };
+    }
+    // 旧版数据目录单独缓存：它属于旧品牌迁移用户的可选清理项，不参与主统计刷新状态。
+    if (legacyState && legacyState.data && legacyState.updatedAt) {
+      payload.categories.legacyDataDir = { data: legacyState.data, updatedAt: legacyState.updatedAt };
     }
     for (const key of ['clientTemp', 'logs', 'backups', 'setupBackup']) {
       const preview = previews[key];
@@ -777,6 +959,10 @@ function createStorageUsageService(options = {}) {
     ...resolveSetupBackupOptions({ ...options, profileId: profile.id || '' }),
     dataDir,
   };
+  // 旧版数据目录清理入口：只有拿到 appSupport 才启用，未传时完全不出现该分类。
+  // 它不进入主 categoryKeys/刷新状态：旧目录可能含数万文件，独立后台测量且只测一次，
+  // 绝不拖慢主存储占用（合计与四类构成）的计算与「计算中」状态。
+  const legacyDataOptions = resolveLegacyDataDirOptions({ ...options, dataDir, platform });
   const categoryKeys = ['clientTemp', 'logs', 'backups', 'clientData'];
   if (setupBackupOptions.appDir) categoryKeys.push('setupBackup');
   const previewKeys = ['clientTemp', 'logs', 'backups'];
@@ -785,6 +971,7 @@ function createStorageUsageService(options = {}) {
   for (const key of categoryKeys) {
     states[key] = { data: null, updatedAt: 0, scanning: false, error: null, inFlight: null };
   }
+  const legacyState = { data: null, updatedAt: 0, scanning: false, error: null, inFlight: null };
   const previews = {};
   for (const key of previewKeys) previews[key] = null;
   const cachedUsage = readUsageCache(dataDir, profile);
@@ -795,12 +982,17 @@ function createStorageUsageService(options = {}) {
       states[key].data = item.data;
       states[key].updatedAt = item.updatedAt;
     }
+    const legacyCached = cachedUsage.categories.legacyDataDir;
+    if (legacyCached && legacyCached.data && legacyCached.data.supported === true) {
+      legacyState.data = legacyCached.data;
+      legacyState.updatedAt = legacyCached.updatedAt;
+    }
     for (const key of Object.keys(previews)) {
       if (cachedUsage.previews[key]) previews[key] = cachedUsage.previews[key];
     }
   }
   function persistUsageCache() {
-    writeUsageCache(dataDir, profile, states, previews);
+    writeUsageCache(dataDir, profile, states, previews, legacyState);
   }
   // 服务生命周期内复用已解析的客户端数据缓存，避免每次刷新都同步重读并解析大 JSON。
   const clientDataCacheMemory = { roots: null };
@@ -894,6 +1086,70 @@ function createStorageUsageService(options = {}) {
     const state = states[key];
     if (refresh || !state.data || Date.now() - state.updatedAt > staleMs) startScan(key);
   }
+  // 旧版数据目录独立后台测量：只在检测到真实旧目录时执行，结果落盘缓存，
+  // 之后不再自动重扫（旧目录是历史静态数据），也不计入主 overview 的 refreshing。
+  let legacyScanSeq = 0;
+  function startLegacyScan() {
+    if (legacyState.inFlight) return legacyState.inFlight;
+    const seq = ++legacyScanSeq;
+    legacyState.scanning = true;
+    legacyState.error = null;
+    const promise = Promise.resolve()
+      .then(async () => {
+        const inspection = inspectLegacyDataDir(legacyDataOptions);
+        if (!inspection.supported) {
+          if (seq !== legacyScanSeq) return null;
+          legacyState.data = null;
+          legacyState.updatedAt = 0;
+          persistUsageCache();
+          return null;
+        }
+        const data = await measureLegacyDataDir(inspection);
+        // 测量期间旧目录已被清理或换了路径：丢弃过期结果，不把已删数据写回缓存。
+        if (seq !== legacyScanSeq) return null;
+        legacyState.data = { ...data, supported: true };
+        legacyState.updatedAt = Date.now();
+        legacyState.error = null;
+        persistUsageCache();
+        return legacyState.data;
+      })
+      .catch((error) => {
+        if (seq === legacyScanSeq) legacyState.error = error && error.message ? error.message : String(error || '统计失败');
+      })
+      .then(() => {
+        if (seq !== legacyScanSeq) return;
+        legacyState.scanning = false;
+        legacyState.inFlight = null;
+      });
+    legacyState.inFlight = promise;
+    return promise;
+  }
+  // 只有确实存在可清理旧目录时才返回分类；没有旧目录时分类完全省略，界面不显示该项。
+  function legacyOverviewView() {
+    if (!legacyDataOptions.appSupport) return null;
+    const inspection = inspectLegacyDataDir(legacyDataOptions);
+    if (!inspection.supported) return null;
+    const cachedValid = !!(legacyState.data && legacyState.data.supported === true &&
+      (!legacyState.data.path || samePath(legacyState.data.path, inspection.path)));
+    // 主分类仍在扫描时先让主占用算完（几秒内出结果），再在后续轮询里启动旧目录后台测量。
+    const mainScanning = Object.values(states).some((state) => state.scanning);
+    if (!cachedValid && !legacyState.inFlight && !mainScanning) startLegacyScan();
+    const waitingForMain = !cachedValid && !legacyState.error && mainScanning;
+    const base = cachedValid ? legacyState.data : { bytes: 0, files: 0, cleanableBytes: 0, cleanableCount: 0, incomplete: false };
+    return {
+      supported: true,
+      path: inspection.path,
+      bytes: Number(base.bytes) || 0,
+      files: Number(base.files) || 0,
+      cleanableBytes: Number(base.cleanableBytes) || 0,
+      cleanableCount: Number(base.cleanableCount) || 0,
+      incomplete: !!base.incomplete,
+      scanning: !!legacyState.scanning || !!legacyState.inFlight || waitingForMain,
+      updatedAt: cachedValid ? legacyState.updatedAt : 0,
+      error: cachedValid ? null : (legacyState.error || null),
+      lastResult: cleanupState.legacyDataDir || null,
+    };
+  }
   // 清理核对优先命中上次统计留下的匿名清单，过期时后台静默重扫并继续返回缓存，保证点击即时响应。
   function cachedPreview(key) {
     const entry = previews[key];
@@ -960,6 +1216,9 @@ function createStorageUsageService(options = {}) {
       for (const key of categoryKeys) {
         categories[key] = key === 'clientTemp' ? clientTempView() : categoryView(key);
       }
+      // 旧版数据目录只在真实存在时加入分类（缺失时完全不出现），且不参与 refreshing。
+      const legacyView = legacyOverviewView();
+      if (legacyView) categories.legacyDataDir = legacyView;
       const refreshing = Object.values(states).some((state) => state.scanning);
       const updatedAt = Math.max(...Object.values(states).map((state) => state.updatedAt || 0));
       // 可清理合计只累加互不重叠的清理入口（临时文件、运行日志、同步备份、安装回滚点）。
@@ -1054,6 +1313,53 @@ function createStorageUsageService(options = {}) {
         return result;
       });
     },
+    previewLegacyDataCleanup() {
+      const inspection = inspectLegacyDataDir(legacyDataOptions);
+      if (!inspection.supported) return measureLegacyDataDir(inspection);
+      // 已有同路径实测缓存时直接返回，避免点击清理时重新遍历数万文件；
+      // 未缓存或旧目录已变化时等待后台测量/按需测量一次并写回缓存。
+      if (legacyState.data && legacyState.data.supported === true && samePath(legacyState.data.path, inspection.path)) {
+        return Promise.resolve({ ...legacyState.data });
+      }
+      const wait = legacyState.inFlight || startLegacyScan();
+      return Promise.resolve(wait).then(() => {
+        const latest = inspectLegacyDataDir(legacyDataOptions);
+        if (!latest.supported) return measureLegacyDataDir(latest);
+        if (legacyState.data && legacyState.data.supported === true && samePath(legacyState.data.path, latest.path)) {
+          return { ...legacyState.data };
+        }
+        return measureLegacyDataDir(latest);
+      });
+    },
+    runLegacyDataCleanup(cleanupOptions = {}) {
+      // 已有本路径实测缓存时复用体积与文件数，确认清理时无需再遍历一次大目录。
+      const cachedMeasure = legacyState.data && legacyState.data.supported === true && legacyDataOptions.appSupport &&
+        legacyState.data.path && samePath(legacyState.data.path, dataDirMigration.legacyBrandDataRoot(legacyDataOptions.appSupport))
+        ? { bytes: legacyState.data.bytes, files: legacyState.data.files }
+        : null;
+      const runOptions = {
+        ...(cachedMeasure ? { measured: cachedMeasure } : {}),
+        ...legacyDataOptions, ...cleanupOptions,
+        appSupport: legacyDataOptions.appSupport, dataDir, platform,
+      };
+      return runLegacyDataCleanup(runOptions).then((result) => {
+        if (!result || result.ok !== true) return result;
+        cleanupState.legacyDataDir = {
+          at: now(), removed: result.removed, removedBytes: result.removedBytes,
+          skipped: result.skipped, failed: 0,
+        };
+        writeCleanupState(dataDir, cleanupState);
+        // 旧目录已移入回收站：清掉独立测量状态，下一次 overview 不再出现该项。
+        legacyScanSeq += 1;
+        legacyState.data = null;
+        legacyState.updatedAt = 0;
+        legacyState.error = null;
+        legacyState.scanning = false;
+        legacyState.inFlight = null;
+        persistUsageCache();
+        return result;
+      });
+    },
     warm() {
       if (warmActive) return;
       const staleKeys = categoryKeys.filter((key) => {
@@ -1071,6 +1377,7 @@ function createStorageUsageService(options = {}) {
         });
     },
     refresh(key) {
+      if (key === 'legacyDataDir') return legacyDataOptions.appSupport ? startLegacyScan() : Promise.resolve();
       if (key && states[key]) return startScan(key);
       return Promise.all(Object.keys(states).map((name) => startScan(name)));
     },
@@ -1082,5 +1389,6 @@ module.exports = {
   resolveStorageLayout, measureTree, inspectClientData, inspectBackups,
   planLogCleanup, runLogCleanup, previewSyncBackupCleanup, runSyncBackupCleanup,
   inspectSetupBackupItems, previewSetupBackupCleanup, runSetupBackupCleanup,
+  inspectLegacyDataDir, previewLegacyDataCleanup, runLegacyDataCleanup,
   createStorageUsageService,
 };

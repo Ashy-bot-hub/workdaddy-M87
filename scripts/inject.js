@@ -5042,6 +5042,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     '清理安装备份失败 请重试': 'Could not clean install backups. Try again.',
     '仅清理本产品的旧安装回滚点 活跃回滚点和其它产品的备份会保留': 'Cleans only old install rollback points of this product. Active rollback points and backups of other products are kept.',
     '已清理 {n} 个安装备份 释放 {size}': 'Cleaned {n} install backups, freed {size}',
+    // —— 旧版数据目录清理（品牌改名迁移后保留的旧目录，移入系统回收站）——
+    '旧版数据目录': 'Legacy data directory',
+    '迁移后保留的旧版数据 确认迁移无误后可移入回收站': 'Legacy data kept after migration. Move it to the recycle bin once you confirm the migration is complete.',
+    '清理旧版数据目录': 'Clean legacy data directory',
+    '将旧版数据目录移入系统回收站 不会直接删除': 'Moves the legacy data directory to the system recycle bin. Nothing is permanently deleted.',
+    '移入回收站 释放 {size}': 'Move to recycle bin, free {size}',
+    '移入回收站': 'Move to recycle bin',
+    '已清理旧版数据 释放 {size}': 'Cleaned legacy data, freed {size}',
+    '清理旧版数据失败 请重试': 'Could not clean legacy data. Try again.',
+    '没有可清理的旧版数据': 'No legacy data to clean',
     ' 跳过 {n} 个': ', skipped {n}',
     ' 保留 {m} 份待恢复备份': ', kept {m} recovery backup(s)',
     '统计失败 请重新刷新': 'Could not calculate. Refresh again.',
@@ -38848,6 +38858,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
                 '<span class="wbs-storage-row-size" id="wbs-storage-row-setup-backup-val">计算中</span>' +
                 '<button type="button" class="wbs-modal-btn wbs-storage-clean" id="wbs-storage-row-setup-backup-clean" disabled>清理</button>' +
               '</li>' +
+              '<li class="wbs-storage-row" id="wbs-storage-row-legacy-data" style="display:none">' +
+                '<span class="wbs-storage-ico wbs-ico-backups">' + storageIcons.backups + '</span>' +
+                '<span class="wbs-storage-row-main"><span class="wbs-storage-row-name">旧版数据目录</span>' +
+                '<span class="wbs-storage-row-sub" id="wbs-storage-row-legacy-data-sub"></span></span>' +
+                '<span class="wbs-storage-row-size" id="wbs-storage-row-legacy-data-val">计算中</span>' +
+                '<button type="button" class="wbs-modal-btn wbs-storage-clean" id="wbs-storage-row-legacy-data-clean" disabled>清理</button>' +
+              '</li>' +
               '<li class="wbs-storage-row" id="wbs-storage-client-data">' +
                 '<span class="wbs-storage-ico wbs-ico-client">' + storageIcons.client + '</span>' +
                 '<span class="wbs-storage-row-main"><span class="wbs-storage-row-name">客户端数据</span>' +
@@ -39102,6 +39119,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       var setupBackupSub = card.querySelector('#wbs-storage-row-setup-backup-sub');
       var setupBackupVal = card.querySelector('#wbs-storage-row-setup-backup-val');
       var setupBackupClean = card.querySelector('#wbs-storage-row-setup-backup-clean');
+      var legacyDataRow = card.querySelector('#wbs-storage-row-legacy-data');
+      var legacyDataSub = card.querySelector('#wbs-storage-row-legacy-data-sub');
+      var legacyDataVal = card.querySelector('#wbs-storage-row-legacy-data-val');
+      var legacyDataClean = card.querySelector('#wbs-storage-row-legacy-data-clean');
       var pollTimer = null;
       var autoTimer = null;
       var refreshBusy = false;
@@ -39261,6 +39282,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         setStatus('');
         if (refreshBusy) setRefreshBusy(false);
         renderRows();
+        // 旧版数据目录独立后台测量：只轮询刷新该行，不让整张存储卡停在计算中。
+        var legacyData = categories.legacyDataDir;
+        if (legacyData && legacyData.supported === true && legacyData.scanning) schedulePoll(silent);
       }
       function failClientScan() {
         if (clientState !== 'scanning') return;
@@ -39379,6 +39403,33 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         setText(setupBackupSub, line);
         if (setupBackupClean) setupBackupClean.disabled = false;
       }
+      // 旧版数据目录行只在后台确认存在可清理的旧目录时显示 清理只移入系统回收站
+      function renderLegacyDataRow() {
+        if (!legacyDataRow) return;
+        var categories = lastData && lastData.categories || null;
+        var data = categories && categories.legacyDataDir;
+        if (!data || data.supported !== true) {
+          legacyDataRow.style.display = 'none';
+          if (legacyDataClean) legacyDataClean.disabled = true;
+          return;
+        }
+        legacyDataRow.style.display = '';
+        if (calculating || (data.scanning && !data.updatedAt)) {
+          setText(legacyDataVal, wbsCleanupTr('计算中'));
+          setText(legacyDataSub, '');
+          if (legacyDataClean) legacyDataClean.disabled = true;
+          return;
+        }
+        if (data.error && !data.updatedAt) {
+          setText(legacyDataVal, wbsCleanupTr('统计失败'));
+          setText(legacyDataSub, '');
+          if (legacyDataClean) legacyDataClean.disabled = true;
+          return;
+        }
+        setText(legacyDataVal, size(data.bytes));
+        setText(legacyDataSub, wbsCleanupTr('迁移后保留的旧版数据 确认迁移无误后可移入回收站'));
+        if (legacyDataClean) legacyDataClean.disabled = false;
+      }
       function renderRows() {
         var categories = lastData && lastData.categories || null;
         CLEAN_ROWS.forEach(function (row) {
@@ -39395,6 +39446,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           renderCategoryRow(row, data, row.kind === 'temp' && !!data && data.supported === false);
         });
         renderSetupBackupRow();
+        renderLegacyDataRow();
       }
       function renderRowsFailure() {
         CLEAN_ROWS.forEach(function (row) {
@@ -39414,6 +39466,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           showRetry(r.retry, true);
         });
         renderSetupBackupRow();
+        renderLegacyDataRow();
       }
       // 安装备份两步确认：先取不含路径与目录名的预览，确认后再执行清理
       function openSetupBackupConfirm(button) {
@@ -39481,6 +39534,56 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       if (setupBackupClean) setupBackupClean.addEventListener('click', function () {
         openSetupBackupConfirm(setupBackupClean);
+      });
+      // 旧版数据目录两步确认：先预览占用 再确认移入系统回收站 清理后旧行自动隐藏
+      function openLegacyDataConfirm(button) {
+        if (!button || button.disabled) return;
+        var endpoint = '/api/storage/legacy-data/cleanup';
+        var original = (button.textContent || '').trim() || wbsCleanupTr('清理');
+        button.disabled = true;
+        button.textContent = wbsCleanupTr('核对中');
+        api(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ preview: true }) }).then(function (result) {
+          button.textContent = original;
+          if (!result || result.ok === false || result.supported !== true) {
+            button.disabled = false;
+            toast((result && result.error) || wbsCleanupTr('没有可清理的旧版数据'), false, root);
+            return;
+          }
+          var bytes = Number(result && result.bytes) || 0;
+          wbsConfirm({
+            title: wbsCleanupTr('清理旧版数据目录'),
+            lines: [
+              wbsCleanupTr('将旧版数据目录移入系统回收站 不会直接删除'),
+              wbsCleanupTr('移入回收站 释放 ' + size(bytes)),
+            ],
+            okText: wbsCleanupTr('移入回收站'),
+            onCancel: function () { button.disabled = false; button.textContent = original; },
+            onConfirm: function () {
+              button.disabled = true;
+              button.textContent = wbsCleanupTr('清理中');
+              return api(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: true }) }).then(function (done) {
+                if (!done || done.ok === false) throw new Error((done && done.error) || '');
+                var freed = size(done && done.removedBytes);
+                toast(wbsCleanupTr('已清理旧版数据 释放 ' + freed), false, root);
+                button.disabled = false;
+                button.textContent = original;
+                load(true);
+              }).catch(function (error) {
+                button.disabled = false;
+                button.textContent = original;
+                toast((error && error.message) || wbsCleanupTr('清理旧版数据失败 请重试'), true, root);
+                load(false);
+              });
+            },
+          });
+        }).catch(function (error) {
+          button.disabled = false;
+          button.textContent = original;
+          toast((error && error.message) || wbsCleanupTr('清理旧版数据失败 请重试'), true, root);
+        });
+      }
+      if (legacyDataClean) legacyDataClean.addEventListener('click', function () {
+        openLegacyDataConfirm(legacyDataClean);
       });
       // 三行清理与重试按钮在卡内直接绑定 openStorageConfirm 不再弹出管理弹窗
       function openStorageConfirm(kind, button) {

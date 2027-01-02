@@ -13,7 +13,13 @@
  *   - 新目录不存在：优先同卷改名（秒级、零额外占用）；改名失败（跨卷/权限）时退回复制，
  *     复制成功写入标记文件，旧目录保留作安全副本。
  *   - 新目录已存在但没有迁移标记（例如安装器先在 新目录 写入客户端选择配置，或旧版
- *     兄弟产品仍在运行）：只补齐旧目录里缺失的文件，绝不覆盖新目录已有文件；完成后写标记。
+ *     兄弟产品仍在运行）：优先零复制折入改名——把新目录已有文件以新目录版本为准折进
+ *     旧目录（旧目录独有文件保留），整体删除新目录后把旧目录改名为新目录，旧路径建
+ *     兼容链接，不产生第二份数据副本；只有折入遇到符号链接/非常规文件或文件操作失败时
+ *     才退回「补齐旧目录缺失文件、不覆盖新目录已有文件」的复制合并兜底，并在标记里记
+ *     keptLegacy/legacyRoot 供面板识别清理入口。完成后写标记。
+ *   - 明确不做硬链接：硬链接会让新旧的 SQLite/JSON 原地写互相影响，破坏旧目录作为
+ *     安全副本的意义，且跨卷无效。
  *   - 已写标记：直接跳过，重复调用幂等。
  *   - 安装器（Inno Setup）、daemon、Windows 原生启动器都调用同一份实现/CLI。
  */
@@ -104,6 +110,19 @@ function writeMarker(currentRoot, payload) {
   }
 }
 
+// 读取迁移标记：拒绝符号链接与异常大的文件，解析失败按无标记处理。
+function readMarker(currentRoot) {
+  try {
+    const file = markerPath(currentRoot);
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 64 * 1024) return null;
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 function pruneTransientEntries(root) {
   for (const name of EXCLUDE_TOP_LEVEL) {
     try { fs.rmSync(path.join(root, name), { recursive: true, force: true }); } catch (_) {}
@@ -152,6 +171,96 @@ function copyMissingTree(sourceRoot, targetRoot, options = {}) {
 }
 
 /**
+ * 折入复制：把 sourceDir（新目录）的内容递归覆盖到 targetDir（旧目录）。
+ * 同名路径以 sourceDir 版本为准；旧目录独有文件保留。
+ * 遇到符号链接/非常规文件直接抛错放弃折入，交给调用方回退复制合并。
+ * 普通文件逐文件写临时文件再原子改名，失败不留下半截文件。
+ */
+let foldTempSeq = 0;
+function foldTreeOver(sourceDir, targetDir, options = {}) {
+  const topLevel = options.topLevel === true;
+  const entries = fs.readdirSync(sourceDir);
+  fs.mkdirSync(targetDir, { recursive: true });
+  for (const name of entries) {
+    // 转瞬目录与进程锁文件不折入：随后 pruneTransientEntries 会统一清掉，无需搬运复制。
+    if ((topLevel && EXCLUDE_TOP_LEVEL.has(name)) || EXCLUDE_ANY_LEVEL.has(name)) continue;
+    const source = path.join(sourceDir, name);
+    const target = path.join(targetDir, name);
+    const sourceStat = fs.lstatSync(source);
+    if (sourceStat.isSymbolicLink()) {
+      const linkError = new Error('fold-unsupported-entry');
+      linkError.code = 'WBMIG_UNSUPPORTED_ENTRY';
+      throw linkError;
+    }
+    let targetStat = null;
+    try { targetStat = fs.lstatSync(target); } catch (error) {
+      if (!error || error.code !== 'ENOENT') throw error;
+    }
+    if (sourceStat.isDirectory()) {
+      // 旧目录同路径是文件或链接：以新目录为准，先移除再建目录。
+      if (targetStat && (targetStat.isSymbolicLink() || !targetStat.isDirectory())) {
+        fs.rmSync(target, { recursive: true, force: true });
+        targetStat = null;
+      }
+      if (!targetStat) fs.mkdirSync(target, { recursive: true });
+      foldTreeOver(source, target, { topLevel: false });
+      continue;
+    }
+    if (!sourceStat.isFile()) {
+      const typeError = new Error('fold-unsupported-entry');
+      typeError.code = 'WBMIG_UNSUPPORTED_ENTRY';
+      throw typeError;
+    }
+    // 旧目录同路径是目录或链接：以新目录的文件为准。
+    if (targetStat && (targetStat.isSymbolicLink() || targetStat.isDirectory())) {
+      fs.rmSync(target, { recursive: true, force: true });
+    }
+    foldTempSeq += 1;
+    const temporary = target + '.wbfold.' + process.pid + '.' + foldTempSeq + '.tmp';
+    try {
+      fs.copyFileSync(source, temporary);
+      try { fs.chmodSync(temporary, sourceStat.mode & 0o777); } catch (_) {}
+      fs.renameSync(temporary, target);
+    } catch (error) {
+      try { fs.rmSync(temporary, { force: true }); } catch (_) {}
+      throw error;
+    }
+  }
+}
+
+/**
+ * 新目录已存在时的零复制折入：把新目录内容折进旧目录（新目录版本优先），
+ * 成功后删除新目录并把旧目录整体改名为新目录。
+ * 返回 { ok:true } 或 { ok:false, reason, error }；失败时新目录保持原样，
+ * 调用方走原有 copyMissingTree 合并兜底，不丢数据。
+ */
+function foldCurrentIntoLegacy(legacyRoot, currentRoot) {
+  let currentStat;
+  try { currentStat = fs.lstatSync(currentRoot); } catch (_) { return { ok: false, reason: 'current-missing' }; }
+  if (currentStat.isSymbolicLink() || !currentStat.isDirectory()) return { ok: false, reason: 'current-not-directory' };
+  let legacyStat;
+  try { legacyStat = fs.lstatSync(legacyRoot); } catch (_) { return { ok: false, reason: 'legacy-missing' }; }
+  if (legacyStat.isSymbolicLink() || !legacyStat.isDirectory()) return { ok: false, reason: 'legacy-not-directory' };
+  try {
+    foldTreeOver(currentRoot, legacyRoot, { topLevel: true });
+  } catch (error) {
+    return {
+      ok: false,
+      reason: error && error.code === 'WBMIG_UNSUPPORTED_ENTRY' ? 'unsupported-entry' : 'fold-failed',
+      error: error && error.message ? error.message : String(error),
+    };
+  }
+  try {
+    // 全部折入成功后才移除新目录并改名旧目录；两步依赖同一卷（都在 appSupport 下）。
+    fs.rmSync(currentRoot, { recursive: true, force: true });
+    fs.renameSync(legacyRoot, currentRoot);
+  } catch (error) {
+    return { ok: false, reason: 'swap-failed', error: error && error.message ? error.message : String(error) };
+  }
+  return { ok: true };
+}
+
+/**
  * 把旧品牌数据目录迁移到新目录。同步执行，可在 daemon 读取任何配置前直接调用。
  *
  * 返回值里的「生效数据目录」语义：
@@ -161,13 +270,15 @@ function copyMissingTree(sourceRoot, targetRoot, options = {}) {
  *         路径，即使新目录还不存在，避免新机器继续写入旧品牌目录）；否则 ''。
  *       · already / renamed / copied / merged：迁移已完成或本就无需迁移，effectiveDataDir =
  *         mappedDataDir || ''。'' 表示调用方默认/原 env 即新目录，无需额外设置。
+ *         renamed 时若新目录原本已存在并走了折入零复制路径，返回 foldedCurrent:true 且
+ *         标记 mode 为 'rename'；回退复制合并/复制的标记带 keptLegacy:true 与 legacyRoot。
  *       · skipped-legacy-daemon-running / failed：迁移未成功，绝不返回 mappedDataDir；
  *         effectiveDataDir 指向旧目录等价路径（legacyAliasFor(configured)，configured 为空且
  *         旧目录存在时用 legacyRoot），让调用方继续读旧目录的完整数据，等旧 daemon 退出后
  *         下次启动再迁移；否则 ''。
  *   - mappedDataDir：仅表示 configured 显式指向旧品牌默认路径时映射出的新品牌对应路径，
  *     仅在迁移完成（already/renamed/copied/merged）或无需搬迁（no-legacy）时返回。
- * @returns {{status:string, legacyRoot:string, currentRoot:string, effectiveDataDir:string, mappedDataDir?:string, copied?:number, skipped?:number, failed?:number, error?:string, linkedLegacy?:boolean, keptLegacy?:boolean}}
+ * @returns {{status:string, legacyRoot:string, currentRoot:string, effectiveDataDir:string, mappedDataDir?:string, copied?:number, skipped?:number, failed?:number, error?:string, linkedLegacy?:boolean, keptLegacy?:boolean, foldedCurrent?:boolean}}
  */
 function pidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -361,7 +472,7 @@ function migrateUnderLock(base, mappedDataDir, legacyRoot, currentRoot, activeLe
             effectiveDataDir: activeLegacyDir(),
           };
         }
-        writeMarker(currentRoot, { migratedAt: new Date().toISOString(), mode: 'copy', source: legacyRoot, copied: copied.copied, skipped: copied.skipped });
+        writeMarker(currentRoot, { migratedAt: new Date().toISOString(), mode: 'copy', source: legacyRoot, legacyRoot, keptLegacy: true, copied: copied.copied, skipped: copied.skipped });
         return {
           ...base,
           status: 'copied',
@@ -383,8 +494,32 @@ function migrateUnderLock(base, mappedDataDir, legacyRoot, currentRoot, activeLe
   }
 
   // 新目录已存在（安装器先写了客户端选择配置 / 新版本已启动过）：
-  // 只补缺失文件，不覆盖已有配置。
+  // 优先零复制折入改名——新目录版本优先折进旧目录，再把旧目录改名为新目录并建兼容链接。
+  const folded = foldCurrentIntoLegacy(legacyRoot, currentRoot);
+  if (folded.ok) {
+    pruneTransientEntries(currentRoot);
+    writeMarker(currentRoot, { migratedAt: new Date().toISOString(), mode: 'rename', source: legacyRoot, foldedCurrent: true });
+    let linkedLegacy = false;
+    if (!pathExists(legacyRoot)) {
+      try {
+        fs.symlinkSync(currentRoot, legacyRoot, process.platform === 'win32' ? 'junction' : 'dir');
+        linkedLegacy = true;
+      } catch (_) {}
+    }
+    return {
+      ...base,
+      status: 'renamed',
+      foldedCurrent: true,
+      ...(mappedDataDir ? { mappedDataDir } : {}),
+      effectiveDataDir: mappedDataDir || '',
+      linkedLegacy,
+    };
+  }
+
+  // 折入失败（含符号链接/非常规文件或中途文件操作失败）：回退复制合并保底，
+  // 只补旧目录缺失的文件，不覆盖新目录已有配置，旧目录保留作安全副本。
   try {
+    fs.mkdirSync(currentRoot, { recursive: true });
     const merged = copyMissingTree(legacyRoot, currentRoot, { topLevel: true });
     if (merged.failed > 0) {
       return {
@@ -397,7 +532,7 @@ function migrateUnderLock(base, mappedDataDir, legacyRoot, currentRoot, activeLe
         effectiveDataDir: activeLegacyDir(),
       };
     }
-    writeMarker(currentRoot, { migratedAt: new Date().toISOString(), mode: 'merge', source: legacyRoot, copied: merged.copied, skipped: merged.skipped });
+    writeMarker(currentRoot, { migratedAt: new Date().toISOString(), mode: 'merge', source: legacyRoot, legacyRoot, keptLegacy: true, copied: merged.copied, skipped: merged.skipped });
     return {
       ...base,
       status: 'merged',
@@ -462,6 +597,9 @@ module.exports = {
   legacyBrandDataRoot,
   currentBrandDataRoot,
   markerPath,
+  readMarker,
+  legacyDaemonRunning,
+  isPathInside,
   migrateLegacyBrandDataDir,
   migrationLockPath,
   MIGRATION_LOCK_FILE,

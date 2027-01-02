@@ -59,7 +59,7 @@ test('同卷改名：旧目录整体搬到新目录，保留账号与配置并�
   assert.equal(D.migrateLegacyBrandDataDir({ appSupport }).status, 'already', '有兼容链接与标记后重复调用直接跳过');
 });
 
-test('新目录已存在（安装器先写配置）：只补齐旧目录缺失文件，不覆盖新配置，并写标记幂等', (t) => {
+test('新目录已存在（安装器先写配置）：零复制折入改名，新配置胜出，旧目录变兼容链接并写标记幂等', (t) => {
   const appSupport = tempSupport(t);
   const legacy = path.join(appSupport, 'WorkDaddy');
   const current = path.join(appSupport, 'WorkBabby');
@@ -71,19 +71,58 @@ test('新目录已存在（安装器先写配置）：只补齐旧目录缺失�
   writeFile(current, 'fresh.json', '{"keep":true}');
 
   const result = D.migrateLegacyBrandDataDir({ appSupport });
-  assert.equal(result.status, 'merged');
-  assert.equal(fs.readFileSync(path.join(current, 'accounts/u1.info'), 'utf8'), 'old-account');
+  assert.equal(result.status, 'renamed');
+  assert.equal(result.foldedCurrent, true, '走零复制折入路径');
+  assert.equal(result.linkedLegacy, true, '旧路径改为指向新目录的兼容链接');
+  assert.equal(result.effectiveDataDir, '');
+  assert.equal(fs.lstatSync(legacy).isSymbolicLink(), true, '旧目录本身成为兼容链接不再占额外空间');
+  assert.equal(fs.lstatSync(current).isDirectory(), true);
+  assert.equal(fs.readFileSync(path.join(current, 'accounts/u1.info'), 'utf8'), 'old-account', '旧目录独有文件随改名保留');
   assert.equal(fs.readFileSync(path.join(current, 'blueprints/a.json'), 'utf8'), '{"x":1}');
+  assert.equal(fs.readFileSync(path.join(current, 'workbuddy-target.json'), 'utf8'), '{"binary":"new-selected"}', '同名配置以新目录版本为准');
+  assert.equal(fs.readFileSync(path.join(current, 'fresh.json'), 'utf8'), '{"keep":true}');
+  assert.equal(fs.existsSync(path.join(current, 'update')), false, '转瞬目录剪掉不带入新目录');
+  assert.equal(fs.existsSync(path.join(legacy, 'accounts/u1.info')), true, '经旧路径仍读到同一份数据');
+  const marker = JSON.parse(fs.readFileSync(D.markerPath(current), 'utf8'));
+  assert.equal(marker.mode, 'rename');
+  assert.equal(marker.foldedCurrent, true);
+  assert.equal(marker.source, legacy);
+  assert.equal(marker.keptLegacy, undefined);
+  assert.ok(marker.migratedAt);
+
+  const again = D.migrateLegacyBrandDataDir({ appSupport });
+  assert.equal(again.status, 'already', '标记存在后重复调用幂等');
+});
+
+test('新目录含符号链接时放弃折入：回退复制合并保底并保留旧目录，标记带 keptLegacy 与 legacyRoot', (t) => {
+  const appSupport = tempSupport(t);
+  const legacy = path.join(appSupport, 'WorkDaddy');
+  const current = path.join(appSupport, 'WorkBabby');
+  const external = tempSupport(t);
+  writeFile(legacy, 'accounts/u1.info', 'old-account');
+  writeFile(legacy, 'workbuddy-target.json', '{"binary":"old"}');
+  writeFile(legacy, 'update/update-check.json', '{"stale":true}');
+  writeFile(current, 'workbuddy-target.json', '{"binary":"new-selected"}');
+  writeFile(current, 'fresh.json', '{"keep":true}');
+  writeFile(external, 'ext.txt', 'external');
+  fs.symlinkSync(external, path.join(current, 'linked-ext'), process.platform === 'win32' ? 'junction' : 'dir');
+
+  const result = D.migrateLegacyBrandDataDir({ appSupport });
+  assert.equal(result.status, 'merged');
+  assert.equal(result.keptLegacy, true, '回退合并保留旧目录');
+  assert.equal(fs.lstatSync(legacy).isDirectory(), true);
+  assert.equal(fs.lstatSync(legacy).isSymbolicLink(), false, '旧目录仍是真实目录');
+  assert.equal(fs.readFileSync(path.join(current, 'accounts/u1.info'), 'utf8'), 'old-account');
   assert.equal(fs.readFileSync(path.join(current, 'workbuddy-target.json'), 'utf8'), '{"binary":"new-selected"}', '已有配置不被旧目录覆盖');
   assert.equal(fs.readFileSync(path.join(current, 'fresh.json'), 'utf8'), '{"keep":true}');
   assert.equal(fs.existsSync(path.join(current, 'update')), false);
   assert.equal(fs.existsSync(path.join(legacy, 'accounts/u1.info')), true, '合并模式保留旧目录作安全副本');
-  assert.equal(fs.existsSync(D.markerPath(current)), true);
-
-  writeFile(legacy, 'accounts/u2.info', 'late-account');
-  const again = D.migrateLegacyBrandDataDir({ appSupport });
-  assert.equal(again.status, 'already', '标记存在后重复调用幂等');
-  assert.equal(fs.existsSync(path.join(current, 'accounts/u2.info')), false);
+  const marker = JSON.parse(fs.readFileSync(D.markerPath(current), 'utf8'));
+  assert.equal(marker.mode, 'merge');
+  assert.equal(marker.keptLegacy, true);
+  assert.equal(marker.legacyRoot, legacy);
+  assert.equal(marker.source, legacy);
+  assert.equal(D.migrateLegacyBrandDataDir({ appSupport }).status, 'already', '标记存在后重复调用幂等');
 });
 
 test('旧品牌 daemon 仍在运行：跳过迁移，避免拆散正在写入的数据', (t) => {
