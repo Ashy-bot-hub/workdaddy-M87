@@ -3,18 +3,23 @@
 
 // 本机发布 Gitee 发行版（CI 不再同步 Gitee）。
 //
-// 背景：GitHub 托管 runner 跨境直传 Gitee 实测只有约 50KB/s，约 610MB 资产
-// 需要一个多小时且会撞上作业超时，所以 `.github/workflows/release-windows.yml`
+// 背景：GitHub 托管 runner 跨境直传 Gitee 实测只有约 50KB/s，上传会撞上作业超时，
+// 所以 `.github/workflows/release-windows.yml`
 // 只负责构建并发布 GitHub Release；版本在 GitHub 发布完成后，在本机执行：
 //
 //   node scripts/gitee-publish-local.js --version 5.2.0.13
 //
+// Gitee 社区版单仓库附件总量 1GB、单附件 100MB，所以 Gitee 只镜像 Windows：
+// 默认平台为 windows（12 个 Windows 资产约 300MB）；macOS 的 dmg（单个约 160MB）
+// 与 Linux 的 deb（8 个约 0.9GB）只在 GitHub Releases 发布，默认不上 Gitee。
+//
 // 脚本依次完成：
-//   1. 读取 GitHub Release 元数据，核对 16 个 Windows/macOS 资产齐全（Linux deb 不上 Gitee）；
+//   1. 读取 GitHub Release 元数据，核对所选平台（默认 Windows）资产齐全；
 //   2. 先把 GitHub 的最新分支与标签强制镜像到 Gitee（默认开启，--no-force-refs 可退回
 //      仅补缺失引用的安全模式；Gitee 官方 OpenAPI 没有强制同步接口，这里用 git 覆盖推送），
 //      可选 --remote-mirror-pull 先触发一次 Pull 镜像 webhook；
-//   3. 优先复用本机 release/windows、release/macos 下与 GitHub 资产摘要一致的文件，
+//   3. 优先复用本机 release/windows、release/macos 下与 GitHub 资产摘要一致的文件
+//      （release/macos 仅在显式 --platforms 含 macos 时才会用到），
 //      缺失或摘要不一致时从 GitHub Release 下载到 release/.cache/gitee-publish/<tag>/；
 //   4. 按实际上传文件重新生成 SHA256SUMS.txt（Gitee 附件没有 digest，必须随包上传）；
 //   5. 调用 gitee-release-sync.js 建/覆盖发行版、重传同名附件并做匿名回读校验。
@@ -28,7 +33,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { once } = require('node:events');
@@ -78,6 +83,7 @@ const USAGE = [
   '  --skip-refs            不推送分支与标签到 Gitee',
   '  --no-verify            跳过匿名回读校验',
   '  --keep <n>             保留最近 n 个发行版，默认 1',
+  '  --platforms <列表>     上传平台，默认仅 windows（macOS dmg 与 Linux deb 只上 GitHub）',
   '  --repo <owner/repo>    默认 M87monster/WorkBabby',
   '  --github-repo <repo>   默认 ' + GITHUB_REPO,
   '  --notes-file <文件>    覆盖发行版说明正文',
@@ -159,20 +165,69 @@ function resolveToken(options, env = process.env, tokenFiles = TOKEN_FILES) {
   return '';
 }
 
-function githubHeaders(env = process.env) {
+// GitHub 匿名 API 每 IP 每小时只有 60 次，一次发布链路要调多次，本机复跑几次就会
+// 撞 403。环境变量没给令牌时回退到本机 Git 凭据管理器（Windows 是 GCM，gh 登录后
+// 的 gho_/ghp_ 令牌也存在那里），只接受 GitHub 令牌形态的值，不拿密码当 Bearer。
+// GCM_INTERACTIVE=never 禁止凭据管理器弹窗：无凭据时静默返回失败而不是卡住发布脚本。
+function readGithubCredentialToken() {
+  try {
+    const result = spawnSync('git', ['credential', 'fill'], {
+      input: 'protocol=https\nhost=github.com\n\n',
+      encoding: 'utf8',
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
+      windowsHide: true,
+      timeout: 8000,
+    });
+    if (!result || result.error || result.status !== 0) return '';
+    const match = String(result.stdout || '').match(/^password=(.+)$/m);
+    const token = match ? match[1].trim() : '';
+    return /^(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|[a-f0-9]{40})$/.test(token) ? token : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+let githubCredentialCache;
+
+// 令牌来源优先级：GITHUB_TOKEN → GH_TOKEN → 本机 Git 凭据。设
+// GITEE_PUBLISH_NO_GITHUB_CREDENTIAL=1 时跳过本机凭据（测试与离线环境用）。
+function resolveGithubToken(env = process.env, deps = {}) {
+  const explicit = String((env && (env.GITHUB_TOKEN || env.GH_TOKEN)) || '').trim();
+  if (explicit) return explicit;
+  if (env && env.GITEE_PUBLISH_NO_GITHUB_CREDENTIAL === '1') return '';
+  if (typeof deps.readCredential === 'function') return deps.readCredential();
+  if (githubCredentialCache === undefined) githubCredentialCache = readGithubCredentialToken();
+  return githubCredentialCache;
+}
+
+function resetGithubTokenCache() {
+  githubCredentialCache = undefined;
+}
+
+function githubRateLimitHint(response, json) {
+  if (!response || (response.status !== 403 && response.status !== 429)) return '';
+  const message = String((json && json.message) || '');
+  const remaining = response.headers && typeof response.headers.get === 'function'
+    ? response.headers.get('x-ratelimit-remaining')
+    : null;
+  if (remaining !== '0' && !/rate limit/i.test(message)) return '';
+  return '。GitHub 接口匿名访问每 IP 每小时只有 60 次，设置环境变量 GITHUB_TOKEN 或让本机 Git 凭据管理器保存 github.com 令牌后重试';
+}
+
+function githubHeaders(env = process.env, githubToken) {
   const headers = {
     'User-Agent': 'workbabby-gitee-publish',
     Accept: 'application/vnd.github+json',
   };
-  const token = env.GITHUB_TOKEN || env.GH_TOKEN;
+  const token = githubToken === undefined ? resolveGithubToken(env) : String(githubToken || '').trim();
   if (token) headers.Authorization = 'Bearer ' + token;
   return headers;
 }
 
-async function fetchGithubRelease({ repo = GITHUB_REPO, tag, fetchImpl = fetch, env = process.env }) {
+async function fetchGithubRelease({ repo = GITHUB_REPO, tag, fetchImpl = fetch, env = process.env, githubToken } = {}) {
   const url = 'https://api.github.com/repos/' + repo + '/releases/tags/' + encodeURIComponent(tag);
   const response = await fetchImpl(url, {
-    headers: githubHeaders(env),
+    headers: githubHeaders(env, githubToken),
     signal: AbortSignal.timeout(30000),
   });
   const text = await response.text();
@@ -180,16 +235,16 @@ async function fetchGithubRelease({ repo = GITHUB_REPO, tag, fetchImpl = fetch, 
   try { json = text ? JSON.parse(text) : null; } catch (_) { json = null; }
   if (!response.ok || !json) {
     const message = json && json.message ? ': ' + json.message : '';
-    throw new Error('读取 GitHub Release ' + tag + ' 失败，HTTP ' + response.status + message);
+    throw new Error('读取 GitHub Release ' + tag + ' 失败，HTTP ' + response.status + message + githubRateLimitHint(response, json));
   }
   return json;
 }
 
 // 读取 GitHub 最新正式发行版，用来防止把旧标签发到 Gitee 却把新标签同步过去。
-async function fetchLatestGithubRelease({ repo = GITHUB_REPO, fetchImpl = fetch, env = process.env }) {
+async function fetchLatestGithubRelease({ repo = GITHUB_REPO, fetchImpl = fetch, env = process.env, githubToken } = {}) {
   const url = 'https://api.github.com/repos/' + repo + '/releases/latest';
   const response = await fetchImpl(url, {
-    headers: githubHeaders(env),
+    headers: githubHeaders(env, githubToken),
     signal: AbortSignal.timeout(30000),
   });
   const text = await response.text();
@@ -197,7 +252,7 @@ async function fetchLatestGithubRelease({ repo = GITHUB_REPO, fetchImpl = fetch,
   try { json = text ? JSON.parse(text) : null; } catch (_) { json = null; }
   if (!response.ok || !json) {
     const message = json && json.message ? ': ' + json.message : '';
-    throw new Error('读取 GitHub 最新发行版失败，HTTP ' + response.status + message);
+    throw new Error('读取 GitHub 最新发行版失败，HTTP ' + response.status + message + githubRateLimitHint(response, json));
   }
   return json;
 }
@@ -220,13 +275,13 @@ function releaseDeltaNames(release, version, platforms) {
 }
 
 // 从 GitHub Release 的 update-manifest.json 读取 delta.from（Gitee 清单重建时保留）。
-async function resolveGithubDeltaFrom({ release, version, fetchImpl = fetch, env = process.env, log = () => {} }) {
+async function resolveGithubDeltaFrom({ release, version, fetchImpl = fetch, env = process.env, log = () => {}, githubToken } = {}) {
   const assets = Array.isArray(release && release.assets) ? release.assets : [];
   const manifestAsset = assets.find((asset) => asset && asset.name === MANIFEST_ASSET);
   const url = manifestAsset && (manifestAsset.browser_download_url || manifestAsset.url);
   if (!url) return '';
   try {
-    const headers = githubHeaders(env);
+    const headers = githubHeaders(env, githubToken);
     headers.Accept = 'application/octet-stream';
     const response = await fetchImpl(url, { headers, signal: AbortSignal.timeout(30000) });
     if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -248,10 +303,10 @@ async function resolveGithubDeltaFrom({ release, version, fetchImpl = fetch, env
 }
 
 // 读取 GitHub Release 列表（本地重建发布时选择上一版 Runtime 基线）。
-async function fetchGithubReleases({ repo = GITHUB_REPO, fetchImpl = fetch, env = process.env } = {}) {
+async function fetchGithubReleases({ repo = GITHUB_REPO, fetchImpl = fetch, env = process.env, githubToken } = {}) {
   const url = 'https://api.github.com/repos/' + repo + '/releases?per_page=100';
   const response = await fetchImpl(url, {
-    headers: githubHeaders(env),
+    headers: githubHeaders(env, githubToken),
     signal: AbortSignal.timeout(30000),
   });
   const text = await response.text();
@@ -259,7 +314,7 @@ async function fetchGithubReleases({ repo = GITHUB_REPO, fetchImpl = fetch, env 
   try { json = text ? JSON.parse(text) : null; } catch (_) { json = null; }
   if (!response.ok || !Array.isArray(json)) {
     const message = json && json.message ? ': ' + json.message : '';
-    throw new Error('读取 GitHub Release 列表失败，HTTP ' + response.status + message);
+    throw new Error('读取 GitHub Release 列表失败，HTTP ' + response.status + message + githubRateLimitHint(response, json));
   }
   return json;
 }
@@ -277,8 +332,8 @@ function findCurrentRuntimeDir(assetDirs, version) {
   return '';
 }
 
-async function preparePreviousRuntimes({ version, cacheDir, fetchImpl = fetch, env = process.env, repo = GITHUB_REPO, log = () => {} }) {
-  const releases = await fetchGithubReleases({ repo, fetchImpl, env });
+async function preparePreviousRuntimes({ version, cacheDir, fetchImpl = fetch, env = process.env, repo = GITHUB_REPO, log = () => {}, githubToken } = {}) {
+  const releases = await fetchGithubReleases({ repo, fetchImpl, env, githubToken });
   const picked = selectPreviousRelease(releases, { version });
   if (!picked) return null;
   const previousDir = path.join(cacheDir, 'previous-runtime', picked.version);
@@ -314,14 +369,14 @@ async function preparePreviousRuntimes({ version, cacheDir, fetchImpl = fetch, e
 
 // 本地重新构建的 Windows 包与 GitHub 字节不同：用 Gitee 侧的上一版 Runtime 基线
 // （拿不到则用 GitHub 上一版的 Runtime 资产）重新生成 delta；拿不到基线就跳过。
-async function generateLocalDeltaForPublish({ version, platforms, assetDirs, cacheDir, log = () => {}, fetchImpl = fetch, env = process.env, repo = GITHUB_REPO }) {
+async function generateLocalDeltaForPublish({ version, platforms, assetDirs, cacheDir, log = () => {}, fetchImpl = fetch, env = process.env, repo = GITHUB_REPO, githubToken }) {
   const platformList = parsePlatforms(Array.isArray(platforms) ? platforms.join(',') : platforms);
   if (!platformList.includes('windows')) return { generated: false, reason: 'windows-not-in-platforms' };
   const currentDir = findCurrentRuntimeDir(assetDirs, version);
   if (!currentDir) return { generated: false, reason: 'missing-current-runtime' };
   let previous = null;
   try {
-    previous = await preparePreviousRuntimes({ version, cacheDir, fetchImpl, env, repo, log });
+    previous = await preparePreviousRuntimes({ version, cacheDir, fetchImpl, env, repo, log, githubToken });
   } catch (error) {
     log('[gitee] 读取上一版 Runtime 失败，跳过本地增量包: ' + (error && error.message ? error.message : String(error)));
     return { generated: false, reason: 'previous-unavailable' };
@@ -770,8 +825,8 @@ async function resolvePublishAssets({ options, plan, tag, assetDirs, cacheDir, l
   const checksumLines = await buildChecksumLines(entries, hashFile);
   const checksumPath = path.join(cacheDir, CHECKSUM_ASSET);
   fs.writeFileSync(checksumPath, formatChecksumFile(checksumLines), 'utf8');
-  // Gitee 镜像的更新清单按「实际要上传的文件」重新生成：镜像不含 Linux deb，
-  // 本地重建包与 GitHub 字节不同时也要让清单摘要与 Gitee 附件一致。
+  // Gitee 镜像的更新清单按「实际要上传的文件」重新生成：镜像默认只有 Windows，
+  // 不是 Windows 平台的资产不写进清单；本地重建包与 GitHub 字节不同时也要让清单摘要与 Gitee 附件一致。
   const sizeByName = new Map(entries.map((entry) => [entry.name, entry.size]));
   const manifestFiles = checksumLines
     .map((line) => {
@@ -1107,23 +1162,28 @@ async function main(argv = process.argv.slice(2), deps = {}) {
       : '';
 
     const tokenFiles = deps.tokenFiles || TOKEN_FILES;
-    token = options.dryRun ? '' : resolveToken(options, deps.env || process.env, tokenFiles);
+    const env = deps.env || process.env;
+    token = options.dryRun ? '' : resolveToken(options, env, tokenFiles);
     if (!options.dryRun && !token) {
       throw new Error('缺少 Gitee 令牌：设置环境变量 GITEE_TOKEN，或写入 ' +
         path.relative(ROOT, tokenFiles[0] || TOKEN_FILES[0]) + '（该目录已被 .gitignore 忽略）');
     }
+    const githubToken = typeof deps.githubToken === 'string' ? deps.githubToken : resolveGithubToken(env, deps);
+    log('[gitee] GitHub 接口' + (githubToken ? '已带令牌访问' : '未配置令牌，匿名访问每小时 60 次'));
 
     const release = await fetchGithubRelease({
       repo: options.githubRepo,
       tag,
       fetchImpl,
-      env: deps.env || process.env,
+      env,
+      githubToken,
     });
     try {
       const latest = await fetchLatestGithubRelease({
         repo: options.githubRepo,
         fetchImpl,
-        env: deps.env || process.env,
+        env,
+        githubToken,
       });
       const latestVersion = String((latest && latest.tag_name) || '').trim().replace(/^v/i, '');
       if (VERSION_PATTERN.test(latestVersion) && compareVersions(latestVersion, version) > 0) {
@@ -1139,12 +1199,11 @@ async function main(argv = process.argv.slice(2), deps = {}) {
       ? options.assetDirs.map((dir) => path.resolve(dir))
       : [path.join(ROOT, 'release', 'windows'), path.join(ROOT, 'release', 'macos')];
     const cacheDir = path.join(CACHE_ROOT, tag);
-    const env = deps.env || process.env;
     const sourceDeltas = releaseDeltaNames(release, version, platformList);
     let plan;
     if (options.fromGithub) {
       const deltaFrom = sourceDeltas.length
-        ? await resolveGithubDeltaFrom({ release, version, fetchImpl, env, log })
+        ? await resolveGithubDeltaFrom({ release, version, fetchImpl, env, log, githubToken })
         : '';
       plan = planGiteeAssets({
         release, version, platforms: options.platforms, tag,
@@ -1164,7 +1223,7 @@ async function main(argv = process.argv.slice(2), deps = {}) {
     } else if (!options.assetDirs.length) {
       // 未显式指定 --asset-dir 时本地重编译的 delta 会在摘要/体积校验处被拒绝并重新下载官方包，
       // 这里跳过本地生成，直接按 GitHub 官方资产镜像（清单的 delta.from 取自官方清单）。
-      const deltaFrom = await resolveGithubDeltaFrom({ release, version, fetchImpl, env, log });
+      const deltaFrom = await resolveGithubDeltaFrom({ release, version, fetchImpl, env, log, githubToken });
       log('[gitee] 未指定 --asset-dir，跳过本地增量包生成并按 GitHub 官方资产镜像');
       plan = planGiteeAssets({
         release, version, platforms: options.platforms, tag,
@@ -1180,6 +1239,7 @@ async function main(argv = process.argv.slice(2), deps = {}) {
         fetchImpl,
         env,
         repo: options.githubRepo,
+        githubToken,
       });
       if (generated && generated.generated) {
         const deltaSizes = {};
@@ -1306,6 +1366,11 @@ module.exports = {
   parseArgs,
   readDaemonVersion,
   resolveToken,
+  readGithubCredentialToken,
+  resolveGithubToken,
+  resetGithubTokenCache,
+  githubHeaders,
+  githubRateLimitHint,
   fetchGithubRelease,
   fetchLatestGithubRelease,
   planGiteeAssets,
@@ -1335,5 +1400,8 @@ module.exports = {
 };
 
 if (require.main === module) {
-  main().then((code) => process.exit(code || 0));
+  // 不在 then 里硬调 process.exit：Windows 上失败分支调用 process.exit 会在还有
+  // 未关闭的 fetch 句柄时触发 libuv 断言（UV_HANDLE_CLOSING，退出码 0xC0000409），
+  // 把真实的退出码 2 掩盖成崩溃。改为写 process.exitCode 让事件循环自然排空。
+  main().then((code) => { process.exitCode = code || 0; });
 }

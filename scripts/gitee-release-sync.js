@@ -17,15 +17,16 @@
 // 配额事实（Gitee 社区版，2026-12 官方帮助中心）：
 //   - 单附件上限 100MB
 //   - 单仓库附件总量 1GB，发行版附件计入这部分
-//   - 一个版本的三平台 24 个资产合计约 0.9GB，余量太小，不适合全量镜像
-// 因此默认镜像 Windows 12 个（含可选 4 个 Delta 增量包）加 macOS 4 个 dmg 再加说明文件（约 610MB），
-// Linux 的 8 个 deb 默认只在 GitHub 发布；并默认只保留最新一个发行版，
-// 旧版本整条删除，配额与下载入口都不留垃圾。
+//   - 三平台 24 个资产合计约 1.6GB：macOS 4 个 dmg 每个约 160MB 既超单附件上限、
+//     加进总量也直接破 1GB；Linux 8 个 deb 约 0.9GB 同样放不下
+// 因此 Gitee 发行版只镜像 Windows（12 个，含可选 4 个 Delta 增量包，默认约 300MB）
+// 与说明文件；macOS 的 dmg 与 Linux 的 deb 只在 GitHub Releases 发布。
+// 并默认只保留最新一个发行版，旧版本整条删除，配额与下载入口都不留垃圾。
 //
 // 用法（本地发布请用 scripts/gitee-publish-local.js，它会准备资产与令牌）：
 //   GITEE_TOKEN=xxx node scripts/gitee-release-sync.js \
 //     --repo M87monster/WorkBabby --tag v5.2.0.10 --version 5.2.0.10 \
-//     --asset-dir release --platforms windows,macos --keep 1
+//     --asset-dir release --platforms windows --keep 1
 //
 // 退出码：0 成功；2 参数、校验或接口失败；3 超出 Gitee 附件配额。
 
@@ -40,9 +41,10 @@ const { MANIFEST_ASSET } = require('./update-manifest.js');
 
 const DEFAULT_API = 'https://gitee.com/api/v5';
 const DEFAULT_REPO = 'M87monster/WorkBabby';
-// Windows 12 个加 macOS 4 个 dmg 合计约 610MB，落在 900MB 默认预算与 1GB 配额内；
-// 再叠加 Linux 的 8 个 deb 约 0.9GB，余量太小，所以默认不含 Linux。
-const DEFAULT_PLATFORMS = 'windows,macos';
+// Gitee 附件只镜像 Windows：Windows 12 个约 300MB 稳在 900MB 预算与 1GB 总量内；
+// macOS dmg 单文件约 160MB 超单附件 100MB 上限，连同 Linux deb 都会把总量顶破 1GB。
+// 需要临时多镜像平台时显式传 --platforms windows,macos 或 windows,linux,macos。
+const DEFAULT_PLATFORMS = 'windows';
 // Gitee 社区版单仓库附件总量 1GB；留出 100MB 余量给说明文件与统计误差。
 const DEFAULT_MAX_BYTES = 900 * 1024 * 1024;
 const HARD_ATTACH_LIMIT_BYTES = 1024 * 1024 * 1024;
@@ -57,7 +59,7 @@ const UPLOAD_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 3;
 const PAGE_SIZE = 100;
 const CHECKSUM_ASSET = 'SHA256SUMS.txt';
-const MIRROR_NOTICE = 'Gitee 镜像提供 Windows 与 macOS 安装包（含可选的 Windows 增量包）、SHA256SUMS.txt 与 update-manifest.json。Linux 安装包请在 GitHub Releases 下载。';
+const MIRROR_NOTICE = 'Gitee 镜像仅提供 Windows 安装包（含可选的 Windows 增量包）、SHA256SUMS.txt 与 update-manifest.json。macOS 与 Linux 安装包请在 GitHub Releases 下载。';
 
 const SUPPORTED_PLATFORMS = ['windows', 'linux', 'macos'];
 
@@ -752,7 +754,7 @@ async function checkSyncNeeded(options) {
   if (!options.expectedFile) throw new Error('缺少 --expected-file');
   const json = JSON.parse(fs.readFileSync(options.expectedFile, 'utf8'));
   const expected = expectedAssetsFromJson(json, version, options.platforms);
-  if (!expected.length) throw new Error('GitHub Release 没有匹配的 windows/macos 资产，拒绝判定 Gitee 已同步');
+  if (!expected.length) throw new Error('GitHub Release 没有匹配所选平台（' + parsePlatforms(options.platforms).join(',') + '）的资产，拒绝判定 Gitee 已同步');
   if (options.replaceExisting) {
     return { needed: true, reason: 'force', expected: expected.length, missing: expected.map((item) => item.name) };
   }
@@ -858,7 +860,7 @@ async function main(argv = process.argv.slice(2)) {
   enableSystemCertificates();
   const options = parseArgs(argv);
   if (options.help) {
-    console.log('用法: node scripts/gitee-release-sync.js --tag v1.0.0 --version 1.0.0 --asset-dir <目录> [--platforms windows,macos] [--keep 1] [--dry-run]');
+    console.log('用法: node scripts/gitee-release-sync.js --tag v1.0.0 --version 1.0.0 --asset-dir <目录> [--platforms windows] [--keep 1] [--dry-run]');
     console.log('判定: node scripts/gitee-release-sync.js --check --expected-file <GitHub Release assets.json> --tag v1.0.0 --version 1.0.0');
     return 0;
   }

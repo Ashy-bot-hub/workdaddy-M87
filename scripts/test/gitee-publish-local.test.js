@@ -230,7 +230,7 @@ test('远端校验：Gitee 令牌属主与 GitHub Release 错误', async () => {
     /Gitee 令牌校验失败，HTTP 401/
   );
   await assert.rejects(
-    fetchGithubRelease({ tag: TAG, env: {}, fetchImpl: async () => new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 }) }),
+    fetchGithubRelease({ tag: TAG, env: {}, githubToken: '', fetchImpl: async () => new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 }) }),
     /读取 GitHub Release v5\.2\.0\.10 失败，HTTP 404: Not Found/
   );
 });
@@ -239,14 +239,14 @@ test('入口：预演不要求令牌，缺少令牌时给出配置路径', async
   const logs = [];
   const errors = [];
   const code = await main(['--version', VERSION, '--dry-run'], {
-    log: (line) => logs.push(line), errorLog: (line) => errors.push(line), env: {},
+    log: (line) => logs.push(line), errorLog: (line) => errors.push(line), env: {}, githubToken: '',
     fetchImpl: async (url) => {
       assert.match(url, /api\.github\.com\/repos\/M87shaonv\/WorkBabby\/releases\/tags\/v5\.2\.0\.10$/);
       return new Response(JSON.stringify(fakeRelease()), { status: 200 });
     },
   });
   assert.equal(code, 0, errors.join('\n'));
-  assert.ok(logs.some((line) => line.includes('预演 tag=' + TAG)) && logs.some((line) => line.includes('需从 GitHub 下载 16 个')));
+  assert.ok(logs.some((line) => line.includes('预演 tag=' + TAG)) && logs.some((line) => line.includes('需从 GitHub 下载 12 个')));
   const missingErrors = [];
   const missingCode = await main(['--version', VERSION], {
     log: () => {}, errorLog: (line) => missingErrors.push(line), env: {}, tokenFiles: [],

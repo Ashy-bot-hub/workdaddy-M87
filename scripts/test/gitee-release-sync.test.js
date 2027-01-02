@@ -94,7 +94,13 @@ test('说明、参数与脱敏', () => {
   assert.ok(once.includes(MIRROR_NOTICE));
   assert.equal(appendMirrorNotice(once, ['windows']), once); assert.equal(appendMirrorNotice('', ['windows']), MIRROR_NOTICE);
   assert.equal(redact('token=abcdef1234567890', 'abcdef1234567890'), 'token=***'); assert.throws(() => parsePlatforms('windows,ios'), /未知平台/);
-  assert.equal(parseArgs([]).platforms, 'windows,macos');
+  assert.equal(parseArgs([]).platforms, 'windows');
+  // Gitee 只镜像 Windows：macOS dmg 单文件超 100MB，连同 Linux deb 会把 1GB 总量顶破。
+  assert.match(MIRROR_NOTICE, /仅提供 Windows 安装包/);
+  assert.match(MIRROR_NOTICE, /macOS 与 Linux 安装包请在 GitHub Releases 下载/);
+  const defaultUploads = selectAssets(ALL_ASSETS, { version: VERSION, platforms: parseArgs([]).platforms }).uploads;
+  assert.equal(defaultUploads.length, 14, '默认只上传 Windows 12 个安装包与说明文件');
+  assert.ok(!defaultUploads.some((name) => /\.(?:dmg|deb)$/.test(name)), '默认不上传 macOS dmg 与 Linux deb');
 });
 function temporaryDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbabby-gitee-sync-'));
