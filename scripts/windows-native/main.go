@@ -663,7 +663,12 @@ func hasArgument(name string) bool {
 	return false
 }
 
-func dataDir(profile string) (string, error) {
+// launchDataDirOverride 是主启动流程解析出的“生效数据目录”（品牌改名迁移回退到旧目录、
+// 或显式设置 WBSWITCH_DATA_DIR 时与 JS 启动器 DATA_DIR 保持一致）；helper 子命令不经过
+// 解析流程，仍使用默认目录与各自的显式参数。
+var launchDataDirOverride string
+
+func defaultDataDir(profile string) (string, error) {
 	root := os.Getenv("APPDATA")
 	if root == "" {
 		return "", errors.New("APPDATA is not available")
@@ -673,6 +678,13 @@ func dataDir(profile string) (string, error) {
 		return filepath.Join(root, "profiles", profile), nil
 	}
 	return root, nil
+}
+
+func dataDir(profile string) (string, error) {
+	if launchDataDirOverride != "" {
+		return launchDataDirOverride, nil
+	}
+	return defaultDataDir(profile)
 }
 
 type maintenanceLockPayload struct {
@@ -2303,36 +2315,85 @@ func runNodeLauncher(appDir, profile string) int {
 	}
 }
 
-// runDataDirMigration 调用 scripts/data-dir-migration.js：旧品牌 %APPDATA%\WorkDaddy
-// 存在且新目录没有迁移标记时才启动内置 Node，迁移逻辑与 daemon / 安装器共用一份实现。
-func runDataDirMigration(appDir string) {
-	root := os.Getenv("APPDATA")
+// parsePrintedDataDir 解析 data-dir-migration.js --print-data-dir 的输出（只取最后一行的绝对路径）。
+func parsePrintedDataDir(output string) string {
+	lines := strings.Split(strings.ReplaceAll(output, "\r\n", "\n"), "\n")
+	for index := len(lines) - 1; index >= 0; index-- {
+		line := strings.TrimSpace(lines[index])
+		if line == "" {
+			continue
+		}
+		if filepath.IsAbs(line) {
+			return filepath.Clean(line)
+		}
+		return ""
+	}
+	return ""
+}
+
+// configuredDataDir 返回 JS 启动器初始使用的数据目录：显式 WBSWITCH_DATA_DIR 优先，否则按 profile 默认。
+func configuredDataDir(profile string) (string, error) {
+	if override := strings.TrimSpace(os.Getenv("WBSWITCH_DATA_DIR")); override != "" {
+		return filepath.Clean(override), nil
+	}
+	return defaultDataDir(profile)
+}
+
+// needDataDirScript 判断是否需要调用迁移脚本拿生效目录：
+// 与 win-launcher.js 一致的输入是“显式 WBSWITCH_DATA_DIR”或“旧品牌 WorkDaddy 存在且新目录无迁移标记”。
+func needDataDirScript() bool {
+	if strings.TrimSpace(os.Getenv("WBSWITCH_DATA_DIR")) != "" {
+		return true
+	}
+	root := strings.TrimSpace(os.Getenv("APPDATA"))
 	if root == "" {
+		return false
+	}
+	if _, err := os.Stat(filepath.Join(root, "WorkDaddy")); err != nil {
+		return false
+	}
+	if _, err := os.Stat(filepath.Join(root, "WorkBabby", ".migrated-from-workdaddy.json")); err == nil {
+		return false
+	}
+	return true
+}
+
+// resolveLaunchDataDir 在读取任何数据目录状态前解析生效数据目录：
+// 品牌改名过渡（WorkDaddy → WorkBabby）时调用同一份 data-dir-migration.js，取得与
+// scripts/win-launcher.js 相同的 effectiveDataDir。迁移被跳过或失败时 JS 会继续使用旧目录，
+// Go 侧必须使用同一目录读写 ui-port.json / webview2 / 日志，否则会误报“无法确定本地服务端口”。
+func resolveLaunchDataDir(appDir, profile string) {
+	configured, err := configuredDataDir(profile)
+	if err != nil {
+		launchDataDirOverride = ""
 		return
 	}
-	legacyRoot := filepath.Join(root, "WorkDaddy")
-	currentRoot := filepath.Join(root, "WorkBabby")
-	if _, err := os.Stat(legacyRoot); err != nil {
-		return
-	}
-	if _, err := os.Stat(filepath.Join(currentRoot, ".migrated-from-workdaddy.json")); err == nil {
+	if !needDataDirScript() {
+		launchDataDirOverride = configured
 		return
 	}
 	script := filepath.Join(appDir, "scripts", "data-dir-migration.js")
-	if info, err := os.Stat(script); err != nil || info.IsDir() {
+	node := filepath.Join(appDir, "scripts", "runtime", "node", "node.exe")
+	if info, statErr := os.Stat(script); statErr != nil || info.IsDir() {
+		launchDataDirOverride = configured
 		return
 	}
-	node := filepath.Join(appDir, "scripts", "runtime", "node", "node.exe")
-	if info, err := os.Stat(node); err != nil || info.IsDir() {
+	if info, statErr := os.Stat(node); statErr != nil || info.IsDir() {
+		launchDataDirOverride = configured
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, node, script)
+	cmd := exec.CommandContext(ctx, node, script, "--print-data-dir", "--configured-data-dir", configured)
 	// 子进程 cwd 不能位于安装目录下的 scripts：更新构建产物时可能替换正在使用的脚本，
 	// 且启动目录会受相对路径/预加载模块解析影响；统一放到系统临时目录。
 	cmd.Dir = os.TempDir()
-	_ = cmd.Run()
+	output, _ := cmd.Output()
+	resolved := parsePrintedDataDir(string(output))
+	if resolved == "" {
+		resolved = configured
+	}
+	launchDataDirOverride = resolved
 }
 
 func helperMain(appDir, profile string) (bool, int) {
@@ -2503,9 +2564,9 @@ func main() {
 	if handled, code := helperMain(appDir, profile); handled {
 		os.Exit(code)
 	}
-	// 品牌改名过渡（WorkDaddy → WorkBabby）：在读取任何数据目录状态前先跑同一份
-	// JS 迁移脚本（旧数据目录存在且尚未迁移时才真正启动子进程）。
-	runDataDirMigration(appDir)
+	// 品牌改名过渡（WorkDaddy → WorkBabby）：在读取任何数据目录状态前解析生效数据目录；
+	// 旧数据目录存在且尚未迁移（或显式设置 WBSWITCH_DATA_DIR）时调用同一份 JS 迁移脚本。
+	resolveLaunchDataDir(appDir, profile)
 	// 维护锁在 helperMain 之后检查：--stop-lifecycle 等停止分支必须豁免。
 	// 死 PID 锁在拉起 daemon/宿主前先做恢复判定：能力满足时 detached 触发 -RecoverOnly，
 	// 恢复成功继续启动；需要手动恢复时提示并退出；正常维护期仍直接退出不占安装目录。

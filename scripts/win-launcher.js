@@ -1864,6 +1864,9 @@ function stopNativeLifecycle() {
   // 否则重试分支拉起的后台服务会变成没有窗口进程接管的孤儿。
   const result = runNativeHelper([
     '--stop-lifecycle', '--keep-launcher', '--profile', PROFILE.id, '--app-dir', WORKBABBY_APP_DIR,
+    // 迁移回退到旧品牌目录时 DATA_DIR 是旧目录，helper 必须按同一目录读取 .daemon.lock/watchdog.pid，
+    // 否则清不掉旧 lifecycle，新 daemon 抢不到端口。
+    '--stop-data-dir', DATA_DIR,
   ], { timeout: 30000 });
   if (result.status !== 0) {
     const detail = String(result.stderr || '').trim();

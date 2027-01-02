@@ -1859,8 +1859,12 @@ const (
 )
 
 // robotSharedDir 四个产品共用的数据目录。
+// 固定为默认新品牌根目录，不能走 dataDir：launchDataDirOverride 是当前产品的
+// 生效数据目录（AI 产品位于 profiles/<id> 或迁移回退的旧目录子目录），
+// 若跟着 override 走，各产品的 robot-owners / robot-shared.json 会落到不同目录，
+// 多产品同开时互相看不到登记，机器人归属与外观同步失效。
 func robotSharedDir() (string, error) {
-	return dataDir(profileCN)
+	return defaultDataDir(profileCN)
 }
 
 // robotOwnerRegistryDir 存放每个运行中启动器登记文件的目录 文件名是进程号。
@@ -4012,17 +4016,83 @@ func setAppUserModelID(profile string) {
 	procSetCurrentProcessExplicitAppUserModelID.Call(uintptr(unsafe.Pointer(utf16Ptr(id))))
 }
 
+// candidateUiPortDirs 返回查找 ui-port.json 的目录顺序：生效数据目录 → 显式 WBSWITCH_DATA_DIR
+// → 默认新品牌目录 → 旧品牌兼容目录（迁移回退时 JS 启动器会把端口文件写在旧目录）。
+// 每个目录都只接受 profileId 与候选端口匹配的合法端口文件。
+func candidateUiPortDirs(profile string) []string {
+	dirs := make([]string, 0, 4)
+	seen := map[string]bool{}
+	add := func(dir string) {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
+			return
+		}
+		clean := filepath.Clean(dir)
+		key := strings.ToLower(clean)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		dirs = append(dirs, clean)
+	}
+	add(launchDataDirOverride)
+	add(os.Getenv("WBSWITCH_DATA_DIR"))
+	if dir, err := defaultDataDir(profile); err == nil {
+		add(dir)
+	}
+	if root := strings.TrimSpace(os.Getenv("APPDATA")); root != "" {
+		legacyRoot := filepath.Join(root, "WorkDaddy")
+		if profile == profileCN {
+			add(legacyRoot)
+		} else {
+			add(filepath.Join(legacyRoot, "profiles", profile))
+		}
+	}
+	return dirs
+}
+
+// logPortResolutionFailure 在无法确认本地服务端口时把查找过的目录与迁移状态写入
+// native-launcher.log，便于用户按弹窗提示直接定位问题（不记录任何令牌内容）。
+func logPortResolutionFailure(profile, stage string) {
+	dir, err := dataDir(profile)
+	if err != nil || dir == "" {
+		return
+	}
+	candidates := candidateUiPortDirs(profile)
+	details := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		portFile := filepath.Join(candidate, "ui-port.json")
+		status := "missing"
+		if data, readErr := os.ReadFile(portFile); readErr == nil {
+			if persistedUiPort(profile, candidate) > 0 {
+				status = "ok"
+			} else {
+				status = "invalid:" + strings.TrimSpace(string(data))
+			}
+		}
+		details = append(details, candidate+" ("+status+")")
+	}
+	file := appendLog(dir,
+		"port-resolution-failed stage="+stage,
+		"profile="+profile,
+		"dataDir="+dir,
+		"launchDataDir="+launchDataDirOverride,
+		"envWBSWITCH_DATA_DIR="+strings.TrimSpace(os.Getenv("WBSWITCH_DATA_DIR")),
+		"candidates="+strings.Join(details, "; "),
+	)
+	if file != nil {
+		file.Close()
+	}
+}
+
 // standaloneUIURL 读取守护进程写入的 ui-port.json，拼出独立面板地址。
 func standaloneUIURL(profile string) string {
-	dir, err := dataDir(profile)
-	if err != nil {
-		return ""
+	for _, dir := range candidateUiPortDirs(profile) {
+		if port := persistedUiPort(profile, dir); port > 0 {
+			return "http://127.0.0.1:" + strconv.Itoa(port) + "/panel"
+		}
 	}
-	port := persistedUiPort(profile, dir)
-	if port <= 0 {
-		return ""
-	}
-	return "http://127.0.0.1:" + strconv.Itoa(port) + "/panel"
+	return ""
 }
 
 // standaloneRobotUIURL 悬浮机器人小窗页面地址：只渲染机器人本身 与面板同源。
@@ -4355,16 +4425,19 @@ func runStandaloneAppWindow(appDir, profile string) int {
 	enablePerMonitorDPI()
 	url := standaloneUIURL(profile)
 	if url == "" {
+		logPortResolutionFailure(profile, "panel")
 		messageBox(productName(profile), "无法确定本地服务端口，请查看 native-launcher.log 后重试。", mbOK|mbIconError)
 		return exitFailure
 	}
 	robotURL := standaloneRobotUIURL(profile)
 	if robotURL == "" {
+		logPortResolutionFailure(profile, "robot")
 		messageBox(productName(profile), "无法确定本地服务端口，请查看 native-launcher.log 后重试。", mbOK|mbIconError)
 		return exitFailure
 	}
 	tipURL := standaloneTipUIURL(profile)
 	if tipURL == "" {
+		logPortResolutionFailure(profile, "tip")
 		messageBox(productName(profile), "无法确定本地服务端口，请查看 native-launcher.log 后重试。", mbOK|mbIconError)
 		return exitFailure
 	}
