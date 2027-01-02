@@ -2,14 +2,14 @@
 
 **给 WorkBabby / CodeBabby 的独立桌面面板**：多账号切换、会话同步、签到与自动化、主题外观和电脑管理都在一个窗口里。四个产品共用一套面板，分别适配 WorkBuddy、WorkBuddy AI、WorkBuddy Code CN（原 CodeBuddy CN）与 WorkBuddy Code（原 CodeBuddy）。
 
-![version](https://img.shields.io/badge/version-5.2.0.26-2f6feb) ![license](https://img.shields.io/badge/license-AGPL--3.0--or--later-3fb950) ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
+![version](https://img.shields.io/badge/version-5.2.0.27-2f6feb) ![license](https://img.shields.io/badge/license-AGPL--3.0--or--later-3fb950) ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
 > **非官方开源项目**：WorkBabby 基于原 WorkDaddy 项目，与 WorkBuddy、WorkBuddy Code 官方及其团队无隶属关系，也未经其背书或赞助。项目以独立桌面应用运行面板，不向官方客户端注入脚本，不修改官方安装包；账号、会话与配置全部保存在本机。相关名称、标识与资源归其权利人所有。
 
 [**下载最新版**](https://github.com/M87shaonv/WorkBabby/releases) · [Gitee 发行版](https://gitee.com/M87monster/WorkBabby/releases) · [CLI 插件](#官方-codebuddy-cli-插件) · [常见问题](#常见问题) · [开发与构建](#开发与构建)
 
 - 仓库 [M87shaonv/WorkBabby](https://github.com/M87shaonv/WorkBabby) · 镜像 [M87monster/WorkBabby](https://gitee.com/M87monster/WorkBabby)
-- 当前版本：`5.2.0.26`，`DAEMON_BUILD_ID = release-5.2.0.26-standalone-app`
+- 当前版本：`5.2.0.27`，`DAEMON_BUILD_ID = release-5.2.0.27-standalone-app`
 - 支持平台：Windows 10/11、macOS 11+、Linux amd64 / arm64
 - 支持产品：WorkBuddy、WorkBuddy AI、WorkBuddy Code CN、WorkBuddy Code、WorkBuddy Code CLI
 
@@ -138,7 +138,7 @@ node --test --test-timeout=120000 scripts/test/*.test.js
 
 ```powershell
 powershell -File scripts/build-windows-native.ps1
-powershell -File scripts/build-win-release.ps1 -Version 5.2.0.26
+powershell -File scripts/build-win-release.ps1 -Version 5.2.0.27
 ```
 
 **单产品与其它平台构建**：
